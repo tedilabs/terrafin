@@ -20,6 +20,7 @@ type probe struct {
 	calls chan step
 }
 type step struct {
+	log    tf.Log
 	job    tf.Job
 	commit bool
 	env    string
@@ -42,7 +43,7 @@ func (p probe) Commit(ctx context.Context, v *tf.Review, challenge string, log t
 }
 func (p probe) step(ctx context.Context, j tf.Job, commit bool, log tf.Log) (tf.Outcome, error) {
 	log("started probe")
-	x := step{job: j, commit: commit, env: p.env, done: make(chan error, 1)}
+	x := step{job: j, commit: commit, env: p.env, done: make(chan error, 1), log: log}
 	p.calls <- x
 	select {
 	case <-ctx.Done():
@@ -463,5 +464,32 @@ func TestBatchDoesNotCopyCallerDataDirectory(t *testing.T) {
 	z.wait(a, 1, Pending)
 	if task.job.SourceHash == "" {
 		t.Fatal("missing source digest")
+	}
+}
+
+func TestLockDiagnosticSurvivesInRunOnce(t *testing.T) {
+	z := setup(t)
+	a := z.client("dev", 1)
+	z.send(a, "plan", z.job(0, tf.Plan))
+	lock := &tf.LockError{ID: "12345678-1234-1234-1234-123456789abc", Op: "plan"}
+	st := z.next()
+	st.log(lock.Error())
+	st.done <- lock
+	r := z.wait(a, 1, Failed)
+	if r.LockID != lock.ID {
+		t.Fatal("lost Terraform lock ID")
+	}
+	lines, err := a.Events("", 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, line := range lines {
+		if strings.Contains(line.Line, lock.ID) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("lock diagnostic logged %d times", n)
 	}
 }

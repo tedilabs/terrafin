@@ -371,13 +371,24 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 }
 
 func (m *model) runAction(r *core.Run, ch rune) bool {
-	if ch != 'c' && ch != 'a' && ch != 'r' && ch != '!' {
+	if ch != 'c' && ch != 'a' && ch != 'r' && ch != '!' && ch != 'U' {
 		return false
 	}
 	if !m.writable() {
 		return true
 	}
 	switch ch {
+	case 'U':
+		t := r.Job.Target
+		if r.Status != core.Failed || r.LockID == "" || t.Backend != "s3" {
+			m.notice("Select a failed S3 lock attempt or use U on one workspace")
+			return true
+		}
+		if !slices.Contains(m.snap.Session.Workspaces[t.Root], t) {
+			m.notice("Workspace changed · Ctrl+W to reload before reviewing a lock")
+			return true
+		}
+		m.unlock(t, r)
 	case 'a':
 		if r.Job.Action.IsState() && r.Status == core.Pending {
 			m.inspectState(r)

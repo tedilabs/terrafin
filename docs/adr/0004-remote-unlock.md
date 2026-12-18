@@ -18,7 +18,9 @@ active Terrafin jobs for that state, unknown mappings and unverified server
 execution modes. Enforce the checks again in the daemon.
 
 1. Request the exact lock identifier and explicit acknowledgement that the
-   owner stopped and the latest state is safe. Show a distinct final action.
+   owner stopped and the latest state is safe. A failed S3 run may suggest
+   the nonce in its lock acquisition diagnostic for the same workspace.
+   The operator still verifies it. Show a distinct final action.
 2. Revalidate the target under the scheduler's exclusive state key. Reject a
    changed target or lock. Never queue an unlock to run later behind a writer.
 3. Use [Terraform force-unlock](https://developer.hashicorp.com/terraform/cli/commands/force-unlock)

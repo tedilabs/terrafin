@@ -94,12 +94,12 @@ func (m *model) stateAction(ch rune) bool {
 		j.Action = tf.Delete
 		m.startState(j)
 	case 'U':
-		m.unlock(t)
+		m.unlock(t, nil)
 	}
 	return true
 }
 
-func (m *model) unlock(t tf.Target) {
+func (m *model) unlock(t tf.Target, from *core.Run) {
 	if !t.Hosted() && t.Backend != "s3" {
 		m.notice("Unlock is available only for remote state")
 		return
@@ -113,10 +113,14 @@ func (m *model) unlock(t tf.Target) {
 	if t.Hosted() {
 		prompt = "Enter organization/workspace (reusable lock ID)"
 	}
-	m.confirm("Recover a stale lock", m.target(j)+"\n\nCheck the holder and the latest backend state before proceeding. Do not interrupt a live writer. This action never retries the run.", "Inspect lock", true, func(id string) {
+	m.confirm("Recover a stale lock", m.target(j)+"\n\nVerify that the writer stopped and check the latest backend state.\nThis action never retries the run.", "Inspect lock", true, func(id string) {
 		j.Destination = id
 		m.startState(j)
 	})
+	if from != nil {
+		prompt = fmt.Sprintf("Verify the lock ID reported by run #%d", from.ID)
+		m.dialog.answer = from.LockID
+	}
 	m.dialog.prompt = prompt
 }
 

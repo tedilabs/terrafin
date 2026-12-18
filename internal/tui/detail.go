@@ -239,6 +239,8 @@ func (m *model) footer(c canvas) {
 				pairs = append(pairs, "Enter", "Inspect", "a", review, "c", "Discard")
 			case r.run.Status.Active():
 				pairs = append(pairs, "c", "Cancel")
+			case r.run.LockID != "":
+				pairs = append(pairs, "U", "Review lock", "r", "Retry")
 			case r.run.ReloadInputs:
 				pairs = append(pairs, "Ctrl+W", "Reload inputs")
 			case r.run.Status == core.Failed || r.run.Status == core.Canceled:
@@ -295,6 +297,7 @@ func (m *model) helpPanel(c canvas) {
   Space  Ctrl+A  Select row / select visible
   i  u  f  v     Init / upgrade / format / validate
   a  c  r  !     Runs · review / cancel / retry / check
+  U              Runs · review the reported S3 lock
   3  /           Focus log, then filter entries
   s  X  U        Inspect state / delete empty / unlock
   m  D           State · move / forget one binding

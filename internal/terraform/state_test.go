@@ -119,6 +119,8 @@ func TestDiagnosticsOnlyKeepStateLockNonces(t *testing.T) {
 		"invalid index\nID: sensitive-resource-id",
 		"missing required argument\nID: 12345678-1234-1234-1234-123456789abc",
 		"state lock\nID: confidential",
+		"state lock\nID: 12345678-1234-1234-1234-123456789abc",
+		"unrelated failure\nLock Info:\n  ID: 12345678-1234-1234-1234-123456789abc",
 	} {
 		if strings.Contains(diagnostic("test", msg).Error(), "lock ID") {
 			t.Error("unexpected identifier copied into a diagnostic")
