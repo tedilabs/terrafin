@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 	"os"
 	"path/filepath"
@@ -98,5 +99,30 @@ func TestHistoryFailureStopsDispatch(t *testing.T) {
 	snap, err := a.Snapshot("")
 	if err != nil || len(snap.Session.Runs) != 0 || snap.Warning == "" || len(z.calls) > 0 {
 		t.Fatalf("unexpected memory after rollback %#v %v", snap, err)
+	}
+}
+func TestJournalLossDrainsQueue(t *testing.T) {
+	z := setup(t)
+	a := z.client("A", 1)
+	z.send(a, "requests", z.job(0, tf.Plan), z.job(1, tf.Plan))
+	active := z.next()
+	if _, err := z.history.Exec("PRAGMA query_only=ON"); err != nil {
+		t.Fatal(err)
+	}
+	active.done <- errors.New("worker finished")
+	z.wait(a, 1, Failed)
+	snap, err := a.Snapshot("")
+	if err != nil || snap.Warning == "" || snap.Session.Run(2).Status != Canceled {
+		t.Errorf("waiting after journal failure · %s %s %v", snap.Session.Run(2).Status, snap.Warning, err)
+	}
+	if len(z.calls) > 0 {
+		t.Fatal("dispatched after journal failure")
+	}
+	if _, err = z.history.Exec("PRAGMA query_only=OFF"); err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+	if !z.Idle() {
+		t.Error("core cannot exit")
 	}
 }

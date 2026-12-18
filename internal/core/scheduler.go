@@ -99,6 +99,23 @@ func (c *Core) schedule() {
 		running[s.ID]++
 		go c.execute(ctx, t)
 	}
+	c.drainOnFailure()
+}
+
+// A failed journal can no longer authorize new work. Finish children already
+// running, discard unusable approvals and let a detached core exit normally.
+func (c *Core) drainOnFailure() {
+	if c.failure == nil {
+		return
+	}
+	for i := len(c.tasks) - 1; i >= 0; i-- {
+		if c.tasks[i].cancel == nil {
+			c.cancelQueued(i, "Canceled before starting because history is unavailable")
+		}
+	}
+	for k := range c.reviews {
+		c.drop(k, Stale, "Review discarded because history is unavailable")
+	}
 }
 
 func (c *Core) execute(ctx context.Context, t *task) {

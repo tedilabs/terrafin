@@ -118,6 +118,8 @@ func (c *Core) Close() error {
 	return c.history.Close()
 }
 
+// Latch the first storage failure so every controller and subsequent
+// snapshot sees it, including errors raised on a worker goroutine.
 func (c *Core) fail(err error) error {
 	if err != nil && c.failure == nil {
 		c.failure = fmt.Errorf("history incomplete. New runs disabled: %w", err)

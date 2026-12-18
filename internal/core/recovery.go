@@ -83,6 +83,10 @@ func (c *Core) Tick(now time.Time) {
 			c.drop(k, Expired, "Review expired. Prepare it again")
 		}
 	}
+	if c.failure != nil {
+		c.drainOnFailure()
+		return
+	}
 	protected := map[string]bool{}
 	for a := range c.clients {
 		if a.session != nil {
