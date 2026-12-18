@@ -23,9 +23,11 @@ and Linux. A daemon per OS user coordinates all sessions.
 - Continue submitted jobs and logging after disconnect. Pending reviews
   never approve themselves. The daemon may exit when no clients, pending
   jobs or valid plans remain.
-- Only the core writes sessions, groups, runs, approvals and events to SQLite.
+- Only the core writes sessions, groups, runs and events to SQLite.
   Commit related changes in [one transaction](https://www.sqlite.org/atomiccommit.html).
-  Store sensitive plans and recovery data separately so their lifetimes differ.
+  Persist the approval outcome through a link to the parent run.
+  Keep the review body and execution environment in memory and store
+  plan files and recovery data separately.
 
 ## Alternatives and consequences
 

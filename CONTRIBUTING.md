@@ -27,13 +27,18 @@ cd ~/.git-worktrees/tedilabs/terrafin/project-discovery
 - **Decisions.** Add the next four-digit number to the [ADR index](docs/adr/README.md).
   Record date, status, context, decision, alternatives and consequences in
   `docs/adr/NNNN-short-title.md`. Link a replacement to its predecessor in both directions.
-- **Go.** Run `gofmt` on the files you changed, `go test ./...` and `go vet ./...`.
-  Use [`go test -race ./...`](https://go.dev/doc/articles/race_detector) for
-  concurrency, logging and session changes.
+- **Go.** Use Go 1.26 or newer. Run `gofmt` on the files you changed and
+  `make test` while iterating. Before merging, run `make check` for formatting,
+  vet and the [race detector](https://go.dev/doc/articles/race_detector).
+- **Terminal.** Run `make demo` to check the flow yourself. Use `make smoke`
+  with tmux and Terraform 1.16.3 to exercise the packaged executable,
+  detachment and resume. Check the terminal at 80×24 and in a wide layout.
+  Use the isolated demo for screenshots.
 - **Terraform.** Use a temporary working directory, isolated home and test credentials.
   Start with `terraform_data` and mock backends. Use dedicated test infrastructure
   for live checks and record the target, outcome and cleanup. Never unlock a
-  live environment as a test.
+  live environment as a test. The [optional provider check](docs/verification.md#optional-provider-check)
+  requires explicit opt-in and a network connection.
 - **Privacy.** Keep state, backups, plans, private inputs, raw logs and tokens out
   of commits and PRs. Use fictional account and workspace names in examples.
   The provider dependency lock file `.terraform.lock.hcl` may be checked in.

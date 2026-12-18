@@ -1,125 +1,156 @@
 # Terminal guide
 
-[Product design](design.md) · [Execution and recovery](architecture.md)
+[Try the demo](../README.md#try-it-locally) · [Product design](design.md) · [Execution and recovery](architecture.md)
 
-The layout takes cues from [lazygit's panels](https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md)
-and [k9s commands and filters](https://k9scli.io/topics/commands/).
-Keep the selected target visible while inspecting its activity. The following
-wireframes describe the interactions.
+Terrafin borrows panel navigation from [lazygit](https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md)
+and commands and filters from [k9s](https://k9scli.io/topics/commands/).
+The header shows the root and short session ID. The footer lists shortcuts
+for the focused panel. Press `?` for more.
+
+## Navigate
+
+| View | What you see | Enter on a list row |
+| --- | --- | --- |
+| `:projects` | Roots, backend and readiness | Browse workspaces |
+| `:workspaces` | Names, variables and activity | Read state |
+| `:runs` | Every attempt in this session, newest first | Inspect a pending plan, open an available state result or focus the log |
+| `:sessions` | Recent sessions and activity | Browse history, or attach when launched with `--resume` |
+
+- Press `1` for the explorer, `2` for the list and `3` for details. `Tab` and
+  `Shift+Tab` rotate focus. Use arrows or `j/k` to move, `h/l` to collapse
+  or expand and `g/G` for the ends of a list.
+- Type `:wo`, press `Tab` to complete `:workspaces` and press `Enter`.
+  Cycle matches with `Tab` or `Shift+Tab`. From a run, `:workspaces` takes
+  you to its project and workspace.
+- Press `/` and type a case-insensitive substring. `Enter` keeps the filter.
+  `Esc` cancels editing. With the list focused, `Esc` clears marks first,
+  then a saved filter. `Ctrl+U` clears input while typing.
+- Use `Ctrl+R` to rescan the session scope. `Ctrl+W` reloads workspaces or
+  refreshes an open state view. After changing projects on disk, reload
+  before starting more work.
+
+At 80×24 the explorer opens as a drawer. At less than 15 rows, press `3`
+to give the log the main panel. Navigation needs 38×9. Review needs at
+least 48×14 and may ask for more rows to show a long confirmation.
+Set `NO_COLOR=1` to rely on text and symbols alone.
+
+## Choose the scope
+
+The highlighted row is the default target. In the list, `Space` toggles
+a mark and `Ctrl+A` selects visible rows. Changing focus, editing the list
+filter or switching views clears the marks.
+
+| Key | On one or more workspace rows | On a project |
+| --- | --- | --- |
+| `p` | Plan | Plan every workspace |
+| `a` | Review normal plans | Compare normal plans across workspaces |
+| `P` | Prepare destroy plans | Prepare destroy plans for all |
+| `d` | Review destruction | Review destroy plans for all |
+| `r` | Review a refresh-only plan | Review refresh-only plans for all |
+| `i` / `u` | Use the parent project | Install or upgrade modules and providers with backend initialization disabled |
+| `f` / `v` | Use the parent project | Format files in place or validate an isolated copy |
+| `s` / `X` / `U` | Inspect state, delete an empty workspace or recover a remote lock | Choose a single workspace first |
+
+**A project action uses the complete workspace list, even under a filter.**
+Terrafin fetches the list again before confirmation. A failed lookup stops
+the group. Check the full paths, target names, variable files and any blocked
+targets before pressing `Tab` and `Enter`. Newly discovered workspaces never
+join an existing group. Project maintenance runs once per directory and
+can modify `.terraform`, `.terraform.lock.hcl` or source files.
+
+## Compare and apply
+
+![Review for api with the dev and stage plans inspected and included. Default and prod remain unchecked.](images/review.png)
+
+1. Use `a`, `d` or `r` on a target. Terrafin reuses matching pending plans and
+   prepares missing ones. On the Runs list, `a` opens the original plan group.
+2. Highlight a plan and press `Enter`. Read the saved plan, including outputs,
+   replacements and warnings. Scroll with arrows, `PgUp/PgDn` or `g/G`.
+   A plan can change only outputs even when it shows `+0 ~0 -0`.
+3. Press `Space` in the plan to include it, or `Esc` to go back without
+   including it. `Space` on an inspected row toggles inclusion. Each destroy
+   plan, deletion or `forget` count requires typing the displayed phrase and
+   confirming with `Tab` then `Enter`. Forgetting leaves the object in place.
+4. Press `Tab` to see **only the included plans**. Check the names, state
+   locations, inputs and counts. Press `Tab` to revise or `Enter` to apply.
+   An unchecked plan stays pending until discarded, invalidated or expired.
+5. Check each result in [Runs](#runs). One workspace can succeed while
+   another fails. An expired or changed plan requires a fresh review.
 
 ## Runs
 
-```text
- terrafin    /    infra    /    7f21                   2 running    1 clean
-╭─ 1 Explorer ─────┬─ 2 Runs ──────────────────────────────────────────────╮
-│ ▾ network        │    ID    TARGET           ACTION    STATUS     TIME   │
-│   · default      │    41    network/default  plan      clean        3s   │
-│   · dev          │  › 42    network/dev      plan      running      8s   │
-│   · prod         │    43    network/prod     plan      running      8s   │
-│ ▸ apps           ├─ 3 Log   #42   network/dev ───────────────────────────┤
-│                  │    09:41:06   Planning with dev.tfvars                │
-│                  │    09:41:09   aws_vpc.main  Reading                   │
-│                  │    09:41:11   aws_vpc.main  Read complete             │
-╰──────────────────┴───────────────────────────────────────────────────────╯
- : Views   / Filter   Enter Inspect   c Cancel   Tab Focus   ? Keys   q Detach
-```
+In the [demo screenshot](images/runs.png), plan `#4` belongs to group `G1`.
+The apply in `G5` has its own ID `#6` and its log header says `apply #4`.
+The other two plans in `review` have no apply yet.
 
-Runs includes the entire current session. A tree selection does not silently
-filter the list. Follow IDs through updates. At 80×24 the explorer becomes a
-drawer. Hide secondary columns before hiding workspace names or status.
-Wrap complete paths in confirmations. Never require color or a patched font
-to distinguish statuses.
-
-| Command | Rows | Enter |
-| --- | --- | --- |
-| `:projects` | Paths, backend and readiness | Browse workspaces |
-| `:workspaces` | Workspace, variables and activity | Inspect state |
-| `:runs` | Group, target, action, status, changes and elapsed time | Inspect an attempt |
-| `:sessions` | Recent roots, IDs, active work and last activity | Inspect history, or attach in the resume picker |
-
-## Navigation
-
-- `1`, `2` and `3` focus the explorer, list and preview. `Tab` and `Shift+Tab`
-  rotate focus. Use arrows or `j/k` to move and `h/l` to collapse or expand.
-  `?` lists keys for the focused area.
-- Type `:wo`, press `Tab` to complete `:workspaces` and press `Enter`.
-  Cycle other matches with `Tab` and `Shift+Tab`. No shell commands are accepted.
-- `/` filters the active list or log by case-insensitive substring. `Enter` keeps
-  the filter. Show the filter and count. Typing a command or filter never
-  activates action keys.
-- `Esc` steps back through a dialog, input, active filter and previous view.
-  `q` detaches in navigation mode. Closing a terminal does not cancel runs.
-- Scroll logs with arrows, `PgUp/PgDn` and `g/G`. Scrolling up pauses following.
-  `G` resumes it. On Runs, `c` requests cancellation and `r` creates a new
-  attempt for a failed or canceled target. Mutations require a new review.
-
-## Target selection
-
-The focused row is the default target. `Space` selects rows of one kind.
-`Ctrl+A` selects visible rows of that kind. Changing filters or views clears
-selection. A different panel's selection never authorizes an action.
-
-| Key | Workspace | Project |
-| --- | --- | --- |
-| `p` | Plan | Plan all workspaces |
-| `a` | Review and apply | Compare and approve plans individually |
-| `d` | Review a destroy plan | Review destroy plans for the whole project |
-| `r` | Refresh through a refresh-only plan | Review refresh-only plans for all |
-| `P` | Prepare a destroy plan only | Prepare all destroy plans |
-| `s` | Open State | Choose a workspace first |
-| `i`, `u`, `f`, `v` | Use the parent project | Init, upgrade, fmt and validate |
-| `Ctrl+R`, `Ctrl+W` | Rescan scope, reload workspaces | Same |
-| `U` | Recover a stale remote lock | Unavailable |
-
-Confirm changes to source files or the dependency lock file. Project actions
-deduplicate parent directories. Reloading a list must never write state.
-
-## Batch review
-
-Project actions expand the latest complete list, regardless of filters.
-Show all names and the count hidden by any filter. Freeze the confirmed list.
-Fail a partial lookup rather than inventing targets. Later additions wait for
-a new request.
-
-```text
- Review apply    network    3 workspaces    2 selected
-   [ ] default   #41   no changes                   skipped
-   [x] dev       #42   +2  ~1  -0   dev.tfvars     reviewed
-   [x] prod      #43   +1  ~0  -0   prod.tfvars    reviewed
-
- Enter Inspect    Space Include    Tab [ Apply 2 plans ]    Esc Back
-```
-
-1. Find valid saved plans for the requested mode, preparing missing ones as
-   needed. Never substitute a targeted or destructive plan for a normal one.
-2. Start with no approvals. Inspect changes and warnings before including a
-   plan. Show deletion counts prominently. Exclude failed, expired and clean
-   plans and explain any omissions.
-3. Move focus to the confirmation button before submitting. Destruction needs
-   a typed challenge. Canceling a dialog or disconnecting does not approve it.
-4. Inspect the original plans and linked applies in Runs. Show partial failure
-   and retry just affected targets. Cancellation leaves completed work intact.
+- `/review` filters the list to pending work. Focus `3` to use `/` on the
+  selected run's log instead. Scroll up to pause following. `G` resumes.
+  The explorer never limits the session's run list.
+- `c` discards a pending review, removes a queued job or requests cancellation
+  of one running job. Wait for its final status. Work already performed may
+  persist, even on cancellation.
+- `r` retries a failed or canceled attempt after any necessary reconciliation.
+  Retrying an apply prepares a new plan. Unlock always starts again from `U`.
+- `q` in navigation mode detaches. Approved work continues in the background.
+  Use `terrafin --resume` and `Enter` to take control. A second connection
+  to a controlled session is read-only. Detach and reattach after the first
+  controller leaves. Use `:sessions` to browse other histories without
+  transferring control.
 
 ## State
 
-Use `s` for resource addresses and `Enter` for redacted details. Mark counts
-as unknown until loaded. Reload after mutations and disable editing stale data.
+Select one workspace and press `s`. Press `Enter` on an instance for details.
+Terraform-marked sensitive attributes are masked. Values that providers do
+not mark sensitive may be visible. Treat the terminal as private.
 
-| Context and key | Preview or confirmation | Effect |
+| Key | Action | What to check |
 | --- | --- | --- |
-| State · `m` | Exact source and destination, dry run | Move a binding within this state |
-| State · `D` | Matched instances, possibility of recreation | Forget a binding, leaving the object present |
-| Workspaces · `X` | Type the name and recheck emptiness | Delete one empty workspace |
-| Workspaces · `d` | Review actual deletions | Destroy managed objects, leaving the workspace |
-| Workspaces · `U` | Identify lock, confirm writer stopped, explicitly unlock | Release one stale remote lock |
+| `m` | Move a single binding | Enter the new address in the same state and inspect the dry run |
+| `D` | Forget one binding | The object remains. A subsequent plan can recreate it |
+| `p` / `P` | Target a plan or destroy plan | Selected addresses and dependencies may give only a partial view |
+| `a` / `d` | Review targeted changes | Follow with a full plan to catch omitted changes |
+| `R` | Plan replacement | Inspect which objects Terraform will destroy and recreate |
 
-Reject deletion of `default`, the original CLI selection, fixed-name workspaces,
-active targets and non-empty workspaces. Warn about server history loss and show
-the full host, organization and workspace name. Keep a protected recovery copy
-before moving or forgetting bindings. Raw state editing and forced uploads
-are outside scope.
+Move and forget create a [recovery copy](architecture.md#storage) before
+writing. Coordinate with other operators. A second writer can intervene
+between a preview and the CLI taking its lock. Reload stale state with `s`.
 
-Use `p/P` on selected addresses for targeted plans and `a/d` for the corresponding
-review. Show dependencies and recommend a full plan afterwards. `R` prepares
-a replacement. Use [remote unlock](adr/0004-remote-unlock.md) only after verifying
-the lock holder has stopped and state was saved.
+Back on Workspaces, `X` deletes one empty workspace after you type its name.
+This can erase workspace history. Terrafin rejects `default`, the current
+selection, fixed names, busy targets and workspaces with resource instances.
+Use `d` to review actual infrastructure destruction separately.
+
+## Recover a remote lock
+
+**Stop if the owner could still be writing.** Coordinate with other users
+and automation. Confirm the process has exited, compare the latest backend
+state with any recovery file and account for unfinished writes. A timeout
+alone is insufficient evidence.
+
+1. On **Workspaces**, highlight one remote target and press `U`. Check the
+   full location. For S3, enter the exact lock UUID from Terraform's lock
+   error. For HCP Terraform or TFE, enter `organization/workspace` using
+   the full server name. Press `Tab` and `Enter` to prepare the check.
+2. Read the confirmation. S3 checks the supplied nonce through Terraform at
+   unlock time. Hosted workspaces show the user lock, reason and state version.
+   Hosted lock IDs can be reused. Coordinate a pause in all other writes
+   through the final request, even after checking the owner.
+3. Only when the writer has stopped and the latest state is safe, press
+   `Ctrl+Y` and type the displayed `unlock …` phrase. Press `Tab` and `Enter`.
+   This confirmation expires after one minute. If the lock changed, inspect
+   the new situation before attempting another recovery.
+4. Check the result in Runs. Verify state again before starting a **new**
+   plan. Releasing a lock never pushes state, resolves an interrupted run
+   or retries its work. See [ADR 0004](adr/0004-remote-unlock.md).
+
+## Reconcile an interrupted run
+
+Open the affected session and run. Check the Terraform processes and backend
+locks and inspect any reported [recovery path](architecture.md#storage).
+Keep failed uploads until you have separately reconciled the correct state
+version with the backend. Terrafin never forces a state upload.
+
+Once the outcome is known, press `!` on the run, type the displayed phrase
+(for example `checked 42` for run `#42`), then press `Tab` and `Enter`.
+This records your acknowledgement, invalidates conflicting reviews and clears
+the block on further work. It runs no Terraform command and retains the files.

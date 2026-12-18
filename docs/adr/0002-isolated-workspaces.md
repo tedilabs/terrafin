@@ -42,9 +42,9 @@ access to the underlying state even if it has several names.
 | Scope | Identity | Rule |
 | --- | --- | --- |
 | Local | Canonical original state file | One writer per file |
-| S3 | Service, bucket and resolved object key | One writer per object |
+| S3 | Bucket and resolved object key | One writer per object |
 | HCP and TFE | Canonical server host and permanent workspace ID | Coordinate aliases and checkouts |
-| Project | Canonical source path | Explicit init, upgrade, fmt and workspace deletion require exclusive access |
+| Project | Canonical source path | Explicit init, upgrade, fmt, validate and workspace deletion require exclusive access |
 
 Preserve FIFO order per state. Other states can use remaining session slots.
 Queued jobs and pending reviews consume no slots. A live CLI waiting for its
