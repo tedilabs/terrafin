@@ -1,65 +1,105 @@
 # Verification
 
-[Design](design.md) · [Architecture](architecture.md) · [Decisions](adr/README.md)
+[Product design](design.md) · [Terminal guide](tui.md) · [Architecture](architecture.md)
 
-## Terraform CLI experiments
+## Reproduce the checks
 
-On 2026-12-19 we tested Terraform CLI 1.16.3 on macOS arm64 with an isolated
-home, temporary directories, fake credentials and loopback services. These
-results concern Terraform itself. They do not establish compatibility with
-live AWS, HCP Terraform or Terraform Enterprise installations.
+Use Go 1.26 or newer, Git and Terraform CLI 1.16.3. Have tmux on the same
+PATH for the interactive test. Some Go tests skip when Terraform is absent,
+so check the CLI version before qualifying a build.
 
-### Concurrency
+```sh
+go version
+terraform version
+make check
+make smoke
+```
 
-Use [`terraform_data`](https://developer.hashicorp.com/terraform/language/resources/terraform-data)
-to record a workspace name and per-workspace input without external resources.
-Give each invocation a private source copy, `TF_DATA_DIR`, `TF_WORKSPACE` and plan path.
+`make check` checks formatting, runs `go vet` and executes all packages with
+the race detector. The Terraform tests use temporary homes, built-in
+[terraform_data](https://developer.hashicorp.com/terraform/language/resources/terraform-data)
+resources and loopback services with test credentials. Go may download module
+dependencies before the tests start.
 
-1. Initialize the copies and run `plan -detailed-exitcode -json -out=<path>`
-   concurrently. Apply the resulting files concurrently.
-2. Compare timestamps from CLI events. The later start preceded the earlier
-   finish in both the plan and apply phases.
-3. Check exit code 2, persisted outputs, a clean second plan, lock traffic,
-   object keys and the absence of remote run requests.
+`make smoke` builds the executable and drives it through a private tmux socket.
+It starts inside a nested Git directory at 80×24, plans all three workspaces,
+inspects and includes one plan, then verifies the selected and untouched
+state paths. It detaches, resumes at 118×29, checks the parent plan and log
+filter, discards both remaining reviews and waits for daemon shutdown. Allow
+about a minute. If a run fails with a live daemon, inspect the temporary path
+in the failure message before removing any files.
 
-| Backend | Observed result |
+### Optional provider check
+
+The following test downloads `hashicorp/random` 3.9.1 from the public Terraform
+Registry. It requires network access and uses a private plugin cache.
+It creates synthetic passwords in temporary local state. No cloud account
+is required.
+
+```sh
+TERRAFIN_TEST_RANDOM=1 go test -race -count=1 -run '^TestRegistryProvider$' ./internal/terraform
+```
+
+The test installs dependencies, plans and applies three workspaces concurrently,
+checks each input, and compares the generated password and bcrypt hash against
+both the displayed resource and the run log. It also checks that the source
+directory retains its selected workspace.
+
+### Build checks
+
+```sh
+make build
+bin/terrafin --version
+bin/terrafin --help
+make dist
+(cd dist && shasum -a 256 -c SHA256SUMS)
+```
+
+Use `sha256sum -c SHA256SUMS` where `shasum` is unavailable. Extract into
+an empty directory. Check that each archive contains one executable named
+`terrafin`, that its CPU and OS match the filename, and that the native
+binary reports the expected version. Repeat `make dist` with the same
+toolchain and checkout and compare manifests.
+
+## Results on 2026-12-19
+
+The development host ran macOS arm64 and Terraform CLI 1.16.3. The full
+Go suite passed with Go 1.26.5 and the race suite with Go 1.27.5. The
+checks below describe observed behavior in isolated test environments.
+
+| Area | Evidence |
 | --- | --- |
-| Local | `default`, `dev` and `prod` wrote separate original states. The original `prod` selection, `path.cwd` and sibling module references survived |
-| Mock S3 | Separate `env:/dev/network.tfstate` and `env:/prod/network.tfstate` objects and lock files |
-| Mock HCP or TFE with cloud tags | `network-dev` and `network-prod` matched server names |
-| Same API with a remote prefix | CLI names `dev` and `prod` mapped to `network-dev` and `network-prod` |
-| Fixed server name | `cloud` used `network-dev` and `remote` used `default` for the same server target |
+| Startup | CLI process tests covered help, version, invalid arguments and missing terminals without creating session files. Discovery tests covered Git roots with a `.git` file, non-Git scope, nested roots, JSON and symlinks. |
+| Parallel runs | In `make demo`, the latest start preceded the earliest finish for four plans and again for four applies. A separate session included only `dev` and `stage`. Only those two state files appeared. |
+| External provider | A manual four-workspace run installed Random 3.9.1 through `i`. All four plans and all four applies overlapped. None of the four generated passwords or hashes occurred in the captured terminal output, history database or write-ahead log. |
+| Review | A refresh-only output change had zero resource changes. A `removed` block with `destroy = false` produced a separate `forget 1` and required confirmation. Changed inputs, changed approvals and malformed summaries were rejected. |
+| State | Address move, forget and deletion of an empty workspace were exercised with real local state. Before-images stayed private. Inspection preserved large numbers and masked nested sensitive attributes. |
+| Sessions | Eight concurrent startup requests shared one daemon. After two terminals detached during apply, a later terminal observed the completed run. Logs survived a daemon restart. |
+| Recovery | Tests covered cancellation while a provisioner ran, blocked conflicting work, interrupted journal entries, expiry and a failed history writer with queued jobs. |
+| Terminal | Manual checks covered 80×24, 94×25, 118×29 and 124×33, with and without color. Simulation tests covered smaller sizes, Unicode, key handling, filters, focus and destructive confirmations. |
+| Packaging | Two builds produced the same four SHA-256 digests. Both ELF and Mach-O pairs matched the expected architectures. The extracted macOS arm64 binary ran locally. |
 
-The API received no configuration version or run creation requests. An
-isolated CLI experiment also tested the local-only guard with a mock Remote
-response. Terrafin must reject a Remote preflight before execution.
+### Remote backend tests
 
-### Boundaries and failures
+These tests run the Terraform CLI against local HTTP fixtures. For hosted
+preflight, the test transport routes the API to the fixture as well.
 
-| Scenario | Observed behavior |
+| Fixture | What was observed |
 | --- | --- |
-| Refresh-only plan with a new output | Exit 2 with `+0 ~0 -0`. Apply updated the output and preserved the resource ID |
-| Destroy plan | Resources remained until saved-plan apply. All three workspaces survived |
-| Existing S3 lock | CLI failed and state was unchanged |
-| Two plans for one state | Applying the first invalidated the second |
-| Move and forget | Dry runs left state intact. No local backup was found for the simulated S3 mutations |
-| Failed remote save confirmation | Both directories contained independent `errored.tfstate` files. Server locks remained |
-| One `SIGINT` during a local provisioner | Exit 1. Both addresses remained even though the lock was released |
+| S3 with native lockfiles | Parallel plans and applies wrote separate workspace keys. Listing did not create state. Stale workspaces and changed lock nonces were rejected. Unlock left unrelated locks intact. |
+| Rejected S3 uploads | Independent failed writes produced separate private `errored.tfstate` files. If moving a file failed, its original directory survived. |
+| HCP Terraform and Terraform Enterprise | Cloud tags, remote prefixes and both fixed-name forms resolved their expected targets. The service received no remote run requests. Checks exercised pagination, permissions, Local mode, identity, changed credentials, lock holder and state version. |
 
-## Product acceptance checks
+## Outstanding release checks
 
-Use these as test cases for each relevant PR. Report automated, manual and
-unverified checks separately.
-
-| Area | What must hold |
-| --- | --- |
-| Discovery | Single root, Git worktrees and non-Git recursion, nested `.tf.json`, symlink loops and permission failures |
-| Navigation | Four commands, completion, filters, selection and narrow terminals. Typing `d` in a filter has no side effects |
-| Configuration | Flag 3 beats environment 2 beats YAML 4. Invalid options cannot create a session |
-| Concurrency | Two sessions, shared-state aliases and independent states. No cross-session credentials or duplicate writes |
-| Batches | Every mode, partial failure, no change, target additions and duplicate submissions. Apply only reviewed plans once |
-| Real services | Exercise separate S3, HCP Local and TFE Local fixtures. Confirm locks, recovery and zero remote runs. Reject identity and mode changes |
-| State | Preview, backup failure, move, forget and safe deletion. Preserve unrelated instances and block active or non-empty targets |
-| Unlock | Reject local, active, ambiguous, changed and bulk targets. Verify stale-lock recovery, cancel and audit without retry |
-| Lifecycle | Detach during queue, execution and review, resume and interrupt the daemon. Preserve history, never replay mutations |
-| Privacy | Check secrets, malicious terminal controls, reconnect ordering, unavailable storage and retention boundaries |
+- Verify native execution on Linux amd64 and arm64 and macOS amd64.
+  Cross-compilation and archive inspection cover only build integrity.
+- Run the backend matrix against disposable live AWS and hosted Terraform
+  environments before claiming production interoperability. Test native S3
+  locking and legacy DynamoDB locking separately. Check the server audit
+  trail for remote runs, state versions and lock ownership.
+- For an unlock drill use a known abandoned test lock. Record the holder,
+  state version and nonce, verify the holder has stopped and check that
+  changing the lock blocks the stale approval. Never test with a live writer.
+- Review artifact signing, macOS notarization and distribution permissions
+  before publishing. Local packaging does not create a tag or upload files.
