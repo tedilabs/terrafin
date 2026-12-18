@@ -40,6 +40,7 @@ type Request struct {
 	Settings               config.Settings
 	Run                    int
 	After                  int64
+	Known                  core.Revision
 	Navigation             core.Navigation
 	Batch                  core.Batch
 	Approval               core.Approval
@@ -104,7 +105,7 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 	case Recent:
 		out.Sessions = a.Recent()
 	case Snapshot:
-		out.Snapshot, err = a.Snapshot(r.Session)
+		out.Snapshot, err = a.SnapshotSince(r.Session, r.Known)
 	case Events:
 		out.Events, err = a.Events(r.Session, r.Run, r.After)
 	case Navigate:

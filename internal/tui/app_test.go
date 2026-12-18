@@ -241,3 +241,46 @@ func TestRunListFollowsTheLatestSnapshot(t *testing.T) {
 		t.Fatal("group filter no longer matches")
 	}
 }
+func TestConditionalPollKeepsStreamingActiveRuns(t *testing.T) {
+	m := sample()
+	m.view = runs
+	addPlans(m, tf.Plan, 1)
+	s := m.snap
+	s.Revision = core.Revision{Session: s.Session.ID, Generation: 7}
+	s.Session.Runs[0].Status = core.Running
+	m.setSnapshot(s)
+	requests := 0
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		switch req.Op {
+		case d.Snapshot:
+			if req.Known != m.snap.Revision {
+				t.Fatal("poll missing the current revision")
+			}
+			reply(d.Response{Snapshot: core.Snapshot{Unchanged: true}}, nil)
+		case d.Events:
+			requests++
+			reply(d.Response{Events: []core.Event{{Run: 1, Sequence: req.After + 1, Line: "event"}}}, nil)
+		default:
+			t.Fatal(req.Op)
+		}
+	}
+	m.refresh()
+	m.refresh()
+	if len(m.events) != 2 || m.events[1].Sequence != 2 {
+		t.Fatal("active event tail stopped")
+	}
+	next := s
+	next.Revision.Generation++
+	next.Session.Runs = slices.Clone(s.Session.Runs)
+	next.Session.Runs[0].Status = core.Succeeded
+	m.setSnapshot(next)
+	m.refresh()
+	m.refresh()
+	if requests != 3 || m.snap.Session.ID == "" {
+		t.Fatal("idle run kept fetching events", requests)
+	}
+	m.setSnapshot(s)
+	if m.snap.Session.Runs[0].Status != core.Succeeded {
+		t.Fatal("late response undid a completed run")
+	}
+}

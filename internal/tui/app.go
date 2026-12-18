@@ -73,6 +73,7 @@ type model struct {
 	logID, logFilter string
 	events           []core.Event
 	formatted        formattedLog
+	readVersion      core.Revision
 	reading          bool
 	scroll, limit    int
 	follow           bool
@@ -218,6 +219,10 @@ func (m *model) navigation() core.Navigation {
 }
 
 func (m *model) setSnapshot(s core.Snapshot) {
+	current := m.snap.Revision
+	if s.Unchanged || s.Revision.Session == current.Session && s.Revision.Generation < current.Generation {
+		return
+	}
 	m.snap = s
 	m.runList = runList{}
 }
@@ -239,7 +244,7 @@ func (m *model) refresh() {
 	}
 	m.polling = true
 	history := m.history
-	m.send(d.Request{Op: d.Snapshot, Session: history}, func(out d.Response, err error) {
+	m.send(d.Request{Op: d.Snapshot, Session: history, Known: m.snap.Revision}, func(out d.Response, err error) {
 		m.polling = false
 		if m.history != history {
 			m.refresh()
@@ -273,10 +278,12 @@ func (m *model) readLog() {
 		m.logFilter = ""
 		m.events = nil
 		m.formatted = formattedLog{}
+		m.readVersion = core.Revision{}
 		m.scroll = 0
 		m.follow = true
 	}
-	if m.reading {
+	revision := m.snap.Revision
+	if m.reading || !row.run.Status.Active() && revision.Session != "" && revision == m.readVersion {
 		return
 	}
 	after := int64(0)
@@ -287,6 +294,7 @@ func (m *model) readLog() {
 	m.send(d.Request{Op: d.Events, Session: m.history, Run: row.run.ID, After: after}, func(out d.Response, err error) {
 		m.reading = false
 		if m.logID != key {
+			m.readLog()
 			return
 		}
 		if err != nil {
@@ -296,6 +304,8 @@ func (m *model) readLog() {
 		m.events = append(m.events, out.Events...)
 		if len(out.Events) == 500 {
 			m.readLog()
+		} else {
+			m.readVersion = revision
 		}
 	})
 }
