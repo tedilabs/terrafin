@@ -1,0 +1,246 @@
+package terraform
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"unicode"
+)
+
+func (r Runner) get(key string) string {
+	for i := len(r.Env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(r.Env[i], key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+func (r Runner) binary() (string, error) {
+	for _, dir := range filepath.SplitList(r.get("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		file := filepath.Join(dir, "terraform")
+		if s, err := os.Stat(file); err == nil && s.Mode().IsRegular() && s.Mode()&0111 != 0 {
+			return file, nil
+		}
+	}
+	return "", errors.New("terraform not found in PATH")
+}
+
+func (r Runner) environment(ws, dir string, hosted bool) []string {
+	var env []string
+	for _, s := range r.Env {
+		name, _, _ := strings.Cut(s, "=")
+		if strings.HasPrefix(name, "TF_CLI_ARGS") || strings.HasPrefix(name, "TF_LOG") {
+			continue
+		}
+		switch name {
+		case "TF_WORKSPACE", "TF_DATA_DIR", "TF_INPUT", "TF_IN_AUTOMATION", "TF_FORCE_LOCAL_BACKEND", "TF_REATTACH_PROVIDERS", "TFE_RUN_ID", "PWD":
+			continue
+		}
+		env = append(env, s)
+	}
+	env = append(env, "TF_INPUT=0", "TF_IN_AUTOMATION=1", "TF_DATA_DIR="+filepath.Join(dir, "data"))
+	if ws != "" {
+		env = append(env, "TF_WORKSPACE="+ws)
+	}
+	if hosted {
+		env = append(env, "TF_FORCE_LOCAL_BACKEND=1")
+	}
+	return env
+}
+
+func (r Runner) fingerprint() string {
+	var vars []string
+	for _, s := range r.environment("", "", false) {
+		k, _, _ := strings.Cut(s, "=")
+		switch k {
+		case "_", "OLDPWD", "SHLVL", "TERM", "TERM_PROGRAM", "TERM_SESSION_ID", "COLUMNS", "LINES", "TMUX", "TMUX_PANE", "SSH_TTY", "WINDOWID":
+			continue
+		}
+		vars = append(vars, s)
+	}
+	slices.Sort(vars)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(vars, "\x00"))))
+}
+
+func (r Runner) command(ctx context.Context, w work, ws string, args ...string) (*exec.Cmd, error) {
+	bin, err := r.binary()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, bin, append([]string{"-chdir=" + w.source}, args...)...)
+	cmd.Dir = w.root
+	cmd.Env = append(r.environment(ws, w.dir, w.conf.Kind == "cloud" || w.conf.Kind == "remote"), "PWD="+w.root)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// A second interrupt can abandon partial state. Let Terraform stop its providers.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	return cmd, nil
+}
+
+func (r Runner) capture(ctx context.Context, w work, ws string, args ...string) ([]byte, error) {
+	cmd, err := r.command(ctx, w, ws, args...)
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return nil, diagnostic(args[0], string(exit.Stderr))
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
+var lockID = regexp.MustCompile(`(?mi)^\s*ID:\s+([a-z0-9-]+)\s*$`)
+
+func diagnostic(op, msg string) error {
+	for _, pair := range [][2]string{
+		{"sensitive", "check sensitive values or output declarations"},
+		{"state lock", "state lock unavailable. Verify the owner before using U"},
+		{"does not match the existing lock", "lock changed. Inspect the lock again"},
+		{"stale", "saved plan is stale. Plan again"},
+		{"does not exist", "workspace or object no longer exists"},
+		{"no value for required variable", "missing input. Check workspace .tfvars or TF_VAR_*"},
+		{"required variable", "missing input. Check workspace .tfvars or TF_VAR_*"},
+		{"credentials", "check local credentials"},
+		{"accessdenied", "access denied. Check the backend credentials"},
+		{"inconsistent dependency", "initialize dependencies with i"},
+		{"dependency lock", "check provider versions and run init"},
+		{"provider packages", "check provider installation and connectivity"},
+		{"unsupported terraform core", "check the required Terraform version"},
+		{"backend initialization", "initialize the project first"},
+		{"error loading state", "could not load state"},
+		{"failed to save state", "state upload failed. Inspect recovery files"},
+	} {
+		if strings.Contains(strings.ToLower(msg), pair[0]) {
+			reason := pair[1]
+			if match := lockID.FindStringSubmatch(msg); match != nil {
+				reason += " · lock ID " + match[1]
+			}
+			return fmt.Errorf("%s: %s", op, reason)
+		}
+	}
+	return fmt.Errorf("%s failed. Check configuration, permissions and Terraform version", op)
+}
+
+type event struct {
+	Type    string `json:"type"`
+	Changes struct{ Add, Change, Remove, Import int }
+	Change  struct {
+		Resource struct{ Addr string }
+		Action   string
+	}
+	Hook       struct{ Resource struct{ Addr string } }
+	Diagnostic struct {
+		Severity, Summary, Detail string
+		Range                     *struct {
+			Filename string
+			Start    struct{ Line int }
+		}
+	}
+}
+
+func text(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func (e event) report(out *Outcome, log Log) error {
+	switch e.Type {
+	case "change_summary":
+		c := e.Changes
+		out.Counts = Counts{c.Add, c.Change, c.Remove, c.Import}
+		log(out.Counts.String())
+	case "planned_change":
+		log(text(e.Change.Action + "  " + e.Change.Resource.Addr))
+	case "apply_start", "apply_complete", "apply_errored", "refresh_start", "refresh_complete", "resource_drift":
+		log(text(strings.ReplaceAll(e.Type, "_", " ") + "  " + e.Hook.Resource.Addr))
+	case "diagnostic":
+		d := e.Diagnostic
+		if d.Severity == "error" {
+			err := diagnostic("terraform", d.Summary+"\n"+d.Detail)
+			if d.Range != nil {
+				log(fmt.Sprintf("See %s:%d", text(filepath.Base(d.Range.Filename)), d.Range.Start.Line))
+			}
+			log(err.Error())
+			return err
+		}
+		log("Terraform warning · inspect the plan before applying")
+	case "provision_progress":
+		log("Provisioner output withheld")
+	}
+	return nil
+}
+
+// Terraform JSON UI events can contain output values and full provider
+// diagnostics. Keep a small allowlist for the permanent log.
+func (r Runner) stream(ctx context.Context, w work, ws string, log Log, out *Outcome, args ...string) (int, error) {
+	cmd, err := r.command(ctx, w, ws, args...)
+	if err != nil {
+		return -1, err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return -1, err
+	}
+	if err := cmd.Start(); err != nil {
+		return -1, err
+	}
+	scan := bufio.NewScanner(pipe)
+	scan.Buffer(nil, 8<<20)
+	var failure error
+	for scan.Scan() {
+		var e event
+		if json.Unmarshal(scan.Bytes(), &e) != nil {
+			continue
+		}
+		if err := e.report(out, log); err != nil && failure == nil {
+			failure = err
+		}
+	}
+	if scan.Err() != nil {
+		log("Some output could not be decoded")
+		_, _ = io.Copy(io.Discard, pipe)
+	}
+	err = cmd.Wait()
+	code := cmd.ProcessState.ExitCode()
+	if code == 0 || (args[0] == "plan" && code == 2) {
+		return code, nil
+	}
+	if ctx.Err() != nil {
+		return code, ctx.Err()
+	}
+	if failure != nil {
+		return code, failure
+	}
+	if err != nil {
+		return code, diagnostic(args[0], stderr.String())
+	}
+	return code, nil
+}

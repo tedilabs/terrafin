@@ -1,0 +1,228 @@
+package terraform
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/tedilabs/terrafin/internal/project"
+)
+
+type Log func(string)
+type Action string
+
+const (
+	Plan    Action = "plan"
+	Destroy Action = "destroy"
+	Refresh Action = "refresh"
+	Replace Action = "replace"
+	Apply   Action = "apply"
+)
+
+type Job struct {
+	Target      Target
+	Action      Action
+	Addresses   []string
+	Destination string
+}
+
+type Counts struct{ Add, Change, Remove, Import int }
+
+func (c Counts) String() string {
+	s := fmt.Sprintf("+%d  ~%d  -%d", c.Add, c.Change, c.Remove)
+	if c.Import != 0 {
+		s += fmt.Sprintf("  import %d", c.Import)
+	}
+	return s
+}
+
+type Outcome struct {
+	Counts   Counts
+	Clean    bool
+	Review   *Review
+	Recovery string
+}
+
+// Reviews never go into the session database. The core owns their lifetime.
+type Review struct {
+	Job                        Job
+	Body, Challenge            string
+	Expires                    time.Time
+	Counts                     Counts
+	work                       work
+	planHash, envHash, version string
+	consumed                   atomic.Bool
+}
+
+func (v *Review) Discard() {
+	if v.consumed.CompareAndSwap(false, true) {
+		v.work.remove()
+	}
+}
+
+func (r Runner) version(ctx context.Context, w work) (string, error) {
+	out, err := r.capture(ctx, w, "", "version", "-json")
+	if err != nil {
+		return "", err
+	}
+	var v struct {
+		Version string `json:"terraform_version"`
+	}
+	if json.Unmarshal(out, &v) != nil || v.Version == "" {
+		return "", errors.New("cannot identify Terraform CLI")
+	}
+	return v.Version, nil
+}
+
+func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, err error) {
+	t := j.Target
+	if t.Problem != "" {
+		return result, errors.New(t.Problem)
+	}
+	if !project.ValidName(t.Workspace) || t.Key == "" {
+		return result, errors.New("workspace required")
+	}
+	c, err := project.Inspect(t.Root)
+	if err != nil {
+		return result, err
+	}
+	w, err := r.stage(ctx, t.Root, c)
+	if err != nil {
+		return result, err
+	}
+	defer func() {
+		if result.Review == nil {
+			w.remove()
+		}
+	}()
+	version, err := r.version(ctx, w)
+	if err != nil {
+		return result, err
+	}
+	log("Terraform " + version + " · " + t.Backend + " · " + t.Workspace)
+	if c.Kind == "local" {
+		if err = r.verify(ctx, t, w); err != nil {
+			return result, err
+		}
+	}
+	log("Initializing isolated working directory")
+	if err = r.init(ctx, w, t.Workspace); err != nil {
+		return result, err
+	}
+	if err = r.verify(ctx, t, w); err != nil {
+		return result, err
+	}
+	v := &Review{Job: j, work: w, envHash: r.fingerprint(), version: version}
+	file := filepath.Join(w.dir, "plan.tfplan")
+	args := []string{"plan", "-json", "-input=false", "-detailed-exitcode", "-lock-timeout=" + r.Timeout.String(), "-out=" + file}
+	flag := "-target="
+	switch j.Action {
+	case Destroy:
+		args = append(args, "-destroy")
+	case Refresh:
+		if len(j.Addresses) > 0 {
+			return result, errors.New("refresh-only cannot be targeted")
+		}
+		args = append(args, "-refresh-only")
+	case Replace:
+		if len(j.Addresses) == 0 {
+			return result, errors.New("select a resource to replace")
+		}
+		flag = "-replace="
+	case Plan:
+	default:
+		return result, errors.New("unknown action")
+	}
+	for _, addr := range j.Addresses {
+		if addr == "" || strings.ContainsAny(addr, "\n\r\x00") {
+			return result, errors.New("invalid address")
+		}
+		args = append(args, flag+addr)
+	}
+	name := t.Workspace + ".tfvars"
+	if info, e := os.Lstat(filepath.Join(w.source, name)); e == nil && info.Mode().IsRegular() {
+		log("Using " + name)
+		args = append(args, "-var-file="+name)
+	}
+	log("Planning " + string(j.Action))
+	code, err := r.stream(ctx, w, t.Workspace, log, &result, args...)
+	if err != nil {
+		return result, err
+	}
+	if code == 0 {
+		result.Clean = true
+		log("No changes")
+		return result, nil
+	}
+	v.planHash, err = digest(file)
+	if err != nil {
+		return result, err
+	}
+	body, err := r.capture(ctx, w, t.Workspace, "show", "-no-color", file)
+	if err != nil {
+		return result, err
+	}
+	v.Body = text(string(body))
+	v.Counts = result.Counts
+	v.Expires = time.Now().Add(time.Hour)
+	if j.Action == Destroy || v.Counts.Remove > 0 {
+		v.Challenge = "apply " + t.Label()
+	}
+	result.Review = v
+	log("Saved plan ready for review")
+	return result, nil
+}
+
+func (r Runner) Commit(ctx context.Context, v *Review, challenge string, log Log) (out Outcome, err error) {
+	if v == nil || challenge != v.Challenge {
+		return out, errors.New("confirmation does not match")
+	}
+	if !v.consumed.CompareAndSwap(false, true) {
+		return out, errors.New("review has already been consumed")
+	}
+	w := v.work
+	t := v.Job.Target
+	defer func() {
+		rescue := filepath.Join(w.source, "errored.tfstate")
+		if _, e := os.Stat(rescue); e == nil {
+			out.Recovery = rescue
+			err = errors.New("state save failed. Inspect the recovery file before proceeding")
+			return
+		}
+		w.remove()
+	}()
+	if !time.Now().Before(v.Expires) {
+		return out, errors.New("review expired. Plan again")
+	}
+	if r.fingerprint() != v.envHash {
+		return out, errors.New("execution environment changed. Plan again")
+	}
+	if err = r.verify(ctx, t, w); err != nil {
+		return out, err
+	}
+	version, err := r.version(ctx, w)
+	if err != nil || version != v.version {
+		return out, errors.New("Terraform version changed. Plan again")
+	}
+	_, hash, err := r.snapshot(ctx, t.Root, "", w.conf)
+	if err != nil {
+		return out, err
+	}
+	if hash != w.hash {
+		return out, errors.New("source or inputs changed. Plan again")
+	}
+	file := filepath.Join(w.dir, "plan.tfplan")
+	sum, err := digest(file)
+	if err != nil || sum != v.planHash {
+		return out, errors.New("saved plan missing or changed")
+	}
+	log("Applying reviewed " + string(v.Job.Action) + " plan")
+	_, err = r.stream(ctx, w, t.Workspace, log, &out, "apply", "-input=false", "-json", "-lock-timeout="+r.Timeout.String(), file)
+	return out, err
+}

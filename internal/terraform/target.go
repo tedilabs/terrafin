@@ -1,0 +1,215 @@
+package terraform
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/tedilabs/terrafin/internal/project"
+)
+
+type Runner struct {
+	Data    string
+	Env     []string
+	Timeout time.Duration
+}
+
+type Target struct {
+	Root, Workspace, Backend, Key, Location string
+	ServerID, ServerName                    string
+	Current                                 bool
+	Problem                                 string
+}
+
+func (t Target) Label() string {
+	if t.Workspace == "" {
+		return filepath.Base(t.Root)
+	}
+	return filepath.Base(t.Root) + "/" + t.Workspace
+}
+
+func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
+	c, err := project.Inspect(root)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	switch c.Kind {
+	case "local":
+		names, err = c.LocalWorkspaces(root)
+	case "s3":
+		if err = checkS3(c); err != nil {
+			return nil, err
+		}
+		w, e := r.stage(ctx, root, c)
+		if e != nil {
+			return nil, e
+		}
+		defer w.remove()
+		if err = r.init(ctx, w, ""); err == nil {
+			names, err = r.names(ctx, w)
+		}
+	default:
+		return nil, fmt.Errorf("unsupported backend %q", c.Kind)
+	}
+	if err != nil {
+		return nil, err
+	}
+	current := "default"
+	if b, e := os.ReadFile(filepath.Join(root, ".terraform", "environment")); e == nil {
+		current = strings.TrimSpace(string(b))
+	}
+	if ws := r.get("TF_WORKSPACE"); ws != "" {
+		current = ws
+	}
+	var targets []Target
+	for _, name := range names {
+		t, e := targetFor(root, c, name)
+		if e != nil {
+			return nil, e
+		}
+		t.Current = name == current
+		targets = append(targets, t)
+	}
+	return targets, nil
+}
+
+func checkS3(c project.Config) error {
+	if c.Bucket == "" || c.Key == "" {
+		return errors.New("S3 requires a complete bucket and key in the project")
+	}
+	if !c.Locked {
+		return errors.New("S3 state locking is required. Enable use_lockfile in the backend")
+	}
+	return nil
+}
+
+func targetFor(root string, c project.Config, ws string) (Target, error) {
+	t := Target{Root: root, Workspace: ws, Backend: c.Kind}
+	if !project.ValidName(ws) {
+		return t, errors.New("invalid workspace name")
+	}
+	switch c.Kind {
+	case "local":
+		file, dir := c.LocalPaths(root)
+		if ws != "default" {
+			file = filepath.Join(dir, ws, "terraform.tfstate")
+		}
+		t.Location = canonical(file)
+		t.Key = "local:" + t.Location
+	case "s3":
+		if err := checkS3(c); err != nil {
+			return t, err
+		}
+		key := c.Key
+		if ws != "default" {
+			key = path.Join(c.Prefix, ws, key)
+		}
+		t.Location = "s3://" + c.Bucket + "/" + key
+		t.Key = t.Location
+	default:
+		return t, errors.New("unresolved backend")
+	}
+	return t, nil
+}
+
+func canonical(file string) string {
+	parent := file
+	for {
+		if real, err := filepath.EvalSymlinks(parent); err == nil {
+			suffix, _ := filepath.Rel(parent, file)
+			return filepath.Join(real, suffix)
+		}
+		next := filepath.Dir(parent)
+		if next == parent {
+			return file
+		}
+		parent = next
+	}
+}
+
+func (r Runner) names(ctx context.Context, w work) ([]string, error) {
+	b, err := r.capture(ctx, w, "", "workspace", "list", "-json")
+	if err != nil {
+		return nil, err
+	}
+	var result struct {
+		Workspaces  []struct{ Name string }
+		Diagnostics []struct{ Severity string }
+	}
+	if json.Unmarshal(b, &result) != nil || len(result.Workspaces) == 0 {
+		return nil, errors.New("Terraform workspace list -json is unavailable or empty")
+	}
+	for _, d := range result.Diagnostics {
+		if d.Severity == "error" {
+			return nil, errors.New("workspace listing incomplete")
+		}
+	}
+	var names []string
+	for _, item := range result.Workspaces {
+		if !project.ValidName(item.Name) || slices.Contains(names, item.Name) {
+			return nil, errors.New("invalid or duplicate workspace in CLI response")
+		}
+		names = append(names, item.Name)
+	}
+	return names, nil
+}
+
+// Terraform's shared plugin cache is not safe for concurrent installation.
+var installing = make(chan struct{}, 1)
+
+func (r Runner) init(ctx context.Context, w work, ws string) error {
+	if r.get("TF_PLUGIN_CACHE_DIR") != "" || r.get("TF_CLI_CONFIG_FILE") != "" || hasCLIConfig(r.get("HOME")) {
+		select {
+		case installing <- struct{}{}:
+			defer func() { <-installing }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	args := []string{"init", "-no-color", "-input=false", "-lockfile=readonly"}
+	if w.conf.Kind == "local" {
+		file, dir := w.conf.LocalPaths(w.root)
+		args = append(args, "-backend-config=path="+file, "-backend-config=workspace_dir="+dir)
+	}
+	_, err := r.capture(ctx, w, ws, args...)
+	return err
+}
+
+func (r Runner) verify(ctx context.Context, t Target, w work) error {
+	c, err := project.Inspect(t.Root)
+	if err != nil {
+		return err
+	}
+	resolved, err := targetFor(t.Root, c, t.Workspace)
+	if err != nil {
+		return err
+	}
+	if resolved.Key != t.Key || resolved.Backend != t.Backend {
+		return errors.New("backend changed. Reload the project")
+	}
+	var names []string
+	if c.Kind == "local" {
+		names, err = c.LocalWorkspaces(t.Root)
+	} else {
+		names, err = r.names(ctx, w)
+	}
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(names, t.Workspace) {
+		return errors.New("workspace no longer exists")
+	}
+	return nil
+}
+func hasCLIConfig(home string) bool {
+	_, err := os.Stat(filepath.Join(home, ".terraformrc"))
+	return err == nil
+}
