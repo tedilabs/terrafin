@@ -1,13 +1,15 @@
-# 아키텍처 결정 기록
+# Architecture decision records
 
-[제품 설계](../design.md) · [실행 구조](../architecture.md) · [검증 시나리오](../verification.md)
+[Product design](../design.md) · [Architecture](../architecture.md) · [Verification](../verification.md)
 
-| 번호 | 결정 | 상태 |
+| ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](0001-local-execution.md) | 로컬 파일·S3·HCP Terraform·TFE의 state를 사용하고 Terraform은 로컬에서 실행한다 | 채택 |
-| [0002](0002-isolated-workspaces.md) | 워크스페이스별 실행 폴더를 분리하고 실제 state가 같을 때 순차 실행한다 | 제안 |
-| [0003](0003-session-daemon.md) | 사용자별 로컬 데몬이 세션, 작업 대기열과 기록을 관리한다 | 제안 |
+| [0001](0001-local-execution.md) | Run Terraform locally with local, S3 or HCP Terraform and TFE state | Accepted |
+| [0002](0002-isolated-workspaces.md) | Isolate working directories and coordinate by physical state | Proposed |
+| [0003](0003-session-daemon.md) | Let a local daemon own sessions, scheduling and history | Proposed |
+| [0004](0004-remote-unlock.md) | Treat remote unlock as an explicit recovery operation | Accepted |
 
-**채택**은 확정한 설계 범위다. **제안**은 구현과 검증을 거쳐 확정할 기술 선택이다.
-채택은 기능의 출시 여부를 나타내지 않는다. 결정을 바꾸면 새 번호로 이유를 남기고
-기존 기록에 **대체됨**과 후속 문서 링크를 붙인다.
+Accepted records define agreed constraints. Proposed records describe choices
+to validate during development. Implementation status belongs in the release
+notes and verification guide. Mark superseded decisions and link to their
+replacements without reusing numbers.
