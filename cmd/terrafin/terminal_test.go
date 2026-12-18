@@ -1,0 +1,153 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tedilabs/terrafin/internal/daemon"
+)
+
+// Exercise the packaged binary and real Terraform through a private PTY.
+// This is opt-in because it requires tmux and waits for normal daemon shutdown.
+func TestTerminalWorkflow(t *testing.T) {
+	if os.Getenv("TERRAFIN_SMOKE") != "1" {
+		t.Skip("run make smoke")
+	}
+	for _, tool := range []string{"git", "tmux", "terraform"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin, err := filepath.Abs("../../bin/terrafin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile("../../examples/demo/main.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Use short Unix socket paths even on systems with long TMPDIR values.
+	dir, err := os.MkdirTemp("/tmp", "terrafin-pty-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(dir, "home")
+	socket := filepath.Join(dir, "tmux")
+	repo := filepath.Join(dir, "harbor")
+	root := filepath.Join(repo, "api")
+	t.Cleanup(func() {
+		if _, err := os.Lstat(filepath.Join(daemon.Dir(home), "core.sock")); !os.IsNotExist(err) {
+			t.Errorf("daemon still active, keeping isolated files in %s", dir)
+			return
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, path := range []string{home, filepath.Join(repo, "gateway"), filepath.Join(root, "terraform.tfstate.d/dev"), filepath.Join(root, "terraform.tfstate.d/prod")} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(file string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, file), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("api/main.tf", fixture)
+	write("gateway/main.tf", fixture)
+	write("api/terraform.tfvars", []byte("service = \"api\"\n"))
+	write("api/dev.tfvars", []byte("zones = [\"west\"]\n"))
+
+	command := func(name string, args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(t.Context(), name, args...)
+		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "LANG=en_US.UTF-8", "TERM=xterm-256color", "CHECKPOINT_DISABLE=1"}
+		return cmd
+	}
+	if out, err := command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	tmux := func(args ...string) (string, error) {
+		out, err := command("tmux", append([]string{"-S", socket, "-f", "/dev/null"}, args...)...).CombinedOutput()
+		return string(out), err
+	}
+	must := func(args ...string) {
+		t.Helper()
+		if out, err := tmux(args...); err != nil {
+			t.Fatal(args, err, out)
+		}
+	}
+	defer func() { _, _ = tmux("kill-server") }()
+	wait := func(check func() bool, issue func() string) {
+		t.Helper()
+		deadline := time.Now().Add(45 * time.Second)
+		for !check() {
+			if time.Now().After(deadline) {
+				t.Fatal(issue())
+			}
+			time.Sleep(60 * time.Millisecond)
+		}
+	}
+	show := func(keys, want string) {
+		t.Helper()
+		if keys != "" {
+			must(append([]string{"send-keys", "-t", "ui"}, strings.Fields(keys)...)...)
+		}
+		var pane string
+		wait(func() bool {
+			pane, _ = tmux("capture-pane", "-t", "ui", "-p")
+			return strings.Contains(pane, want)
+		}, func() string { return "expected " + want + " after " + keys + "\n" + pane })
+	}
+	detach := func() {
+		t.Helper()
+		must("send-keys", "-t", "ui", "q")
+		wait(func() bool { _, err := tmux("has-session", "-t", "ui"); return err != nil }, func() string { return "UI did not detach" })
+	}
+
+	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, bin, "-a")
+	show("", "gateway")
+	show("p", "All 3 workspaces")
+	show("Tab Enter", "3 review")
+	show("a", "0 included")
+	show("j Enter", "dev.tfvars")
+	show("Space", "1 included")
+	show("Enter", "Space Exclude")
+	// Sending another key before the terminal decodes Escape produces Alt.
+	show("Escape", "1 included")
+	show("Tab", "1 selected")
+	show("Enter", "Succeeded")
+	state, err := os.ReadFile(filepath.Join(root, "terraform.tfstate.d/dev/terraform.tfstate"))
+	if err != nil || !bytes.Contains(state, []byte("west")) || !bytes.Contains(state, []byte("dev")) {
+		t.Fatal("missing workspace-specific state", err)
+	}
+	for _, file := range []string{"terraform.tfstate", "terraform.tfstate.d/prod/terraform.tfstate", ".terraform/environment"} {
+		if _, err := os.Lstat(filepath.Join(root, file)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("unexpected write", file, err)
+		}
+	}
+	detach()
+	must("new-session", "-d", "-s", "ui", "-x", "118", "-y", "29", "-c", home, bin, "--resume")
+	show("", "harbor")
+	show("Enter", "apply #2")
+	show("3 / Succeeded Enter", "/Succeeded")
+	show("Escape", "Applying the reviewed plan")
+	show("Escape", "/review 2 pending")
+	show("/ review Enter", "2/4")
+	show("c", "Discard review")
+	show("Tab Enter", "1/4")
+	show("c", "Discard review")
+	show("Tab Enter", "No matches")
+	detach()
+	wait(func() bool {
+		_, err := os.Lstat(filepath.Join(daemon.Dir(home), "core.sock"))
+		return os.IsNotExist(err)
+	}, func() string { return "daemon did not exit after the last review was discarded" })
+}

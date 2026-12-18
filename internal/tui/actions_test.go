@@ -346,3 +346,15 @@ func TestRunGroupAndPendingWork(t *testing.T) {
 		t.Fatalf("got %d rows for /review", n)
 	}
 }
+func TestEscapePrefixedKeysCannotExecuteCommands(t *testing.T) {
+	m := sample()
+	var started, confirmed bool
+	m.send = func(d.Request, func(d.Response, error)) { started = true }
+	m.key(tcell.NewEventKey(tcell.KeyRune, 'p', tcell.ModAlt))
+	m.confirm("Confirm", "network", "Apply", true, func(string) { confirmed = true })
+	m.dialog.focused = true
+	m.key(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModAlt))
+	if started || confirmed {
+		t.Fatalf("unbound modified shortcut started=%t confirmed=%t", started, confirmed)
+	}
+}
