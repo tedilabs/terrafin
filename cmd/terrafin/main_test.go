@@ -18,6 +18,10 @@ func TestMain(m *testing.M) {
 }
 
 func TestNonInteractiveCLI(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		args string
 		want string
@@ -35,7 +39,7 @@ func TestNonInteractiveCLI(t *testing.T) {
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			home := t.TempDir()
-			cmd := exec.CommandContext(t.Context(), os.Args[0], strings.Fields(tc.args)...)
+			cmd := exec.CommandContext(t.Context(), bin, strings.Fields(tc.args)...)
 			cmd.Env = []string{"HOME=" + home, "TERRAFIN_TEST_CLI=1", "GORACE=atexit_sleep_ms=0"}
 			cmd.Dir = home
 			out, err := cmd.CombinedOutput()

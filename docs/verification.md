@@ -65,9 +65,9 @@ toolchain and checkout and compare manifests.
 
 ## Results on 2026-12-19
 
-The development host ran macOS arm64 and Terraform CLI 1.16.3. The full
-Go suite passed with Go 1.26.5 and the race suite with Go 1.27.5. The
-checks below describe observed behavior in isolated test environments.
+The development host ran macOS arm64. The full Go suite passed with Go
+1.26.5 and the race suite with Go 1.27.5. Both macOS and the Linux arm64
+guest used Terraform CLI 1.16.3 in isolated test environments.
 
 | Area | Evidence |
 | --- | --- |
@@ -81,6 +81,20 @@ checks below describe observed behavior in isolated test environments.
 | Daemon loss | A test stopped a disposable daemon after three real plans and the start of a simulated write. On reconnect the active apply was interrupted, its copy remained, the queued apply was canceled and the unselected review expired. The write marker appeared once. |
 | Terminal | Manual checks covered 80×24, 94×25, 118×29 and 124×33, with and without color. Simulation tests covered smaller sizes, Unicode, key handling, filters, focus and destructive confirmations. |
 | Packaging | Two builds produced the same four SHA-256 digests. Both ELF and Mach-O pairs matched the expected architectures. The extracted macOS arm64 binary ran locally. |
+
+### Linux arm64
+
+An Alpine Linux 3.25.1 VM ran with loopback only, no shared directories
+and a temporary in-memory filesystem. It received the extracted Linux
+arm64 executable, the demo configuration and the seven package test
+binaries built with `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c`.
+Each test ran from its package directory. The registry check ran separately
+on macOS because the guest had no external network.
+
+All seven packages passed as an unprivileged user. The 92 top-level tests
+included the S3 and hosted backend fixtures and `TestTerminalWorkflow`.
+The latter used tmux 3.8a to drive the packaged executable through the
+same selective apply, resume and state preview checks as `make smoke`.
 
 ### Remote backend tests
 
@@ -97,8 +111,8 @@ preflight, the test transport routes the API to the fixture as well.
 
 ## Outstanding release checks
 
-- Verify native execution on Linux amd64 and arm64 and macOS amd64.
-  Cross-compilation and archive inspection cover only build integrity.
+- Verify native execution on Linux amd64 and macOS amd64. These two
+  archives have only been cross-compiled and inspected.
 - Run the backend matrix against disposable live AWS and hosted Terraform
   environments before claiming production interoperability. Test native S3
   locking and legacy DynamoDB locking separately. Check the server audit
