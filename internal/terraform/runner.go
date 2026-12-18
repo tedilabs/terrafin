@@ -43,10 +43,12 @@ func (c Counts) String() string {
 }
 
 type Outcome struct {
-	Counts   Counts
-	Clean    bool
-	Review   *Review
-	Recovery string
+	Counts    Counts
+	Clean     bool
+	Review    *Review
+	Recovery  string
+	Backup    string
+	Resources []Resource
 }
 
 // Reviews never go into the session database. The core owns their lifetime.
@@ -57,6 +59,7 @@ type Review struct {
 	Counts                     Counts
 	work                       work
 	planHash, envHash, version string
+	stateHash                  string
 	consumed                   atomic.Bool
 }
 
@@ -119,6 +122,9 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		return result, err
 	}
 	v := &Review{Job: j, work: w, envHash: r.fingerprint(), version: version}
+	if j.Action.IsState() {
+		return r.prepareState(ctx, v, log)
+	}
 	file := filepath.Join(w.dir, "plan.tfplan")
 	args := []string{"plan", "-json", "-input=false", "-detailed-exitcode", "-lock-timeout=" + r.Timeout.String(), "-out=" + file}
 	flag := "-target="
@@ -216,6 +222,9 @@ func (r Runner) Commit(ctx context.Context, v *Review, challenge string, log Log
 	}
 	if hash != w.hash {
 		return out, errors.New("source or inputs changed. Plan again")
+	}
+	if v.Job.Action.IsState() {
+		return r.commitState(ctx, v, log)
 	}
 	file := filepath.Join(w.dir, "plan.tfplan")
 	sum, err := digest(file)
