@@ -255,6 +255,17 @@ func (m *model) escape() {
 
 func (m *model) key(e *tcell.EventKey) {
 	k, ch := e.Key(), e.Rune()
+	if m.w < 38 || m.h < 9 {
+		if !m.paste && (k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q') {
+			m.quit = true
+		}
+		if !m.paste && k == tcell.KeyEsc {
+			m.input = nil
+			m.dialog = nil
+			m.help = false
+		}
+		return
+	}
 	if m.dialog != nil {
 		if !m.paste || k == tcell.KeyRune && m.dialog.typing() {
 			m.dialogKey(e)

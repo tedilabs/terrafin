@@ -61,9 +61,9 @@ func (m *model) draw(s tcell.Screen) {
 		if len(rows) > 0 {
 			m.cursor[m.view] = rows[idx].id
 		}
-		title := fmt.Sprintf("2 %s · %d", titles[m.view], len(rows))
+		title := "2 " + titles[m.view]
 		if m.picker {
-			title = fmt.Sprintf("Resume a session · %d", len(rows))
+			title = "Resume a session"
 		}
 		if m.view == workspaces && m.root != "" {
 			p, _ := m.snap.Session.Project(m.root)
@@ -75,9 +75,10 @@ func (m *model) draw(s tcell.Screen) {
 		if m.history != "" {
 			title += "  /  history"
 		}
+		title += fmt.Sprintf(" · %d", len(rows))
 		if m.filter != "" {
 			total := map[string]int{projects: len(m.snap.Session.Catalog.Projects), workspaces: len(m.snap.Session.Workspaces[m.root]), runs: len(m.snap.Session.Runs), sessions: len(m.recent), stateView: len(m.state.resources)}
-			title = fmt.Sprintf("2 %s · %d/%d  /%s", titles[m.view], len(rows), total[m.view], m.filter)
+			title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
 		}
 		if len(m.marked) > 0 {
 			title += fmt.Sprintf(" · %d selected", len(m.marked))

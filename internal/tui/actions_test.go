@@ -182,3 +182,63 @@ func TestLogFilterDoesNotChangeRun(t *testing.T) {
 		t.Fatal("unexpected filter handling")
 	}
 }
+func TestUndersizedWindowHasNoActions(t *testing.T) {
+	m := sample()
+	render(t, m, 32, 7)
+	called := false
+	m.send = func(d.Request, func(d.Response, error)) { called = true }
+	typeText(m, "pd:XU")
+	if called || m.input != nil || m.dialog != nil {
+		t.Fatal("command against invisible selection")
+	}
+	typeText(m, "q")
+	if !m.quit {
+		t.Fatal("cannot detach from small screen")
+	}
+}
+
+func TestFinalSummaryMatchesCheckedTargets(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 4)
+	m.view = runs
+	m.cursor[runs] = "3"
+	typeText(m, "a")
+	p := m.dialog
+	for _, i := range []int{1, 3} {
+		p.review.items[i].seen = true
+		p.review.items[i].included = true
+		m.snap.Session.Runs[i].Counts = tf.Counts{Add: 1, Change: 2, Remove: 1}
+	}
+	press(m, tcell.KeyTab)
+	view := render(t, m, 80, 24)
+	if strings.Contains(view, "network/prod") || !strings.Contains(view, "network/dev") || !strings.Contains(view, "network/stage") || !strings.Contains(view, "+2  ~4  -2") {
+		t.Fatal("confirmation should show exactly the included targets and totals")
+	}
+}
+
+func TestCompactBatchAndFilteredTarget(t *testing.T) {
+	m := sample()
+	m.view = projects
+	m.cursor[projects] = m.root
+	helper := m.send
+	m.send = func(r d.Request, reply func(d.Response, error)) {
+		if r.Op == d.Load {
+			reply(d.Response{}, nil)
+			return
+		}
+		helper(r, reply)
+	}
+	typeText(m, "p")
+	view := render(t, m, 80, 24)
+	if strings.Count(view, "/infra/network") != 1 || !strings.Contains(view, "stage") {
+		t.Error("scope repeats project paths or hides a workspace")
+	}
+	press(m, tcell.KeyEsc)
+	m.view = stateView
+	m.state.target = m.snap.Session.Workspaces[m.root][2]
+	m.state.resources = []tf.Resource{{Address: "terraform_data.item"}}
+	typeText(m, "/item")
+	if view = render(t, m, 80, 24); !strings.Contains(strings.Split(view, "\n")[1], "network/prod") {
+		t.Error("filter hid the workspace")
+	}
+}

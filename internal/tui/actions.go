@@ -3,6 +3,7 @@ package tui
 import (
 	"crypto/rand"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -153,6 +154,15 @@ func (m *model) expandProjects(projects []row, action tf.Action, review bool) {
 	next(0)
 }
 
+func location(t tf.Target) string {
+	if t.Backend == "local" {
+		if relative, err := filepath.Rel(t.Root, t.Location); err == nil && filepath.IsLocal(relative) {
+			return relative
+		}
+	}
+	return t.Location
+}
+
 func (m *model) target(j tf.Job) string {
 	t := j.Target
 	s := m.label(t)
@@ -183,6 +193,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	var items []reviewItem
 	var create []tf.Job
 	var lines []string
+	lastRoot := ""
 	skipped, hidden := 0, 0
 	candidate := false
 	for _, j := range jobs {
@@ -209,7 +220,27 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 			}
 		}
 		items = append(items, r)
-		lines = append(lines, m.target(j)+"\n    "+note)
+		t := j.Target
+		if t.Root != lastRoot {
+			lastRoot = t.Root
+			header := t.Root + "  ·  " + t.Backend
+			if p, ok := m.snap.Session.Project(lastRoot); ok && p.Candidate {
+				header += "  ·  confirm local root"
+			}
+			lines = append(lines, header)
+		}
+		line := t.Workspace
+		if t.ServerName != "" && t.ServerName != t.Workspace {
+			line += " → " + t.ServerName
+		}
+		if t.VarFile != "" {
+			line += "  ·  " + t.VarFile
+		}
+		line += "  ·  " + location(t) + "  ·  " + note
+		if len(j.Addresses) > 0 {
+			line += "\n    " + strings.Join(j.Addresses, ", ")
+		}
+		lines = append(lines, line)
 	}
 	if skipped == len(items) {
 		m.message("No eligible targets", strings.Join(lines, "\n\n"))
