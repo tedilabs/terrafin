@@ -69,6 +69,7 @@ type model struct {
 	page             int
 
 	jumpRun          int
+	runList          runList
 	logID, logFilter string
 	events           []core.Event
 	formatted        formattedLog
@@ -186,7 +187,7 @@ func (m *model) begin(req d.Request) {
 				m.fatal = err
 				return
 			}
-			m.snap = out.Snapshot
+			m.setSnapshot(out.Snapshot)
 			m.boot = false
 			nav := m.snap.Session.Navigation
 			m.view, m.root = nav.View, nav.Project
@@ -216,6 +217,11 @@ func (m *model) navigation() core.Navigation {
 	return core.Navigation{View: view, Project: m.root, Workspace: m.cursor[workspaces], Run: id}
 }
 
+func (m *model) setSnapshot(s core.Snapshot) {
+	m.snap = s
+	m.runList = runList{}
+}
+
 func (m *model) refresh() {
 	if m.view == sessions && !m.pollRecent {
 		m.pollRecent = true
@@ -243,7 +249,7 @@ func (m *model) refresh() {
 			m.warn(err)
 			return
 		}
-		m.snap = out.Snapshot
+		m.setSnapshot(out.Snapshot)
 		if m.jumpRun > 0 && m.snap.Session.Run(m.jumpRun) != nil {
 			m.cursor[runs] = strconv.Itoa(m.jumpRun)
 			m.jumpRun = 0

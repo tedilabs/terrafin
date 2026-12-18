@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -213,5 +214,30 @@ func TestProjectPreviewAndShortcuts(t *testing.T) {
 	view := render(t, m, 80, 24)
 	if strings.Contains(view, "Plan all 4") || !strings.Contains(view, "Enter Browse") {
 		t.Fatal("local count followed the cursor to a remote project")
+	}
+}
+func TestRunListFollowsTheLatestSnapshot(t *testing.T) {
+	m := sample()
+	m.view = runs
+	addPlans(m, tf.Plan, 3)
+	m.filter = "review"
+	first := m.rows(false)
+	if len(first) != 3 {
+		t.Fatal(first)
+	}
+	next := m.snap
+	next.Session.Runs = slices.Clone(next.Session.Runs)
+	next.Session.Runs[2].Status = core.Succeeded
+	m.setSnapshot(next)
+	if current, ok := m.current(false); !ok || current.run.ID != 2 {
+		t.Fatal("selected a hidden or superseded run")
+	}
+	m.filter = "succeeded"
+	if current, ok := m.current(false); !ok || current.run != &next.Session.Runs[2] || current.name != "network/prod" {
+		t.Fatal("run row holds a stale target")
+	}
+	m.filter = "g1"
+	if len(m.rows(false)) != 3 {
+		t.Fatal("group filter no longer matches")
 	}
 }

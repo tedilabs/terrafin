@@ -217,8 +217,8 @@ func (m *model) footer(c canvas) {
 				review := "Review"
 				if !r.run.Job.Action.IsState() {
 					n := 0
-					for _, other := range m.snap.Session.Runs {
-						if other.Group == r.run.Group {
+					for i := range m.snap.Session.Runs {
+						if m.snap.Session.Runs[i].Group == r.run.Group {
 							n++
 						}
 					}
@@ -234,8 +234,8 @@ func (m *model) footer(c canvas) {
 			}
 			if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" {
 				n := 0
-				for _, other := range m.snap.Session.Runs {
-					if other.Status == core.Pending {
+				for i := range m.snap.Session.Runs {
+					if m.snap.Session.Runs[i].Status == core.Pending {
 						n++
 					}
 				}

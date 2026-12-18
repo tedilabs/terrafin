@@ -153,7 +153,7 @@ func (m *model) visit(id string) {
 			return
 		}
 		m.history = id
-		m.snap = res.Snapshot
+		m.setSnapshot(res.Snapshot)
 		m.filter = ""
 		m.focus = list
 		m.view = runs

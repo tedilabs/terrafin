@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -92,6 +91,7 @@ func (m *model) rows(tree bool) []row {
 	s := &m.snap.Session
 	var rows []row
 	if tree {
+		rows = make([]row, 0, len(s.Catalog.Projects))
 		for _, p := range s.Catalog.Projects {
 			rows = append(rows, m.projectRow(p))
 			if m.expanded[p.Path] {
@@ -120,14 +120,7 @@ func (m *model) rows(tree bool) []row {
 			rows = append(rows, row{id: resource.Address, kind: stateView, name: resource.Address, details: resource.Details, project: p, target: m.state.target})
 		}
 	case runs:
-		for i := len(s.Runs) - 1; i >= 0; i-- {
-			r := &s.Runs[i]
-			status := string(r.Status)
-			if r.Unresolved {
-				status = "check"
-			}
-			rows = append(rows, row{id: strconv.Itoa(r.ID), kind: runs, name: m.label(r.Job.Target), status: status, run: r, target: r.Job.Target})
-		}
+		return m.runRows()
 	case sessions:
 		for _, item := range m.recent {
 			status := "detached"
@@ -152,15 +145,54 @@ func (m *model) rows(tree bool) []row {
 				text += " " + r.project.Kind
 			case sessions:
 				text += " " + shortID(r.id) + " " + r.status
-			case runs:
-				text += " " + r.status
-			}
-			if r.kind == runs {
-				text += fmt.Sprintf(" %s #%d g%d", r.run.Action, r.run.ID, r.run.Group)
 			}
 			return !strings.Contains(strings.ToLower(text), query)
 		})
 	}
+	return rows
+}
+
+// Run order and labels are fixed for the lifetime of one immutable snapshot.
+// Selection, scrolling and event arrivals can all reuse this projection.
+type runList struct {
+	filter string
+	rows   []row
+}
+
+func (m *model) runRows() []row {
+	if m.runList.rows != nil && m.runList.filter == m.filter {
+		return m.runList.rows
+	}
+	s := &m.snap.Session
+	names := make(map[string]string, len(s.Catalog.Projects))
+	for _, p := range s.Catalog.Projects {
+		names[p.Path] = name(p)
+	}
+	query := strings.ToLower(m.filter)
+	rows := make([]row, 0, len(s.Runs))
+	for i := len(s.Runs) - 1; i >= 0; i-- {
+		r := &s.Runs[i]
+		t := r.Job.Target
+		label, ok := names[t.Root]
+		if !ok {
+			label = t.Label()
+		} else if t.Workspace != "" {
+			label += "/" + t.Workspace
+		}
+		status := string(r.Status)
+		if r.Unresolved {
+			status = "check"
+		}
+		id := strconv.Itoa(r.ID)
+		if query != "" {
+			text := label + " " + status + " " + string(r.Action) + " #" + id + " g" + strconv.Itoa(r.Group)
+			if !strings.Contains(strings.ToLower(text), query) {
+				continue
+			}
+		}
+		rows = append(rows, row{id: id, kind: runs, name: label, status: status, run: r, target: t})
+	}
+	m.runList = runList{filter: m.filter, rows: rows}
 	return rows
 }
 
