@@ -1,0 +1,209 @@
+package tui
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/tedilabs/terrafin/internal/core"
+	"github.com/tedilabs/terrafin/internal/project"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+type row struct {
+	id, kind, name, status string
+	project                project.Project
+	target                 tf.Target
+	run                    *core.Run
+	summary                core.Summary
+}
+
+func shortID(s string) string { return s[:min(len(s), 8)] }
+func name(p project.Project) string {
+	if p.Name == "." || p.Name == "" {
+		return filepath.Base(p.Path)
+	}
+	return p.Name
+}
+func (m *model) label(t tf.Target) string {
+	p, ok := m.snap.Session.Project(t.Root)
+	if !ok {
+		return t.Label()
+	}
+	if t.Workspace == "" {
+		return name(p)
+	}
+	return name(p) + "/" + t.Workspace
+}
+func (m *model) projectRow(p project.Project) row {
+	status := "ready"
+	if p.Candidate {
+		status = "candidate"
+	}
+	if _, ok := m.snap.Session.Workspaces[p.Path]; ok {
+		status = "loaded"
+	}
+	if p.Problem != "" || m.issues[p.Path] != "" {
+		status = "blocked"
+	}
+	if m.loading[p.Path] {
+		status = "loading"
+	}
+	return row{id: p.Path, kind: projects, name: name(p), status: status, project: p}
+}
+func (m *model) workspaceRow(p project.Project, t tf.Target) row {
+	status := "idle"
+	var last *core.Run
+	s := &m.snap.Session
+	for i := len(s.Runs) - 1; i >= 0; i-- {
+		r := &s.Runs[i]
+		if r.Job.Target.Key != t.Key {
+			continue
+		}
+		if last == nil || r.Status.Active() || r.Status == core.Pending || r.Unresolved {
+			last = r
+			status = string(r.Status)
+		}
+		if r.Unresolved {
+			status = "check"
+			break
+		}
+		if r.Status.Active() {
+			break
+		}
+		if r.Status == core.Pending {
+			break
+		}
+	}
+	if t.Problem != "" {
+		status = "blocked"
+	}
+	label := t.Workspace
+	if t.ServerName != "" && t.ServerName != label {
+		label += " → " + t.ServerName
+	}
+	return row{id: t.Workspace, kind: workspaces, name: label, status: status, project: p, target: t, run: last}
+}
+
+func (m *model) rows(tree bool) []row {
+	s := &m.snap.Session
+	var rows []row
+	if tree {
+		for _, p := range s.Catalog.Projects {
+			rows = append(rows, m.projectRow(p))
+			if m.expanded[p.Path] {
+				for _, t := range s.Workspaces[p.Path] {
+					r := m.workspaceRow(p, t)
+					r.id = p.Path + "\x00" + r.id
+					rows = append(rows, r)
+				}
+			}
+		}
+		return rows
+	}
+	switch m.view {
+	case projects:
+		for _, p := range s.Catalog.Projects {
+			rows = append(rows, m.projectRow(p))
+		}
+	case workspaces:
+		p, _ := s.Project(m.root)
+		for _, t := range s.Workspaces[m.root] {
+			rows = append(rows, m.workspaceRow(p, t))
+		}
+	case runs:
+		for i := len(s.Runs) - 1; i >= 0; i-- {
+			r := &s.Runs[i]
+			status := string(r.Status)
+			if r.Unresolved {
+				status = "check"
+			}
+			rows = append(rows, row{id: strconv.Itoa(r.ID), kind: runs, name: m.label(r.Job.Target), status: status, run: r, target: r.Job.Target})
+		}
+	case sessions:
+		for _, item := range m.recent {
+			status := "detached"
+			if item.Controlled {
+				status = "attached"
+			}
+			if item.ID == s.ID {
+				status = "current"
+			}
+			if item.Unresolved > 0 {
+				status = "check"
+			}
+			rows = append(rows, row{id: item.ID, kind: sessions, name: filepath.Base(item.Root), status: status, summary: item})
+		}
+	}
+	if m.filter != "" {
+		query := strings.ToLower(m.filter)
+		rows = slices.DeleteFunc(rows, func(r row) bool {
+			text := r.name
+			switch r.kind {
+			case projects:
+				text += " " + r.project.Kind
+			case sessions:
+				text += " " + shortID(r.id) + " " + r.status
+			case runs:
+				text += " " + r.status
+			}
+			if r.kind == runs {
+				text += fmt.Sprintf(" %s #%d g%d", r.run.Action, r.run.ID, r.run.Group)
+			}
+			return !strings.Contains(strings.ToLower(text), query)
+		})
+	}
+	return rows
+}
+
+func (m *model) cursorKey(tree bool) string {
+	if tree {
+		return "tree"
+	}
+	return m.view
+}
+func (m *model) index(rows []row, tree bool) int {
+	id := m.cursor[m.cursorKey(tree)]
+	for i, r := range rows {
+		if r.id == id {
+			return i
+		}
+	}
+	return 0
+}
+func (m *model) current(tree bool) (row, bool) {
+	rows := m.rows(tree)
+	if len(rows) == 0 {
+		return row{}, false
+	}
+	return rows[m.index(rows, tree)], true
+}
+
+func (m *model) move(delta int) {
+	if m.help {
+		m.helpPos = min(m.helpMax, max(0, m.helpPos+delta))
+		return
+	}
+	if m.focus == preview {
+		if m.follow {
+			m.pausedAt = len(m.events)
+		}
+		m.follow = delta > 1<<20
+		m.scroll = min(m.limit, max(0, m.scroll+delta))
+		return
+	}
+	tree := m.focus == explorer
+	rows := m.rows(tree)
+	if len(rows) == 0 {
+		return
+	}
+	idx := max(0, min(len(rows)-1, m.index(rows, tree)+delta))
+	m.cursor[m.cursorKey(tree)] = rows[idx].id
+	m.scroll = 0
+	m.follow = true
+	if !tree && m.view == runs {
+		m.readLog()
+	}
+}

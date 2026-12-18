@@ -8,3 +8,7 @@ terraform.tfstate.d/
 *.tfvars.json
 crash.log
 crash.*.log
+
+# Local builds
+/bin/
+/dist/

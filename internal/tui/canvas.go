@@ -1,0 +1,179 @@
+package tui
+
+import (
+	"os"
+	"strings"
+	"unicode"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/uniseg"
+)
+
+var (
+	ocean    = tcell.NewHexColor(0x0c161f)
+	surface  = tcell.NewHexColor(0x13232e)
+	selected = tcell.NewHexColor(0x16413f)
+	base     = tcell.StyleDefault.Background(ocean).Foreground(tcell.NewHexColor(0xddebf0))
+	muted    = base.Foreground(tcell.NewHexColor(0x90a9b9))
+	border   = base.Foreground(tcell.NewHexColor(0x416070))
+	teal     = base.Foreground(tcell.NewHexColor(0x53dfbd))
+	sky      = base.Foreground(tcell.NewHexColor(0x86c5ff))
+	amber    = base.Foreground(tcell.NewHexColor(0xffcb74))
+	red      = base.Foreground(tcell.NewHexColor(0xff8589))
+	green    = base.Foreground(tcell.NewHexColor(0x8adfb2))
+	bright   = base.Bold(true)
+)
+
+func color(status string) tcell.Style {
+	switch status {
+	case "blocked", "failed", "interrupted", "check":
+		return red
+	case "review", "candidate", "canceling", "queued", "expired", "stale":
+		return amber
+	case "clean", "succeeded", "ready":
+		return green
+	case "running", "loading", "current", "loaded":
+		return teal
+	default:
+		return muted
+	}
+}
+
+type canvas struct {
+	tcell.Screen
+	w, h  int
+	plain bool
+}
+
+func surfaceFor(s tcell.Screen) canvas {
+	w, h := s.Size()
+	return canvas{s, w, h, os.Getenv("NO_COLOR") != "" || s.Colors() == 0}
+}
+func (c canvas) style(st tcell.Style) tcell.Style {
+	if !c.plain {
+		return st
+	}
+	_, bg, attrs := st.Decompose()
+	return tcell.StyleDefault.Attributes(attrs).Reverse(bg == selected)
+}
+
+func safe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) && r != '\u200d' {
+			return ' '
+		}
+		return r
+	}, s)
+}
+func width(s string) int { return uniseg.StringWidth(s) }
+
+func cut(s string, n int) (string, string) {
+	if n <= 0 {
+		return "", s
+	}
+	g := uniseg.NewGraphemes(s)
+	i := 0
+	for g.Next() {
+		n -= g.Width()
+		if n < 0 {
+			break
+		}
+		_, i = g.Positions()
+	}
+	return s[:i], s[i:]
+}
+func clip(s string, n int) string {
+	if n < 1 {
+		return ""
+	}
+	if width(s) <= n {
+		return s
+	}
+	prefix, _ := cut(s, n-1)
+	return prefix + "…"
+}
+func tail(s string, n int) string {
+	if n < 1 {
+		return ""
+	}
+	extra := width(s) - n
+	if extra <= 0 {
+		return s
+	}
+	_, rest := cut(s, extra+1)
+	if width(rest) >= n {
+		_, rest = cut(s, extra+2)
+	}
+	return "…" + rest
+}
+
+func wrap(s string, n int) []string {
+	var out []string
+	if n < 2 {
+		return nil
+	}
+	for line := range strings.SplitSeq(s, "\n") {
+		line = safe(strings.ReplaceAll(line, "\t", "  "))
+		for {
+			part, rest := cut(line, n)
+			out = append(out, part)
+			if rest == "" || part == "" {
+				break
+			}
+			line = rest
+		}
+	}
+	return out
+}
+
+func (c canvas) put(x, y, n int, text string, st tcell.Style) int {
+	if x < 0 || x >= c.w || y < 0 || y >= c.h || n < 1 {
+		return x
+	}
+	s := clip(safe(text), min(n, c.w-x))
+	if s != "" {
+		c.PutStrStyled(x, y, s, c.style(st))
+	}
+	return x + width(s)
+}
+func (c canvas) fill(x, y, n int, st tcell.Style) {
+	if n > 0 {
+		c.put(x, y, n, strings.Repeat(" ", n), st)
+	}
+}
+func (c canvas) rule(x, y, n int, st tcell.Style) {
+	if n > 0 {
+		c.put(x, y, n, strings.Repeat("─", n), st)
+	}
+}
+func (c canvas) box(x, y, w, h int, title string, st tcell.Style) {
+	if w < 3 || h < 2 {
+		return
+	}
+	for row := 1; row < h-1; row++ {
+		c.put(x, y+row, 1, "│", st)
+		c.fill(x+1, y+row, w-2, base)
+		c.put(x+w-1, y+row, 1, "│", st)
+	}
+	for _, row := range []int{0, h - 1} {
+		left, right := "╭", "╮"
+		if row > 0 {
+			left, right = "╰", "╯"
+		}
+		c.put(x, y+row, 1, left, st)
+		c.rule(x+1, y+row, w-2, st)
+		c.put(x+w-1, y+row, 1, right, st)
+	}
+	c.put(x+2, y, w-4, " "+title+" ", st.Bold(true))
+}
+func (c canvas) keys(x, y, n int, pairs ...string) {
+	right := x + n
+	for i := 0; i+1 < len(pairs); i += 2 {
+		key, label := pairs[i], pairs[i+1]
+		if width(key+label)+1 > right-x {
+			break
+		}
+		x = c.put(x, y, right-x, key, teal.Bold(true))
+		x = c.put(x, y, right-x, " "+label, base) + 2
+	}
+}

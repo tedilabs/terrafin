@@ -1,0 +1,405 @@
+package tui
+
+import (
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+var titles = map[string]string{projects: "Projects", workspaces: "Workspaces", runs: "Runs", sessions: "Sessions"}
+
+func (m *model) draw(s tcell.Screen) {
+	c := surfaceFor(s)
+	m.w, m.h = c.w, c.h
+	c.SetStyle(c.style(base))
+	c.Clear()
+	c.HideCursor()
+	defer c.Show()
+	if c.w < 38 || c.h < 9 {
+		c.put(0, 0, c.w, "terrafin · enlarge to 38 × 9", teal)
+		c.put(0, 1, c.w, "q Detach", base)
+		return
+	}
+	m.header(c)
+	if m.boot {
+		c.put(2, c.h/2, c.w-4, "Opening session…", teal)
+		return
+	}
+	drawer := m.focus == explorer && c.w < 100
+	tree := !m.picker && m.history == "" && m.view != sessions
+	split := 0
+	if tree && c.w >= 100 {
+		split = min(34, max(25, c.w*23/100))
+	}
+	if drawer {
+		split = c.w - 1
+	}
+	mid := c.h - 2
+	if c.h >= 15 {
+		mid = 4 + (c.h-6)*45/100
+	}
+	if split > 0 {
+		st := border
+		if m.focus == explorer {
+			st = teal
+		}
+		c.box(0, 1, split+1, c.h-2, "1 Explorer", st)
+		m.tree(c, split)
+	}
+	if !drawer {
+		rows := m.rows(false)
+		idx := m.index(rows, false)
+		if len(rows) > 0 {
+			m.cursor[m.view] = rows[idx].id
+		}
+		title := fmt.Sprintf("2 %s · %d", titles[m.view], len(rows))
+		if m.picker {
+			title = fmt.Sprintf("Resume a session · %d", len(rows))
+		}
+		if m.view == workspaces && m.root != "" {
+			p, _ := m.snap.Session.Project(m.root)
+			title += "  /  " + name(p)
+		}
+		if m.history != "" {
+			title += "  /  history"
+		}
+		if m.filter != "" {
+			total := map[string]int{projects: len(m.snap.Session.Catalog.Projects), workspaces: len(m.snap.Session.Workspaces[m.root]), runs: len(m.snap.Session.Runs), sessions: len(m.recent)}
+			title = fmt.Sprintf("2 %s · %d/%d  /%s", titles[m.view], len(rows), total[m.view], m.filter)
+		}
+		st := border
+		if m.focus == list {
+			st = teal
+		}
+		c.box(split, 1, c.w-split, mid, title, st)
+		if split > 0 {
+			c.put(split, 1, 1, "┬", st)
+		}
+		m.table(c, split+1, 3, c.w-split-2, mid-3, rows, idx)
+		if mid < c.h-2 {
+			var r row
+			if len(rows) > 0 {
+				r = rows[idx]
+			}
+			if m.focus == explorer {
+				r, _ = m.current(true)
+			}
+			m.details(c, split, mid, c.w-split, c.h-1-mid, r)
+		}
+		if split > 0 {
+			c.put(split, c.h-2, 1, "┴", border)
+		}
+	}
+	if m.help {
+		m.helpPanel(c)
+	}
+	m.footer(c)
+}
+
+func (m *model) header(c canvas) {
+	s := m.snap.Session
+	x := c.put(1, 0, 12, " terrafin ", teal.Bold(true).Reverse(true)) + 2
+	if m.picker {
+		c.put(x, 0, c.w-x-1, "Resume  /  Choose a previous session", bright)
+		return
+	}
+	if s.ID == "" {
+		return
+	}
+	var active, review, failed int
+	for _, r := range s.Runs {
+		switch {
+		case r.Status.Active():
+			active++
+		case r.Status == core.Pending:
+			review++
+		case r.Status == core.Failed || r.Unresolved:
+			failed++
+		}
+	}
+	right := c.w - 2
+	badge := func(label string, style tcell.Style) {
+		start := right - width(label) + 1
+		if start <= x+15 {
+			return
+		}
+		c.put(start, 0, width(label), label, style)
+		right = start - 3
+	}
+	if m.snap.ReadOnly {
+		badge("READ ONLY", amber.Bold(true))
+	}
+	if m.snap.Warning != "" {
+		badge("LOG ERROR", red.Bold(true))
+	}
+	if failed > 0 {
+		badge(fmt.Sprintf("%d failed", failed), red)
+	}
+	if review > 0 {
+		badge(fmt.Sprintf("%d review", review), amber)
+	}
+	if active > 0 {
+		badge(fmt.Sprintf("%d active", active), teal)
+	}
+	if active+review+failed == 0 && !m.snap.ReadOnly {
+		if m.scan {
+			badge("Rescanning…", teal)
+		} else {
+			badge(fmt.Sprintf("%d runs", len(s.Runs)), muted)
+		}
+	}
+	id := shortID(s.ID)
+	maxName := max(0, right-x-len(id)-3)
+	if maxName > 1 {
+		x = c.put(x, 0, maxName, filepath.Base(s.Catalog.Root), bright)
+		x = c.put(x, 0, 3, " / ", border)
+	}
+	c.put(x, 0, right-x+1, id, sky)
+}
+
+func window(index, count, height int) int {
+	return max(0, min(count-height, index-height/2))
+}
+func (m *model) tree(c canvas, w int) {
+	rows := m.rows(true)
+	idx := m.index(rows, true)
+	if len(rows) > 0 {
+		m.cursor["tree"] = rows[idx].id
+	}
+	height := c.h - 4
+	if m.focus == explorer {
+		m.page = height
+	}
+	start := window(idx, len(rows), height)
+	for i := start; i < min(len(rows), start+height); i++ {
+		r := rows[i]
+		y := 2 + i - start
+		st := base
+		marker := "  ▸ "
+		if m.expanded[r.project.Path] {
+			marker = "  ▾ "
+		}
+		if r.kind == workspaces {
+			marker = "    · "
+			st = muted
+		}
+		if m.loading[r.project.Path] && r.kind == projects {
+			marker = "  … "
+		}
+		if r.status == "blocked" {
+			st = red
+		}
+		if i == idx {
+			bg := surface
+			if m.focus == explorer {
+				bg = selected
+				marker = "›" + marker[1:]
+			}
+			st = bright.Background(bg)
+			c.fill(1, y, w-1, st)
+		}
+		n := width(marker)
+		c.put(1, y, n, marker, st)
+		c.put(1+n, y, w-2-n, tail(r.name, w-2-n), st)
+	}
+	if len(rows) == 0 {
+		c.put(2, 3, w-3, "No projects", muted)
+	}
+}
+
+type column struct {
+	title  string
+	size   int
+	format func(row) string
+}
+
+func (m *model) columns(w int) []column {
+	var before, after []column
+	title := "PROJECT"
+	short := w < 60
+	status := column{"STATUS", 11, func(r row) string { return r.status }}
+	switch m.view {
+	case projects:
+		if !short {
+			after = append(after, column{"WORKSPACES", 11, func(r row) string {
+				if ts, ok := m.snap.Session.Workspaces[r.project.Path]; ok {
+					return strconv.Itoa(len(ts))
+				}
+				return "—"
+			}})
+		}
+		if w >= 42 {
+			after = append(after, column{"BACKEND", 10, func(r row) string { return r.project.Kind }})
+		}
+	case workspaces:
+		title = "WORKSPACE"
+		if !short {
+			after = append(after, column{"LAST RUN", 14, func(r row) string {
+				if r.run != nil {
+					return fmt.Sprintf("#%d %s", r.run.ID, r.run.Action)
+				}
+				return "—"
+			}})
+		}
+		if w >= 72 {
+			after = append(after, column{"CHANGES", 16, func(r row) string {
+				if r.run != nil {
+					return counts(r.run)
+				}
+				return "—"
+			}})
+		}
+	case runs:
+		title = "TARGET"
+		if w >= 47 {
+			before = append(before, column{"RUN", 7, func(r row) string { return "#" + r.id }})
+		}
+		if w >= 93 {
+			before = append(before, column{"GROUP", 7, func(r row) string { return "G" + strconv.Itoa(r.run.Group) }})
+		}
+		after = append(after, column{"ACTION", 9, func(r row) string { return string(r.run.Action) }})
+		if w >= 68 {
+			after = append(after, column{"CHANGES", 15, func(r row) string { return counts(r.run) }})
+		}
+		if w >= 82 {
+			after = append(after, column{"TIME", 8, func(r row) string { return elapsed(r.run, m.now) }})
+		}
+	case sessions:
+		title = "ROOT"
+		if w >= 44 {
+			before = append(before, column{"SESSION", 10, func(r row) string { return shortID(r.id) }})
+		}
+		if !short {
+			after = append(after, column{"RUNS", 6, func(r row) string { return strconv.Itoa(r.summary.Runs) }})
+		}
+		if w >= 75 {
+			after = append(after, column{"LAST ACTIVE", 15, func(r row) string { return r.summary.Updated.Local().Format("Jan 02 15:04") }})
+		}
+	}
+	after = append(after, status)
+	n := w - 4
+	for _, col := range before {
+		n -= col.size
+	}
+	for _, col := range after {
+		n -= col.size
+	}
+	cols := append(before, column{title, n, func(r row) string { return tail(r.name, n-1) }})
+	return append(cols, after...)
+}
+
+func counts(r *core.Run) string {
+	if r.Status == core.Clean {
+		return "no changes"
+	}
+	if r.Counts == (tf.Counts{}) {
+		return "—"
+	}
+	return r.Counts.String()
+}
+func elapsed(r *core.Run, now time.Time) string {
+	if r.Started.IsZero() {
+		return "—"
+	}
+	if !r.Ended.IsZero() {
+		now = r.Ended
+	}
+	d := now.Sub(r.Started)
+	if d < time.Second {
+		return "<1s"
+	}
+	return d.Round(time.Second).String()
+}
+
+func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
+	if m.focus == list {
+		m.page = h
+	}
+	start := window(idx, len(rows), h)
+	cols := m.columns(w)
+	pos := x + 3
+	for _, col := range cols {
+		c.put(pos, y-1, col.size-1, col.title, muted.Bold(true))
+		pos += col.size
+	}
+	if len(rows) == 0 {
+		msg := m.empty()
+		for i, line := range wrap(msg, w-5) {
+			if i >= h {
+				break
+			}
+			c.put(x+2, y+i, w-4, line, muted)
+		}
+	}
+	for k := start; k < min(len(rows), start+h); k++ {
+		r := rows[k]
+		ty := y + k - start
+		bg := ocean
+		if idx == k {
+			bg = surface
+			if m.focus == list {
+				bg = selected
+			}
+			c.fill(x, ty, w, base.Background(bg))
+			c.put(x+1, ty, 1, "›", teal.Background(bg).Bold(true))
+		}
+		pos = x + 3
+		for _, col := range cols {
+			value := col.format(r)
+			st := base
+			switch col.title {
+			case "STATUS":
+				st = color(r.status)
+			case "PROJECT", "WORKSPACE", "ROOT", "TARGET":
+				st = st.Bold(idx == k)
+			case "RUN", "SESSION":
+				st = sky
+			case "CHANGES":
+				if r.run != nil && r.run.Counts.Remove > 0 {
+					st = red
+				}
+			case "ACTION":
+				if value == "destroy" {
+					st = red
+				}
+			default:
+				st = muted
+			}
+			c.put(pos, ty, col.size-1, value, st.Background(bg))
+			pos += col.size
+		}
+	}
+}
+
+func (m *model) empty() string {
+	if m.filter != "" {
+		return "No matches · Esc clears the filter"
+	}
+	switch m.view {
+	case sessions:
+		return "No sessions yet. Run terrafin in a Terraform project to begin."
+	case runs:
+		return "No runs in this session."
+	case projects:
+		return "No Terraform projects found in " + m.snap.Session.Catalog.Root + "\nCtrl+R to rescan"
+	case workspaces:
+		if m.loading[m.root] {
+			return "Loading workspaces…"
+		}
+		if p, ok := m.snap.Session.Project(m.root); !ok {
+			return "No project selected · :projects to browse"
+		} else if p.Problem != "" {
+			return p.Problem
+		}
+		if issue := m.issues[m.root]; issue != "" {
+			return issue + "\nCtrl+W to retry"
+		}
+		return "No workspaces · Ctrl+W to reload"
+	}
+	return ""
+}
