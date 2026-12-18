@@ -384,7 +384,7 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			case "RUN", "SESSION":
 				st = sky
 			case "CHANGES":
-				if r.run != nil && r.run.Counts.Remove > 0 {
+				if r.run != nil && r.run.Counts.RemovesBindings() {
 					st = red
 				}
 			case "ACTION":
