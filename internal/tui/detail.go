@@ -2,19 +2,44 @@ package tui
 
 import (
 	"fmt"
-
 	"strings"
 	"time"
 
 	"github.com/tedilabs/terrafin/internal/core"
 )
 
+func (m *model) workspaceCount(r row) int {
+	if ts, ok := m.snap.Session.Workspaces[r.project.Path]; ok {
+		return len(ts)
+	}
+	if r.project.Preview != nil {
+		return len(r.project.Preview)
+	}
+	return -1
+}
+
 func (m *model) body(r row) (string, string) {
 	s := &m.snap.Session
 	switch r.kind {
 	case projects:
 		p := r.project
-		lines := []string{p.Path, "", "Backend      " + p.Kind}
+		title := "Project  /  " + name(p)
+		var lines []string
+		if n := m.workspaceCount(r); n >= 0 {
+			title += fmt.Sprintf(" · %d workspace", n)
+			if n != 1 {
+				title += "s"
+			}
+			names := p.Preview
+			if targets, ok := s.Workspaces[p.Path]; ok {
+				names = make([]string, len(targets))
+				for i, t := range targets {
+					names[i] = t.Workspace
+				}
+			}
+			lines = append(lines, "Workspaces   "+strings.Join(names, "  ·  "))
+		}
+		lines = append(lines, "Backend      "+p.Kind, "Directory    "+p.Path)
 		if p.Candidate {
 			lines = append(lines, "Local root or reusable module. Confirm before running.")
 		}
@@ -24,19 +49,13 @@ func (m *model) body(r row) (string, string) {
 		if m.issues[p.Path] != "" {
 			lines = append(lines, m.issues[p.Path])
 		}
-		if targets, ok := s.Workspaces[p.Path]; ok {
-			var names []string
-			for _, t := range targets {
-				names = append(names, t.Workspace)
-			}
-			lines = append(lines, "Workspaces   "+strings.Join(names, "  ·  "))
-		} else if p.Problem == "" {
-			lines = append(lines, "", "Enter  Browse workspaces")
+		if p.Problem == "" && m.issues[p.Path] == "" && !m.snap.ReadOnly {
+			lines = append(lines, "", "Enter  Browse workspaces", "p      Check the scope and plan all workspaces")
 		}
 		if s.Catalog.Warning != "" {
 			lines = append(lines, s.Catalog.Warning)
 		}
-		return "Project", strings.Join(lines, "\n")
+		return title, strings.Join(lines, "\n")
 	case workspaces:
 		t := r.target
 		location := location(t)
@@ -233,8 +252,13 @@ func (m *model) footer(c canvas) {
 		if m.view == projects {
 			plan = "Plan all"
 			action = "Browse"
+			if r, ok := m.current(false); ok && len(m.marked) == 0 {
+				if n := m.workspaceCount(r); n > 0 {
+					plan += fmt.Sprintf(" %d", n)
+				}
+			}
 		}
-		c.keys(1, y, c.w-2, "p", plan, "a", "Review", ":", "Views", "/", "Filter", "?", "Keys", "q", "Detach", "1", "Explorer", "Enter", action, "d", "Destroy", "r", "Refresh")
+		c.keys(1, y, c.w-2, "Enter", action, "p", plan, "a", "Review", ":", "Views", "/", "Filter", "?", "Keys", "q", "Detach", "1", "Explorer", "d", "Destroy", "r", "Refresh")
 		return
 	}
 	c.keys(1, y, c.w-2, ":", "Views", "/", "Filter", "Enter", action, "?", "Keys", "q", "Detach", "1", "Explorer", "Tab", "Focus", "^R", "Rescan", "^W", "Reload")

@@ -377,3 +377,29 @@ func TestCodeChangeWhileQueued(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+func TestWorkspacePreviewIsAdvisoryAndImmutable(t *testing.T) {
+	z := setup(t)
+	if err := os.WriteFile(filepath.Join(z.root, "backend.tf"), []byte("terraform {\n backend \"local\" {}\n}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := z.Connect([]string{"sample"})
+	defer c.Close()
+	settings := config.Settings{MaxParallel: 2, LockTimeout: time.Second, RetentionDays: 1}
+	if err := c.Start(t.Context(), z.root, "", true, settings); err != nil {
+		t.Fatal(err)
+	}
+	before, err := c.Snapshot("")
+	if err != nil || len(before.Session.Workspaces) != 0 {
+		t.Fatal("a preview cannot supply execution targets", err)
+	}
+	if err := c.Load(t.Context(), z.root); err != nil {
+		t.Fatal(err)
+	}
+	after, err := c.Snapshot("")
+	if err != nil || after.Session.Catalog.Projects[0].Preview != nil || len(after.Session.Workspaces[z.root]) == 0 {
+		t.Fatal("lookup did not replace the preview", err)
+	}
+	if !slices.Equal(before.Session.Catalog.Projects[0].Preview, []string{"default"}) {
+		t.Fatal("lookup mutated a published snapshot")
+	}
+}

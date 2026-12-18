@@ -15,6 +15,7 @@ import (
 type Project struct {
 	Path, Name, Kind, Problem string
 	Candidate                 bool
+	Preview                   []string `json:",omitempty"`
 }
 
 type Catalog struct {
@@ -76,6 +77,15 @@ func Scan(ctx context.Context, root string, all bool) (Catalog, error) {
 			conf, issue = Inspect(path)
 			p.Kind = conf.Kind
 			p.Candidate = all && !conf.Explicit
+			// A preview cannot authorize a run. Leave remote requests, module
+			// candidates and custom workspace paths for an explicit lookup.
+			if issue == nil && all && conf.Explicit && conf.Kind == "local" && conf.WorkspaceDir == "terraform.tfstate.d" {
+				_, dir := conf.LocalPaths(path)
+				info, err := os.Lstat(dir)
+				if errors.Is(err, os.ErrNotExist) || err == nil && info.IsDir() {
+					p.Preview, _ = conf.LocalWorkspaces(path)
+				}
+			}
 		}
 		if issue != nil {
 			p.Problem = issue.Error()

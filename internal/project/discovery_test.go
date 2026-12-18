@@ -147,3 +147,30 @@ func TestDiscoveryFromLinkedWorktree(t *testing.T) {
 		t.Fatal(c, err)
 	}
 }
+func TestWorkspacePreviewStaysInsideLocalRoots(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"api", "linked"} {
+		fixture(t, root, dir+"/main.tf", "terraform {\n backend \"local\" {}\n}")
+	}
+	fixture(t, root, "api/terraform.tfstate.d/dev/item", "")
+	fixture(t, root, "api/terraform.tfstate.d/prod/item", "")
+	fixture(t, root, "module/main.tf", "")
+	fixture(t, root, "s3/main.tf", "terraform {\n backend \"s3\" {}\n}")
+	fixture(t, root, "outside/main.tf", "terraform {\n backend \"local\" { workspace_dir = \"../api/terraform.tfstate.d\" }\n}")
+	if err := os.Symlink("../api/terraform.tfstate.d", filepath.Join(root, "linked/terraform.tfstate.d")); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Scan(t.Context(), root, true)
+	if err != nil || len(c.Projects) != 5 {
+		t.Fatal(c, err)
+	}
+	for _, p := range c.Projects {
+		if p.Name == "api" {
+			if !slices.Equal(p.Preview, []string{"default", "dev", "prod"}) {
+				t.Fatal(p)
+			}
+		} else if len(p.Preview) != 0 {
+			t.Fatal("previewed an external, ambiguous or remote root", p)
+		}
+	}
+}

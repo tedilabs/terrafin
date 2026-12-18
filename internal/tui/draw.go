@@ -238,8 +238,8 @@ func (m *model) columns(w int) []column {
 	case projects:
 		if !short {
 			after = append(after, column{"WORKSPACES", 11, func(r row) string {
-				if ts, ok := m.snap.Session.Workspaces[r.project.Path]; ok {
-					return strconv.Itoa(len(ts))
+				if n := m.workspaceCount(r); n >= 0 {
+					return strconv.Itoa(n)
 				}
 				return "—"
 			}})
