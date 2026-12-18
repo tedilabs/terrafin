@@ -299,3 +299,55 @@ func TestIncompletePlanStreamCannotAuthorizeApply(t *testing.T) {
 		t.Fatalf("rejected valid stream %v", err)
 	}
 }
+
+func TestWorkspaceInputsMatchListing(t *testing.T) {
+	for _, op := range []string{"remove", "add"} {
+		t.Run(op, func(t *testing.T) {
+			r, root := cli(t)
+			r.Env = append(r.Env, "TF_VAR_label=environment")
+			ctx := t.Context()
+			file := filepath.Join(root, "default.tfvars")
+			remove := func() {
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if op == "add" {
+				remove()
+			}
+			targets, err := r.List(ctx, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "environment"
+			if op == "remove" {
+				remove()
+			} else {
+				want = "workspace"
+				write(t, root, "default.tfvars", `label = "workspace"`)
+			}
+			job := Job{Action: Plan, Target: targets[0]}
+			out, err := r.Prepare(ctx, job, func(string) {})
+			if out.Review != nil {
+				_ = out.Review.Discard()
+			}
+			if out.Review != nil || err == nil || !strings.Contains(err.Error(), "Ctrl+W") {
+				t.Fatalf("plan used a different input file than %q: %v", job.Target.VarFile, err)
+			}
+
+			targets, err = r.List(ctx, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job.Target = targets[0]
+			out, err = r.Prepare(ctx, job, func(string) {})
+			if err != nil || out.Review == nil {
+				t.Fatalf("plan after reloading: %v", err)
+			}
+			defer func() { _ = out.Review.Discard() }()
+			if !strings.Contains(out.Review.Body, "default/"+want+"/shared") {
+				t.Fatalf("wrong value after %s", op)
+			}
+		})
+	}
+}
