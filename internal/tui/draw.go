@@ -123,7 +123,8 @@ func (m *model) header(c canvas) {
 		return
 	}
 	var active, review, failed int
-	for _, r := range s.Runs {
+	for i := range s.Runs {
+		r := &s.Runs[i]
 		switch {
 		case r.Status.Active():
 			active++

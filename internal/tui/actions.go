@@ -134,7 +134,7 @@ func (m *model) expandProjects(projects []row, action tf.Action, review bool) {
 				return
 			}
 			m.dialog = nil
-			m.snap = out.Snapshot
+			m.setSnapshot(out.Snapshot)
 			var jobs []tf.Job
 			for _, r := range projects {
 				m.expanded[r.project.Path] = true
