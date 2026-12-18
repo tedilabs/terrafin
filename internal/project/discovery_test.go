@@ -77,7 +77,7 @@ func TestBackends(t *testing.T) {
 module "common" { source = "../common" }`)
 	fixture(t, root, "common/main.tf", "")
 	conf, err := Inspect(filepath.Join(root, "network"))
-	if err != nil || conf.Kind != "s3" || !conf.Locked || conf.Prefix != "env:" || conf.Bucket != "example" || !slices.Equal(conf.Modules, []string{"../common"}) {
+	if err != nil || conf.Kind != "s3" || !conf.Lockfile || conf.Prefix != "env:" || conf.Bucket != "example" || !slices.Equal(conf.Modules, []string{"../common"}) {
 		t.Fatal(conf, err)
 	}
 	fixture(t, root, "common/main.tf.json", `{"terraform":{"cloud":{"organization":"example","workspaces":{"tags":["app","platform"]}}}}`)

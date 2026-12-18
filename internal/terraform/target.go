@@ -114,7 +114,7 @@ func checkS3(c project.Config) error {
 	if c.Bucket == "" || c.Key == "" {
 		return errors.New("S3 requires a complete bucket and key in the project")
 	}
-	if !c.Locked {
+	if !c.Lockfile && c.LockTable == "" {
 		return errors.New("S3 state locking is required. Enable use_lockfile in the backend")
 	}
 	return nil

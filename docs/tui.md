@@ -138,7 +138,11 @@ alone is insufficient evidence.
    error. For HCP Terraform or TFE, enter `organization/workspace` using
    the full server name. Press `Tab` and `Enter` to prepare the check.
 2. Read the confirmation. S3 checks the supplied nonce through Terraform at
-   unlock time. Hosted workspaces show the user lock, reason and state version.
+   unlock time. If both an S3 lockfile and a DynamoDB table are shown,
+   confirm **both** have the same ID before proceeding. If they disagree,
+   stop and investigate. Terraform can release one lock and fail on the
+   other. After an error, verify both stores and [reconcile the failed run](#reconcile-an-interrupted-run).
+   Hosted workspaces show the user lock, reason and state version.
    Hosted lock IDs can be reused. Coordinate a pause in all other writes
    through the final request, even after checking the owner.
 3. Only when the writer has stopped and the latest state is safe, press

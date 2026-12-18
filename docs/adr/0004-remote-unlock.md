@@ -23,7 +23,11 @@ execution modes. Enforce the checks again in the daemon.
    changed target or lock. Never queue an unlock to run later behind a writer.
 3. Use [Terraform force-unlock](https://developer.hashicorp.com/terraform/cli/commands/force-unlock)
    with an argument array for S3. Terraform checks the lock ID. Never delete
-   lock files directly or disable ordinary locking.
+   lock files directly or disable ordinary locking. For a backend configured
+   with both an S3 lockfile and a DynamoDB table, show both and warn that
+   release can be partial. [Terraform checks each store independently](https://github.com/hashicorp/terraform/blob/v1.16.3/internal/backend/remote-state/s3/client.go).
+   If the CLI fails during a dual unlock, require reconciliation before
+   resuming normal work on this state.
 4. For HCP and TFE, resolve the Local workspace again and compare the immutable
    ID, user holding the lock, reason, state version and permissions. Send the
    [force-unlock action](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/workspaces)
