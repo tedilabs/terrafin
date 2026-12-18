@@ -3,6 +3,7 @@ package terraform
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,5 +123,82 @@ func TestDiagnosticsOnlyKeepStateLockNonces(t *testing.T) {
 		if strings.Contains(diagnostic("test", msg).Error(), "lock ID") {
 			t.Error("unexpected identifier copied into a diagnostic")
 		}
+	}
+}
+
+func TestCustomDataDirectorySelection(t *testing.T) {
+	for _, form := range []string{"absolute", "relative"} {
+		t.Run(form, func(t *testing.T) {
+			r, root := cli(t)
+			dir := filepath.Join(filepath.Dir(root), "cli-data")
+			write(t, dir, "environment", "dev")
+			data := dir
+			if form == "relative" {
+				data = "../cli-data"
+			}
+			r.Env = append(r.Env, "TF_WORKSPACE=", "TF_DATA_DIR="+data)
+			cmd := exec.CommandContext(t.Context(), "terraform", "workspace", "show")
+			cmd.Dir, cmd.Env = root, r.Env
+			if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != "dev" {
+				t.Fatalf("unexpected CLI selection %q: %v", out, err)
+			}
+			ts, err := r.List(t.Context(), root)
+			if err != nil || len(ts) < 3 {
+				t.Fatal(ts, err)
+			}
+			if !ts[1].Current || ts[2].Current {
+				t.Error("list does not match terraform workspace show")
+			}
+			// A different terminal can change the selected workspace after
+			// preview. The default data directory must also remain protected.
+			write(t, dir, "environment", "default")
+			ts, err = r.List(t.Context(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			log := func(string) {}
+			if _, err := r.Prepare(t.Context(), Job{Action: Delete, Target: ts[2]}, log); err == nil {
+				t.Fatal("ignored selection in .terraform")
+			}
+			pre, err := r.Prepare(t.Context(), Job{Action: Delete, Target: ts[1]}, log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, dir, "environment", "dev")
+			if _, err := r.Commit(t.Context(), pre.Review, pre.Review.Challenge, log); err == nil {
+				t.Fatal("deleted the newly selected workspace")
+			}
+			if _, err := os.Stat(filepath.Join(root, "terraform.tfstate.d", "dev")); err != nil {
+				t.Fatal("lost dev workspace", err)
+			}
+		})
+	}
+}
+
+func TestCustomDataIsNotAPlanInput(t *testing.T) {
+	r, root := cli(t)
+	r.Env = append(r.Env, "TF_WORKSPACE=", "TF_DATA_DIR=.cli-data")
+	write(t, root, ".cli-data/environment", "dev")
+	ts, err := r.List(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.Prepare(t.Context(), Job{Action: Plan, Target: ts[1]}, func(string) {})
+	if err != nil || out.Review == nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = out.Review.Discard() }()
+	if _, err := os.Stat(filepath.Join(out.Review.work.source, ".cli-data")); !os.IsNotExist(err) {
+		t.Fatal("copied the caller's Terraform data")
+	}
+	write(t, root, ".cli-data/environment", "prod")
+	if _, err := r.Commit(t.Context(), out.Review, "", func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(ts[1].Location); err != nil {
+		t.Fatal("planned workspace changed", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, ".cli-data/environment")); string(b) != "prod" {
+		t.Fatal("worker switched the original workspace")
 	}
 }

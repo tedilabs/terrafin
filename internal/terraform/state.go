@@ -213,12 +213,18 @@ func (r Runner) canDelete(ctx context.Context, v *Review) error {
 	if t.Workspace == "default" || t.Current || t.Workspace == r.get("TF_WORKSPACE") {
 		return errors.New("cannot delete the default or selected workspace")
 	}
-	selected, err := os.ReadFile(filepath.Join(t.Root, ".terraform", "environment"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	dirs := []string{filepath.Join(t.Root, ".terraform")}
+	if custom := r.sourceDataDir(t.Root); custom != dirs[0] {
+		dirs = append(dirs, custom)
 	}
-	if t.Workspace == strings.TrimSpace(string(selected)) {
-		return errors.New("workspace is selected in the source directory")
+	for _, dir := range dirs {
+		selected, err := selection(dir)
+		if err != nil {
+			return err
+		}
+		if t.Workspace == selected {
+			return errors.New("workspace is selected in the source directory")
+		}
 	}
 	// An unused workspace has no state file. State list fails there. Pull
 	// distinguishes no state from read errors and includes deposed instances.

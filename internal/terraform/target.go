@@ -66,8 +66,9 @@ func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
 			return nil, e
 		}
 		targets, e := h.list(ctx, root)
+		current := r.selected(root)
 		for i := range targets {
-			targets[i].Current = targets[i].Current || r.selected(root) == targets[i].Workspace
+			targets[i].Current = targets[i].Current || current == targets[i].Workspace
 			targets[i].VarFile = varFile(root, targets[i].Workspace)
 		}
 		return targets, e
@@ -99,14 +100,39 @@ func varFile(root, ws string) string {
 	return ""
 }
 
+// Read the caller's selection without passing its data directory to workers.
+func (r Runner) sourceDataDir(root string) string {
+	dir := r.get("TF_DATA_DIR")
+	if dir == "" {
+		dir = ".terraform"
+	}
+	if filepath.IsAbs(dir) {
+		return filepath.Clean(dir)
+	}
+	return filepath.Join(root, dir)
+}
+
+func selection(dir string) (string, error) {
+	file := filepath.Join(dir, "environment")
+	info, err := os.Stat(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return "default", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("cannot verify Terraform workspace selection")
+	}
+	b, err := os.ReadFile(file)
+	return strings.TrimSpace(string(b)), err
+}
+
 func (r Runner) selected(root string) string {
-	current := "default"
-	if b, e := os.ReadFile(filepath.Join(root, ".terraform", "environment")); e == nil {
-		current = strings.TrimSpace(string(b))
-	}
 	if ws := r.get("TF_WORKSPACE"); ws != "" {
-		current = ws
+		return ws
 	}
+	current, _ := selection(r.sourceDataDir(root))
 	return current
 }
 

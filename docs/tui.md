@@ -124,6 +124,8 @@ between a preview and the CLI taking its lock. Reload stale state with `s`.
 Back on Workspaces, `X` deletes one empty workspace after you type its name.
 This can erase workspace history. Terrafin rejects `default`, the current
 selection, fixed names, busy targets and workspaces with resource instances.
+The deletion check includes `TF_WORKSPACE` and the selections recorded in
+`.terraform` and any custom `TF_DATA_DIR`, including changes since preview.
 Use `d` to review actual infrastructure destruction separately.
 
 ## Recover a remote lock

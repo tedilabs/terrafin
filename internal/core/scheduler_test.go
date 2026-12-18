@@ -444,3 +444,24 @@ func TestUncertainUnlockBlocksOtherSessions(t *testing.T) {
 	z.next().done <- nil
 	z.wait(b, 1, Pending)
 }
+
+func TestBatchDoesNotCopyCallerDataDirectory(t *testing.T) {
+	z := setup(t)
+	cache := filepath.Join(z.root, ".cli-data")
+	if err := os.Mkdir(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// A linked provider inside a CLI cache is neither a source input nor
+	// something to follow into a plan copy.
+	if err := os.Symlink("../backend.tf", filepath.Join(cache, "provider")); err != nil {
+		t.Fatal(err)
+	}
+	a := z.client("TF_DATA_DIR=.cli-data", 1)
+	z.send(a, "plan", z.job(0, tf.Plan))
+	task := z.next()
+	task.done <- nil
+	z.wait(a, 1, Pending)
+	if task.job.SourceHash == "" {
+		t.Fatal("missing source digest")
+	}
+}

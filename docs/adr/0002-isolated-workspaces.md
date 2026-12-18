@@ -26,8 +26,9 @@ access to the underlying state even if it has several names.
    to preserve [`path.cwd`](https://developer.hashicorp.com/terraform/language/expressions/references).
    Stop if the required layout cannot be reproduced.
 3. Set [`TF_WORKSPACE` and `TF_DATA_DIR`](https://developer.hashicorp.com/terraform/cli/config/environment-variables)
-   per child. Leave the caller's `.terraform/environment` and the daemon's
-   environment untouched. Keep the same absolute paths, CLI, modules and
+   per child. Exclude the caller's data directory from the source digest
+   and copy. Read its workspace selection for display and deletion checks.
+   Leave the original selection and the daemon's environment untouched. Keep the same absolute paths, CLI, modules and
    providers from init through [saved-plan apply](https://developer.hashicorp.com/terraform/tutorials/automation/automate-terraform).
 4. Prepare with `init -input=false -lockfile=readonly`. Require explicit
    initialization for missing dependencies and an explicit upgrade for

@@ -134,6 +134,7 @@ func (r Runner) InputDigest(ctx context.Context, root string) (string, error) {
 
 // An empty destination computes the current digest without writing files.
 func (r Runner) snapshot(ctx context.Context, root, dest string, c project.Config) (string, string, error) {
+	callerData := r.sourceDataDir(root)
 	var originalState, workspaceDir string
 	if c.Kind == "local" {
 		originalState, workspaceDir = c.LocalPaths(root)
@@ -157,7 +158,7 @@ func (r Runner) snapshot(ctx context.Context, root, dest string, c project.Confi
 				return ctx.Err()
 			}
 			name := d.Name()
-			if d.IsDir() && (project.SkipDirectory(name) || path == r.Data || path == workspaceDir) {
+			if d.IsDir() && (project.SkipDirectory(name) || path == r.Data || path == workspaceDir || path == callerData && path != root) {
 				return fs.SkipDir
 			}
 			if path == originalState || path == originalState+".backup" || name == ".git" || strings.HasSuffix(name, ".tfplan") || strings.HasSuffix(name, ".tfstate") || strings.Contains(name, ".tfstate.") && !project.IsConfig(name) || name == "crash.log" || strings.HasPrefix(name, ".terraform.lock.hcl.") {

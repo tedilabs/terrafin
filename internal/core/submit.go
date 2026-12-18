@@ -157,8 +157,9 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 	if action := tasks[0].job.Action; !action.IsState() && !action.Project() {
 		// Hash once per root, outside the scheduler lock. Recheck ownership,
 		// submission identity and the catalog after filesystem I/O.
+		runner := tf.Runner{Data: c.dir, Env: a.env}
 		c.mu.Unlock()
-		err := pin(ctx, c.dir, tasks)
+		err := pin(ctx, runner, tasks)
 		c.mu.Lock()
 		if err != nil {
 			return nil, err
@@ -184,9 +185,8 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 	return a.enqueue(b.Request, tasks)
 }
 
-func pin(ctx context.Context, dir string, tasks []*task) error {
+func pin(ctx context.Context, runner tf.Runner, tasks []*task) error {
 	digests := map[string]string{}
-	runner := tf.Runner{Data: dir}
 	for _, t := range tasks {
 		root := t.job.Target.Root
 		if digests[root] == "" {
