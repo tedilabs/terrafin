@@ -1,0 +1,10 @@
+# Local Terraform data, state, saved plans and private inputs
+.terraform/
+terraform.tfstate.d/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+crash.log
+crash.*.log
