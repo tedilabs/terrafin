@@ -93,7 +93,9 @@ server's execution mode unchanged.
 The CLI still loads its normal variable files and `TF_VAR_*` inputs.
 Terrafin passes `<CLI-workspace>.tfvars` explicitly if present. In the
 example above the additional file is `prod.tfvars`. For a fixed-name
-`remote` backend the CLI name is `default`.
+`remote` backend the CLI name is `default`. If a workspace file appears
+or disappears after loading the list, reload with `Ctrl+W` before planning.
+Changes to its contents after submission invalidate the original input digest.
 
 - The same plan, apply, refresh and destroy keys work on one workspace,
   a selection or an entire project. Expand the full list for project commands,

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -126,6 +125,9 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	if j.SourceHash != "" && w.hash != j.SourceHash {
 		return result, errors.New("project inputs changed in the queue. Plan again")
 	}
+	if !j.Action.IsState() && varFile(w.source, t.Workspace) != t.VarFile {
+		return result, errors.New("workspace .tfvars changed. Use :workspaces then Ctrl+W")
+	}
 	version, err := r.version(ctx, w)
 	if err != nil {
 		return result, err
@@ -181,10 +183,9 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		}
 		args = append(args, flag+addr)
 	}
-	name := t.Workspace + ".tfvars"
-	if info, e := os.Lstat(filepath.Join(w.source, name)); e == nil && info.Mode().IsRegular() {
-		log("Using " + name)
-		args = append(args, "-var-file="+name)
+	if t.VarFile != "" {
+		log("Using " + t.VarFile)
+		args = append(args, "-var-file="+t.VarFile)
 	}
 	if j.Action == Plan {
 		log("Planning changes")
