@@ -13,6 +13,7 @@ var commands = []string{projects, workspaces, runs, sessions}
 type input struct {
 	prefix                    rune
 	value, previous, original string
+	log                       bool
 	matches                   []string
 	choice                    int
 }
@@ -30,7 +31,9 @@ func (m *model) edit(e *tcell.EventKey) {
 	i := m.input
 	switch e.Key() {
 	case tcell.KeyEsc, tcell.KeyCtrlC:
-		if i.prefix == '/' {
+		if i.log {
+			m.logFilter = i.previous
+		} else if i.prefix == '/' {
 			m.filter = i.previous
 			m.cursor[m.view] = i.original
 			if m.view == runs {
@@ -83,7 +86,11 @@ func (m *model) edit(e *tcell.EventKey) {
 		return
 	}
 	i.matches = nil
-	if i.prefix == '/' {
+	if i.log {
+		m.logFilter = i.value
+		m.scroll = 0
+	} else if i.prefix == '/' {
+		m.marked = nil
 		m.filter = i.value
 		m.scroll = 0
 		if m.view == runs {
@@ -118,6 +125,7 @@ func (m *model) switchTo(view string) {
 			m.root = m.snap.Session.Catalog.Projects[0].Path
 		}
 	}
+	m.marked = nil
 	m.view = view
 	m.filter = ""
 	m.focus = list
@@ -171,7 +179,12 @@ func (m *model) open(r row) {
 			m.focus = preview
 		}
 	case runs:
-		m.focus = preview
+		if r.run.Status == "review" && !m.snap.ReadOnly && !r.run.Job.Action.IsState() {
+			m.runAction(r.run, 'a')
+			m.inspectPlan(m.dialog, &m.dialog.review.items[m.dialog.review.cursor])
+		} else {
+			m.setFocus(preview)
+		}
 	case sessions:
 		if m.picker {
 			m.begin(d.Request{Op: d.Attach, Session: r.id})
@@ -190,6 +203,9 @@ func (m *model) setFocus(next pane) {
 	if next == preview && m.h < 15 {
 		next = list
 	}
+	if next != m.focus {
+		m.marked = nil
+	}
 	m.focus = next
 	m.scroll = 0
 	m.follow = true
@@ -198,6 +214,10 @@ func (m *model) escape() {
 	switch {
 	case m.help:
 		m.help = false
+	case m.focus == preview && m.logFilter != "":
+		m.logFilter = ""
+	case len(m.marked) > 0:
+		m.marked = nil
 	case m.focus != list:
 		m.setFocus(list)
 	case m.filter != "":
@@ -219,6 +239,12 @@ func (m *model) escape() {
 
 func (m *model) key(e *tcell.EventKey) {
 	k, ch := e.Key(), e.Rune()
+	if m.dialog != nil {
+		if !m.paste || k == tcell.KeyRune && m.dialog.typing() {
+			m.dialogKey(e)
+		}
+		return
+	}
 	if m.paste && (m.input == nil || k != tcell.KeyRune) {
 		return
 	}
@@ -274,6 +300,9 @@ func (m *model) key(e *tcell.EventKey) {
 	if m.help {
 		return
 	}
+	if m.action(e) {
+		return
+	}
 	switch k {
 	case tcell.KeyTab, tcell.KeyBacktab:
 		panes := []pane{list}
@@ -323,6 +352,10 @@ func (m *model) key(e *tcell.EventKey) {
 				m.input = &input{prefix: ch}
 			}
 		case '/':
+			if m.view == runs && m.focus == preview {
+				m.input = &input{prefix: ch, log: true, value: m.logFilter, previous: m.logFilter}
+				return
+			}
 			m.setFocus(list)
 			m.input = &input{prefix: ch, previous: m.filter, value: m.filter, original: m.cursor[m.view]}
 		}

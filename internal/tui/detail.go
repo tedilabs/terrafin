@@ -49,6 +49,9 @@ func (m *model) body(r row) (string, string) {
 		if m.focus == preview {
 			lines = append(lines, "Directory    "+r.project.Path)
 		}
+		if t.VarFile != "" {
+			lines = append(lines, "Variables    "+t.VarFile)
+		}
 		if t.Current {
 			lines = append(lines, "Selection    Current Terraform workspace")
 		}
@@ -76,7 +79,15 @@ func (m *model) body(r row) (string, string) {
 			lines = append(lines, run.Result)
 		}
 		for _, e := range m.events {
-			lines = append(lines, e.Time.Local().Format("15:04:05")+"  "+e.Line)
+			if m.logFilter == "" || strings.Contains(strings.ToLower(e.Line), strings.ToLower(m.logFilter)) {
+				lines = append(lines, e.Time.Local().Format("15:04:05")+"  "+e.Line)
+			}
+		}
+		if m.logFilter != "" {
+			title += "/" + m.logFilter
+			if len(lines) == 0 {
+				lines = append(lines, "No matching log entries · Esc clears the filter")
+			}
 		}
 		return title, strings.Join(lines, "\n")
 	case sessions:
@@ -183,15 +194,42 @@ func (m *model) footer(c canvas) {
 		return
 	}
 	if m.focus == preview {
-		c.keys(1, y, c.w-2, "↑↓", "Scroll", "G", "Follow", "Esc", "List", "?", "Keys", "q", "Detach")
+		if m.view == runs {
+			c.keys(1, y, c.w-2, "↑↓", "Scroll", "G", "Follow", "/", "Find", "Esc", "List", "?", "Keys", "q", "Detach")
+		} else {
+			c.keys(1, y, c.w-2, "↑↓", "Scroll", "Esc", "List", "?", "Keys", "q", "Detach")
+		}
 		return
 	}
 	action := "Open"
-	if m.view == runs {
-		action = "Log"
-	}
 	if m.focus == explorer {
 		c.keys(1, y, c.w-2, "Enter", "Browse", "←→", "Expand", "Esc", "List", "?", "Keys", "q", "Detach")
+		return
+	}
+	if m.view == runs {
+		pairs := []string{"3", "Log"}
+		if r, ok := m.current(false); ok && !m.snap.ReadOnly {
+			switch {
+			case r.run.Unresolved:
+				pairs = append(pairs, "!", "Check")
+			case r.run.Status == core.Pending:
+				pairs = append(pairs, "Enter", "Inspect", "a", "Review", "c", "Discard")
+			case r.run.Status.Active():
+				pairs = append(pairs, "c", "Cancel")
+			case r.run.Status == core.Failed || r.run.Status == core.Canceled:
+				pairs = append(pairs, "r", "Retry")
+			}
+		}
+		c.keys(1, y, c.w-2, append(pairs, ":", "Views", "/", "Filter", "?", "Keys", "q", "Detach", "1", "Explorer")...)
+		return
+	}
+	if !m.snap.ReadOnly && (m.view == projects || m.view == workspaces) {
+		plan := "Plan"
+		if m.view == projects {
+			plan = "Plan all"
+			action = "Browse"
+		}
+		c.keys(1, y, c.w-2, "p", plan, "a", "Review", ":", "Views", "/", "Filter", "?", "Keys", "q", "Detach", "1", "Explorer", "Enter", action, "d", "Destroy", "r", "Refresh")
 		return
 	}
 	c.keys(1, y, c.w-2, ":", "Views", "/", "Filter", "Enter", action, "?", "Keys", "q", "Detach", "1", "Explorer", "Tab", "Focus", "^R", "Rescan", "^W", "Reload")
@@ -201,7 +239,15 @@ func (m *model) helpPanel(c canvas) {
 	w, h := min(76, c.w-4), min(23, c.h-4)
 	x, y := (c.w-w)/2, (c.h-h)/2
 	c.box(x, y, w, h, "Keyboard guide  /  "+titles[m.view], teal)
-	text := `Browse
+	text := `Actions · on projects, include all workspaces
+  p  a           Plan / review and apply
+  d  P  r        Destroy / destroy plan only / refresh
+  Space  Ctrl+A  Select row / select visible
+  i  u  f  v     Init / upgrade / format / validate
+  a  c  r  !     Runs · review / cancel / retry / check
+  3  /           Focus log, then filter entries
+
+Browse
   1  2  3        Explorer, list, details
   Tab  Shift+Tab Cycle panels
   j/k  ↑↓        Move up or down
