@@ -35,12 +35,11 @@ func (r Runner) maintain(ctx context.Context, j Job, log Log) error {
 		if err != nil {
 			return err
 		}
-		defer w.remove()
 		log("Preparing isolated validation")
-		if err = r.install(ctx, w, "", "-backend=false", "-lockfile=readonly"); err != nil {
-			return err
+		if err = r.install(ctx, w, "", "-backend=false", "-lockfile=readonly"); err == nil {
+			err = r.validate(ctx, w, log)
 		}
-		return r.validate(ctx, w, log)
+		return errors.Join(err, w.remove())
 	}
 	// Explicit project maintenance can write source or dependencies. Never
 	// change the selected workspace, migrate state or follow a linked input.

@@ -86,7 +86,7 @@ resource "terraform_data" "node" {
 	if t.Failed() {
 		for _, c := range clients {
 			if c != nil {
-				c.Close()
+				_ = c.Close()
 			}
 		}
 		return
@@ -104,11 +104,11 @@ resource "terraform_data" "node" {
 		if len(call(t, c, Request{Op: Recent}).Sessions) != 0 {
 			t.Fatal("session created before selection")
 		}
-		c.Close()
+		_ = c.Close()
 	}
 	a, b := clients[0], clients[1]
-	defer a.Close()
-	defer b.Close()
+	defer func() { _ = a.Close() }()
+	defer func() { _ = b.Close() }()
 	if _, e := lock(t.Context(), filepath.Join(Dir(home), "daemon.lock"), false); e == nil {
 		t.Fatal("unprotected daemon")
 	}
@@ -144,8 +144,8 @@ resource "terraform_data" "node" {
 	call(t, a, Request{Op: Approve, Approval: core.Approval{Confirmed: true, Request: "apply", Items: []core.Choice{{ID: 1}}}})
 	status(b, 2, core.Running)
 	// Detach both connections while the provider is busy.
-	a.Close()
-	b.Close()
+	_ = a.Close()
+	_ = b.Close()
 	until(t, func() bool {
 		b, _ := os.ReadFile(filepath.Join(root, "terraform.tfstate"))
 		return strings.Contains(string(b), "example-private-input")
@@ -168,11 +168,11 @@ resource "terraform_data" "node" {
 		return c
 	}
 	c := resume()
-	c.Close()
+	_ = c.Close()
 	stopped := func() bool { _, e := os.Lstat(path); return errors.Is(e, os.ErrNotExist) }
 	until(t, stopped)
 	c = resume()
-	c.Close()
+	_ = c.Close()
 	until(t, stopped)
 }
 
@@ -184,12 +184,12 @@ func TestRejectUntrustedEndpointAndProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	if filepath.Dir(path) != dir {
-		defer os.Remove(filepath.Dir(path))
+		defer func() { _ = os.Remove(filepath.Dir(path)) }()
 	}
 	if err = os.WriteFile(path, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Remove(path)
+	defer func() { _ = os.Remove(path) }()
 	if _, err = Dial(t.Context(), home, nil); err == nil {
 		t.Fatal("unexpected socket accepted")
 	}
@@ -200,11 +200,11 @@ func TestRejectUntrustedEndpointAndProtocol(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	server, client := net.Pipe()
 	go serveConn(c, server)
 	conn := rpc.NewClient(client)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if err = conn.Call("Core.Hello", Greeting{Version: protocol + 1}, &struct{}{}); err == nil {
 		t.Fatal("protocol mismatch")
 	}

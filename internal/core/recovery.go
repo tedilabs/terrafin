@@ -22,7 +22,7 @@ func (c *Core) restore() {
 			}
 			slot := (key{s.ID, parent}).slot()
 			if !filepath.IsLocal(slot) || filepath.Base(slot) != slot {
-				c.fail(errors.New("invalid session path"))
+				_ = c.fail(errors.New("invalid session path"))
 				return
 			}
 			path := filepath.Join(c.dir, "work", slot)
@@ -34,7 +34,7 @@ func (c *Core) restore() {
 					r.Status, r.Result = Canceled, "Queued run canceled on daemon restart"
 				}
 				if err := os.RemoveAll(path); err != nil {
-					c.fail(err)
+					_ = c.fail(err)
 				}
 			case Running, Canceling:
 				r.Status = Interrupted
@@ -47,7 +47,7 @@ func (c *Core) restore() {
 				continue
 			}
 			r.Ended, s.Updated = now, now
-			c.save(s, []Run{*r}, Event{Run: r.ID, Time: now, Line: r.Result})
+			_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: now, Line: r.Result})
 		}
 	}
 }

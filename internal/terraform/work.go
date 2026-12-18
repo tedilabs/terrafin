@@ -21,10 +21,13 @@ type work struct {
 	conf                    project.Config
 }
 
-func (w work) remove() {
+func (w work) remove() error {
 	if w.dir != "" {
-		os.RemoveAll(w.dir)
+		if err := os.RemoveAll(w.dir); err != nil {
+			return fmt.Errorf("could not remove private files at %s: %w", w.dir, err)
+		}
 	}
+	return nil
 }
 
 // Keep the layout of relative module references without copying an unrelated
@@ -66,8 +69,7 @@ func (r Runner) stage(ctx context.Context, root string, c project.Config) (work,
 		}
 	}
 	if err != nil {
-		w.remove()
-		return work{}, err
+		return work{}, errors.Join(err, w.remove())
 	}
 	return w, nil
 }
@@ -180,8 +182,8 @@ func (r Runner) snapshot(ctx context.Context, root, dest string, c project.Confi
 			if err != nil {
 				return err
 			}
-			defer in.Close()
-			fmt.Fprintf(h, "%q %d %o\n", sub, info.Size(), info.Mode().Perm())
+			defer func() { _ = in.Close() }()
+			_, _ = fmt.Fprintf(h, "%q %d %o\n", sub, info.Size(), info.Mode().Perm())
 			var output io.Writer = h
 			var out *os.File
 			if dest != "" {
@@ -209,10 +211,9 @@ func digest(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
 	h := sha256.New()
 	_, err = io.Copy(h, f)
-	return fmt.Sprintf("%x", h.Sum(nil)), err
+	return fmt.Sprintf("%x", h.Sum(nil)), errors.Join(err, f.Close())
 }
 
 // Never discard a state file that Terraform could not persist. A failed
@@ -221,7 +222,7 @@ func (r Runner) finish(w work, out *Outcome, runErr *error) {
 	path := filepath.Join(w.source, "errored.tfstate")
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		w.remove()
+		out.CleanupErr = w.remove()
 		return
 	}
 	out.Recovery = path
@@ -243,5 +244,5 @@ func (r Runner) finish(w work, out *Outcome, runErr *error) {
 		return
 	}
 	out.Recovery = saved
-	w.remove()
+	out.CleanupErr = w.remove()
 }

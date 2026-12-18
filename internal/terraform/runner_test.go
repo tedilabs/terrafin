@@ -185,7 +185,9 @@ func TestReviewModes(t *testing.T) {
 	if v.Counts.Remove != 1 || v.Challenge == "" {
 		t.Fatal("replacement not guarded")
 	}
-	v.Discard()
+	if err := v.Discard(); err != nil {
+		t.Fatal(err)
+	}
 	v = run(Destroy, "terraform_data.first")
 	if v.Counts.Remove != 1 || v.Challenge == "" {
 		t.Fatal("destroy not guarded")
@@ -197,7 +199,9 @@ func TestReviewModes(t *testing.T) {
 	if out, err := r.Prepare(ctx, Job{Target: target, Action: Plan}, log); err != nil || out.Counts.Add != 1 {
 		t.Fatal(err, out)
 	} else {
-		out.Review.Discard()
+		if err := out.Review.Discard(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -223,5 +227,23 @@ func TestCustomLocalBackend(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(root, "custom.state")); err != nil {
 		t.Fatal(err)
+	}
+}
+func TestPrivateCopyCleanupFailure(t *testing.T) {
+	dir := t.TempDir()
+	// RemoveAll rejects a path ending in "." even when the test runs as root.
+	w := work{dir: dir + "/.", source: dir}
+	var out Outcome
+	var runErr error
+	Runner{}.finish(w, &out, &runErr)
+	if runErr != nil || out.CleanupErr == nil || !strings.Contains(out.CleanupErr.Error(), dir) {
+		t.Fatalf("successful mutation must stay successful with a cleanup warning: %v, %+v", runErr, out)
+	}
+	v := &Review{work: w}
+	if err := v.Discard(); err == nil || !strings.Contains(err.Error(), dir) {
+		t.Fatalf("missing cleanup warning for discarded review: %v", err)
+	}
+	if err := v.Discard(); err != nil {
+		t.Fatalf("already consumed review should not be deleted twice: %v", err)
 	}
 }

@@ -48,7 +48,7 @@ func lock(ctx context.Context, path string, wait bool) (*os.File, error) {
 	}
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
-		f.Close()
+		_ = f.Close()
 		return nil, errors.New("unsafe daemon lock")
 	}
 	for {
@@ -57,12 +57,12 @@ func lock(ctx context.Context, path string, wait bool) (*os.File, error) {
 			return f, nil
 		}
 		if !wait || !errors.Is(err, syscall.EWOULDBLOCK) {
-			f.Close()
+			_ = f.Close()
 			return nil, err
 		}
 		select {
 		case <-ctx.Done():
-			f.Close()
+			_ = f.Close()
 			return nil, ctx.Err()
 		case <-time.After(25 * time.Millisecond):
 		}
@@ -91,7 +91,7 @@ func connect(path string, env []string) (*Client, error) {
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	server := rpc.NewClient(conn)
 	if err = server.Call("Core.Hello", Greeting{protocol, env}, &struct{}{}); err != nil {
-		server.Close()
+		_ = server.Close()
 		return nil, err
 	}
 	_ = conn.SetDeadline(time.Time{})
@@ -114,7 +114,7 @@ func Dial(ctx context.Context, home string, env []string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer guard.Close()
+	defer func() { _ = guard.Close() }()
 	if cl, e := connect(path, env); !missing(e) {
 		return cl, e
 	}
@@ -135,18 +135,18 @@ func launch(ctx context.Context, home string) error {
 	if err != nil {
 		return err
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	cmd := exec.Command(bin, HiddenCommand)
 	cmd.Dir = "/"
 	cmd.Env = []string{"HOME=" + home, "TERRAFIN_NOTIFY=3"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = []*os.File{w}
 	err = cmd.Start()
-	w.Close()
+	_ = w.Close()
 	if err != nil {
 		return err
 	}
-	go cmd.Wait()
+	go func() { _ = cmd.Wait() }()
 	ready := make(chan string, 1)
 	go func() {
 		scan := bufio.NewScanner(r)
@@ -177,7 +177,10 @@ func Background(home string, idle time.Duration) error {
 		return errors.New("missing startup pipe")
 	}
 	syscall.Umask(0077)
-	notify := func(msg string) { fmt.Fprintln(pipe, msg); pipe.Close() }
+	notify := func(msg string) {
+		_, _ = fmt.Fprintln(pipe, msg)
+		_ = pipe.Close()
+	}
 	started := false
 	err := serve(Dir(home), idle, func() { started = true; notify("ready") })
 	if !started {
@@ -186,7 +189,7 @@ func Background(home string, idle time.Duration) error {
 	return err
 }
 
-func serve(dir string, idle time.Duration, ready func()) error {
+func serve(dir string, idle time.Duration, ready func()) (result error) {
 	path, err := socket(dir)
 	if err != nil {
 		return err
@@ -195,7 +198,7 @@ func serve(dir string, idle time.Duration, ready func()) error {
 	if err != nil {
 		return fmt.Errorf("cannot acquire daemon lock: %w", err)
 	}
-	defer owner.Close()
+	defer func() { result = errors.Join(result, owner.Close()) }()
 	if err = checkSocket(path); err == nil {
 		if err = os.Remove(path); err != nil {
 			return err
@@ -207,12 +210,12 @@ func serve(dir string, idle time.Duration, ready func()) error {
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	defer func() { result = errors.Join(result, c.Close()) }()
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return err
 	}
-	defer l.Close()
+	defer func() { result = errors.Join(result, l.Close()) }()
 	if err = os.Chmod(path, 0600); err != nil {
 		return err
 	}

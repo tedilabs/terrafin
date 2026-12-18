@@ -93,8 +93,7 @@ func openHistory(dir string) (*history, error) {
 		}
 	}
 	if err != nil {
-		db.Close()
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	return &history{db}, nil
 }
@@ -105,7 +104,7 @@ func (h *history) save(s *Session, runs []Run, events ...Event) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // A committed transaction is already closed.
 	meta := *s
 	meta.Runs = nil
 	b, err := json.Marshal(meta)
@@ -152,7 +151,7 @@ func (h *history) events(id string, run int, after int64) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Event
 	for rows.Next() {
 		e := Event{Run: run}
@@ -172,7 +171,7 @@ func (h *history) load() (map[string]*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id string
 		var b []byte
@@ -188,16 +187,16 @@ func (h *history) load() (map[string]*Session, error) {
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = h.Query("SELECT session,id,data FROM runs ORDER BY session,id")
+	runs, err := h.Query("SELECT session,id,data FROM runs ORDER BY session,id")
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
+	defer func() { _ = runs.Close() }()
+	for runs.Next() {
 		var id string
 		var n int
 		var b []byte
-		if err = rows.Scan(&id, &n, &b); err != nil {
+		if err = runs.Scan(&id, &n, &b); err != nil {
 			return nil, err
 		}
 		var run Run
@@ -207,7 +206,7 @@ func (h *history) load() (map[string]*Session, error) {
 		}
 		s.Runs = append(s.Runs, run)
 	}
-	return result, rows.Err()
+	return result, runs.Err()
 }
 
 func (h *history) remove(id string) error {

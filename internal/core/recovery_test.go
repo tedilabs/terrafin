@@ -38,7 +38,11 @@ func TestRecoverInterruptedWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer func() {
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if !c.Idle() {
 		t.Fatal("replayed interrupted work")
 	}

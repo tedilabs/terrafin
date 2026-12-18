@@ -111,7 +111,7 @@ func (h hostedAPI) request(ctx context.Context, method, endpoint string, result 
 		}
 		return fmt.Errorf("cannot reach %s. Check network and TLS settings", h.config.Host)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("%s returned HTTP %d. Check workspace and permissions", h.config.Host, resp.StatusCode)
 	}

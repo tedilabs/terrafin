@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -62,6 +63,5 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer client.Close()
-	return tui.Run(client, start)
+	return errors.Join(tui.Run(client, start), client.Close())
 }

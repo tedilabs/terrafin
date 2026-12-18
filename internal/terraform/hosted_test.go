@@ -57,7 +57,7 @@ func (s *fakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "PUT":
 			s.states[key], _ = io.ReadAll(r.Body)
 		case "GET":
-			w.Write(s.states[key])
+			_, _ = w.Write(s.states[key])
 		}
 		return
 	}
@@ -65,7 +65,7 @@ func (s *fakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "ping" {
-		w.Write([]byte("{}"))
+		_, _ = w.Write([]byte("{}"))
 		return
 	}
 	if r.Header.Get("Authorization") != "Bearer mock" {

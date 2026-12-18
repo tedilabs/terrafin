@@ -44,12 +44,13 @@ func (c Counts) String() string {
 }
 
 type Outcome struct {
-	Counts    Counts
-	Clean     bool
-	Review    *Review
-	Recovery  string
-	Backup    string
-	Resources []Resource
+	Counts     Counts
+	Clean      bool
+	Review     *Review
+	CleanupErr error
+	Recovery   string
+	Backup     string
+	Resources  []Resource
 }
 
 // Reviews never go into the session database. The core owns their lifetime.
@@ -65,10 +66,11 @@ type Review struct {
 	consumed                   atomic.Bool
 }
 
-func (v *Review) Discard() {
+func (v *Review) Discard() error {
 	if v.consumed.CompareAndSwap(false, true) {
-		v.work.remove()
+		return v.work.remove()
 	}
+	return nil
 }
 
 func (r Runner) version(ctx context.Context, w work) (string, error) {
@@ -126,7 +128,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 			return r.prepareHostedUnlock(ctx, v)
 		}
 		if version != "1.16.3" {
-			return result, errors.New("Local mode for HCP and TFE requires Terraform 1.16.3")
+			return result, errors.New("use Terraform 1.16.3 for HCP and TFE Local mode")
 		}
 	}
 	if c.Kind == "local" || t.Hosted() {
@@ -229,7 +231,7 @@ func (r Runner) Commit(ctx context.Context, v *Review, challenge string, log Log
 	}
 	version, err := r.version(ctx, w)
 	if err != nil || version != v.version {
-		return out, errors.New("Terraform version changed. Plan again")
+		return out, errors.New("the Terraform version changed. Plan again")
 	}
 	_, hash, err := r.snapshot(ctx, t.Root, "", w.conf)
 	if err != nil {

@@ -122,7 +122,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 	log := func(line string) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.fail(insertEvent(c.history, t.session, Event{Run: t.run, Time: time.Now(), Line: line}))
+		_ = c.fail(insertEvent(c.history, t.session, Event{Run: t.run, Time: time.Now(), Line: line}))
 	}
 	var out tf.Outcome
 	var err error
@@ -155,7 +155,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		r.Result = err.Error()
 	case out.Review != nil:
 		if r.Status == Canceling {
-			out.Review.Discard()
+			out.CleanupErr = out.Review.Discard()
 			r.Status = Canceled
 			r.Result = "Review discarded"
 		} else {
@@ -180,13 +180,14 @@ func (c *Core) execute(ctx context.Context, t *task) {
 				for root, targets := range session.Workspaces {
 					if slices.ContainsFunc(targets, func(target tf.Target) bool { return target.Key == t.job.Target.Key }) {
 						delete(session.Workspaces, root)
-						c.save(session, nil)
+						_ = c.save(session, nil)
 					}
 				}
 			}
 		}
 	}
-	c.save(s, []Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
+	r.noteCleanup(out.CleanupErr)
+	_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
 	i := slices.Index(c.tasks, t)
 	c.tasks = slices.Delete(c.tasks, i, i+1)
 	c.schedule()
@@ -205,13 +206,20 @@ func (c *Core) invalidate(j tf.Job) {
 	}
 }
 
+// A successful apply stays successful even if private files need manual removal.
+func (r *Run) noteCleanup(err error) {
+	if err != nil {
+		r.Result += " · " + err.Error()
+	}
+}
+
 func (c *Core) drop(k key, status Status, line string) {
 	s := c.sessions[k.session]
 	r := s.Run(k.run)
 	r.Status = status
 	r.Result = line
-	c.save(s, []Run{*r}, Event{Run: r.ID, Time: time.Now(), Line: line})
-	c.reviews[k].Discard()
+	r.noteCleanup(c.reviews[k].Discard())
+	_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: time.Now(), Line: r.Result})
 	delete(c.reviews, k)
 }
 
@@ -222,9 +230,9 @@ func (c *Core) cancelQueued(i int, reason string) {
 	r.Status, r.Result, r.Ended = Canceled, reason, time.Now()
 	s.Updated = r.Ended
 	if t.review != nil {
-		t.review.Discard()
+		r.noteCleanup(t.review.Discard())
 	}
-	c.save(s, []Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: reason})
+	_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
 	c.tasks = slices.Delete(c.tasks, i, i+1)
 }
 
@@ -252,7 +260,7 @@ func (a *Client) Cancel(id int) error {
 		} else if r := s.Run(id); r.Status == Running {
 			r.Status = Canceling
 			t.cancel()
-			c.save(s, []Run{*r}, Event{Run: id, Time: time.Now(), Line: "Cancellation requested · waiting for Terraform"})
+			_ = c.save(s, []Run{*r}, Event{Run: id, Time: time.Now(), Line: "Cancellation requested · waiting for Terraform"})
 		}
 		return c.failure
 	}
