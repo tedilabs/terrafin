@@ -42,6 +42,34 @@ func (m *model) progress(title string) *dialog {
 	return p
 }
 
+func (p *dialog) label() string {
+	if p.challenge != "" {
+		return "Type " + p.challenge
+	}
+	return p.prompt
+}
+
+func (p *dialog) ownerLabel() string {
+	mark := "[ ]"
+	if p.checked {
+		mark = "[x]"
+	}
+	return "^Y " + mark + " Writer stopped and latest state checked"
+}
+
+// Reserve two lines of scrollable context above a wrapped challenge,
+// its input, the optional writer check and the confirmation button.
+func (p *dialog) minHeight(w int) int {
+	n := 11
+	if p.ownerCheck {
+		n += len(wrap(p.ownerLabel(), w-6))
+	}
+	if label := p.label(); label != "" {
+		n += len(wrap(label, w-6))
+	}
+	return max(14, n)
+}
+
 func (m *model) dialogKey(e *tcell.EventKey) {
 	p := m.dialog
 	k, ch := e.Key(), e.Rune()
@@ -53,7 +81,7 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 		m.dialog = p.parent
 		return
 	}
-	if m.w < 48 || m.h < 14 || p.waiting {
+	if m.w < 48 || m.h < p.minHeight(m.w) || p.waiting {
 		return
 	}
 	p.error = ""
@@ -144,8 +172,8 @@ func (p *dialog) scroll(e *tcell.EventKey) {
 
 func (m *model) drawDialog(c canvas) {
 	p := m.dialog
-	if c.w < 48 || c.h < 14 {
-		c.put(1, 2, c.w-2, "Resize to 48 × 14 for review", amber)
+	if need := p.minHeight(max(c.w, 48)); c.w < 48 || c.h < need {
+		c.put(1, 2, c.w-2, fmt.Sprintf("Resize to %d × %d for review", max(48, c.w), need), amber)
 		c.keys(1, c.h-1, c.w-2, "Esc", "Back")
 		return
 	}
@@ -181,21 +209,13 @@ func (m *model) drawDialog(c canvas) {
 		bottom -= 2
 	}
 	if p.ownerCheck {
-		mark := "[ ]"
-		if p.checked {
-			mark = "[x]"
-		}
-		lines := wrap("^Y "+mark+" Writer stopped and latest state checked", c.w-6)
+		lines := wrap(p.ownerLabel(), c.w-6)
 		for i, line := range lines {
 			c.put(3, bottom-len(lines)+1+i, c.w-6, line, amber)
 		}
 		bottom -= len(lines)
 	}
-	if p.challenge != "" || p.prompt != "" {
-		label := p.prompt
-		if p.challenge != "" {
-			label = "Type " + p.challenge
-		}
+	if label := p.label(); label != "" {
 		c.fill(3, bottom, c.w-6, base.Background(surface))
 		x := c.put(3, bottom, c.w-7, tail(p.answer, c.w-7), bright.Background(surface))
 		if p.typing() {
@@ -244,7 +264,7 @@ func (m *model) drawDialog(c canvas) {
 	case p.submit != nil:
 		c.keys(1, y, c.w-2, "Tab", "Focus", "Enter", "Confirm", "Esc", "Back", "↑↓", "Scroll", "PgDn", "More")
 	case p.inspect != nil:
-		c.keys(1, y, c.w-2, "Space", "Include", "Esc", "Compare", "↑↓", "Scroll", "PgDn", "More")
+		c.keys(1, y, c.w-2, "Space", p.button, "Esc", "Compare", "↑↓", "Scroll", "PgDn", "More")
 	case p.waiting:
 		c.keys(1, y, c.w-2, "Esc", "Dismiss")
 	default:
