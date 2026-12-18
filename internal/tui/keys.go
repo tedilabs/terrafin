@@ -254,6 +254,11 @@ func (m *model) escape() {
 }
 
 func (m *model) key(e *tcell.EventKey) {
+	// Many terminals encode Alt as Escape followed by another keystroke.
+	// Never treat such a sequence as an unmodified command or approval.
+	if e.Modifiers()&(tcell.ModAlt|tcell.ModMeta|tcell.ModHyper) != 0 {
+		return
+	}
 	k, ch := e.Key(), e.Rune()
 	if m.w < 38 || m.h < 9 {
 		if !m.paste && (k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q') {
