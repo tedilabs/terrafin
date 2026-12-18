@@ -1,0 +1,155 @@
+package daemon
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tedilabs/terrafin/internal/config"
+	"github.com/tedilabs/terrafin/internal/core"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+// Start the test's own daemon directly so a hard stop can only target this
+// child. Dial should recover the abandoned socket and SQLite journal later.
+func startDisposableDaemon(t *testing.T, home string) *exec.Cmd {
+	t.Helper()
+	name := filepath.Join(home, "startup")
+	ready, err := os.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], HiddenCommand)
+	cmd.Env = []string{"HOME=" + home, "TERRAFIN_NOTIFY=3"}
+	cmd.ExtraFiles = []*os.File{ready}
+	err = cmd.Start()
+	_ = ready.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	})
+	until(t, func() bool {
+		b, _ := os.ReadFile(name)
+		if len(b) > 0 && string(b) != "ready\n" {
+			t.Fatalf("daemon failed to start: %q", b)
+		}
+		return len(b) != 0
+	})
+	return cmd
+}
+
+func TestDaemonLossDuringBatch(t *testing.T) {
+	bin, err := exec.LookPath("terraform")
+	if err != nil {
+		t.Skip("Terraform CLI not installed")
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, "repo")
+	for _, ws := range []string{"dev", "stage"} {
+		if err = os.MkdirAll(filepath.Join(root, "terraform.tfstate.d", ws), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = os.WriteFile(filepath.Join(root, "main.tf"), []byte(`resource "terraform_data" "demo" {}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Use real CLI plans. Model a provider write that continues after losing
+	// the daemon, without leaving an uncontrolled writer or backend lock.
+	shim := `#!/bin/sh
+if [ "$2" != apply ]; then exec "$CLI" "$@"; fi
+echo "$TF_WORKSPACE" >> "$HOME/writes"
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    [ -f "$HOME/release" ] && break
+    sleep 0.2
+done
+echo done > "$HOME/finished"
+`
+	if err = os.WriteFile(filepath.Join(home, "terraform"), []byte(shim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "CLI=" + bin, "PATH=" + home + ":/usr/bin:/bin", "CHECKPOINT_DISABLE=1"}
+	path, err := socket(Dir(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(path) != Dir(home) {
+		defer func() { _ = os.Remove(filepath.Dir(path)) }()
+	}
+	cmd := startDisposableDaemon(t, home)
+	a, err := Dial(t.Context(), home, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	call(t, a, Request{Op: Start, Root: root, Settings: config.Settings{MaxParallel: 1, LockTimeout: time.Second, RetentionDays: 30}})
+	call(t, a, Request{Op: Load, Root: root})
+	s := call(t, a, Request{Op: Snapshot}).Snapshot.Session
+	batch := core.Batch{Request: "plan", Confirmed: true}
+	for _, target := range s.Workspaces[root] {
+		batch.Jobs = append(batch.Jobs, tf.Job{Action: tf.Plan, Target: target})
+	}
+	call(t, a, Request{Op: Submit, Batch: batch})
+	until(t, func() bool { return call(t, a, Request{Op: Recent}).Sessions[0].Pending == 3 })
+	for _, id := range []int{1, 2} {
+		call(t, a, Request{Op: Inspect, Run: id})
+	}
+	call(t, a, Request{Op: Approve, Approval: core.Approval{Request: "apply", Confirmed: true, Items: []core.Choice{{ID: 1}, {ID: 2}}}})
+	writes := filepath.Join(home, "writes")
+	until(t, func() bool { _, e := os.Stat(writes); return e == nil })
+	if err = cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Wait() == nil {
+		t.Fatal("expected an abrupt exit")
+	}
+	if err = os.WriteFile(filepath.Join(home, "release"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	until(t, func() bool { _, e := os.Stat(filepath.Join(home, "finished")); return e == nil })
+
+	b, err := Dial(t.Context(), home, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = b.Close()
+		until(t, func() bool { _, e := os.Lstat(path); return os.IsNotExist(e) })
+	}()
+	call(t, b, Request{Op: Attach, Session: s.ID})
+	resumed := call(t, b, Request{Op: Snapshot}).Snapshot.Session
+	for i, status := range []core.Status{core.Used, core.Used, core.Expired, core.Interrupted, core.Canceled} {
+		if run := resumed.Run(i + 1); run == nil || run.Status != status || run.Unresolved != (status == core.Interrupted) {
+			t.Fatalf("run #%d: %+v", i+1, run)
+		}
+	}
+	for id := 1; id <= 3; id++ {
+		p := filepath.Join(Dir(home), "work", fmt.Sprintf("%s-%d", s.ID, id))
+		_, e := os.Stat(filepath.Join(p, "plan.tfplan"))
+		if id == 1 && (e != nil || p != resumed.Run(4).Recovery) || id != 1 && !os.IsNotExist(e) {
+			t.Fatalf("unexpected retained plan %d: %v", id, e)
+		}
+	}
+	lines := call(t, b, Request{Op: Events, Run: 4}).Events
+	if len(lines) < 3 || !strings.Contains(lines[len(lines)-1].Line, "Daemon stopped") {
+		t.Fatalf("incomplete interrupted history: %v", lines)
+	}
+	batch.Request = "conflicting"
+	if _, err = b.Call(Request{Op: Submit, Batch: batch}); err == nil || !strings.Contains(err.Error(), "interrupted") {
+		t.Fatal("expected the interrupted target to block a new batch", err)
+	}
+	if data, e := os.ReadFile(writes); e != nil || string(data) != "default\n" || len(resumed.Runs) != 5 {
+		t.Fatalf("unexpected write replay: %q, %v", data, e)
+	}
+}

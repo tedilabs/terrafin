@@ -76,6 +76,7 @@ checks below describe observed behavior in isolated test environments.
 | State | Address move, forget and deletion of an empty workspace were exercised with real local state. Before-images stayed private. Inspection preserved large numbers and masked nested sensitive attributes. |
 | Sessions | Eight concurrent startup requests shared one daemon. After two terminals detached during apply, a later terminal observed the completed run. Logs survived a daemon restart. |
 | Recovery | Tests covered cancellation while a provisioner ran, blocked conflicting work, interrupted journal entries, expiry and a failed history writer with queued jobs. |
+| Daemon loss | A test stopped a disposable daemon after three real plans and the start of a simulated write. On reconnect the active apply was interrupted, its copy remained, the queued apply was canceled and the unselected review expired. The write marker appeared once. |
 | Terminal | Manual checks covered 80×24, 94×25, 118×29 and 124×33, with and without color. Simulation tests covered smaller sizes, Unicode, key handling, filters, focus and destructive confirmations. |
 | Packaging | Two builds produced the same four SHA-256 digests. Both ELF and Mach-O pairs matched the expected architectures. The extracted macOS arm64 binary ran locally. |
 
