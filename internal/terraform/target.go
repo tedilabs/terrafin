@@ -209,6 +209,12 @@ func (r Runner) install(ctx context.Context, w work, ws string, args ...string) 
 
 func (r Runner) init(ctx context.Context, w work, ws string) error {
 	args := []string{"-lockfile=readonly"}
+	if w.conf.Kind == "s3" {
+		// Passing a stale TF_WORKSPACE to init can silently create an empty
+		// state for a deleted workspace. Initialize unselected, list the
+		// existing names and pass the verified target to later commands.
+		ws = ""
+	}
 	if w.conf.Kind == "local" {
 		file, dir := w.conf.LocalPaths(w.root)
 		args = append(args, "-backend-config=path="+file, "-backend-config=workspace_dir="+dir)

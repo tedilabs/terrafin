@@ -109,7 +109,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	}
 	defer func() {
 		if result.Review == nil {
-			w.remove()
+			r.finish(w, &result, &err)
 		}
 	}()
 	if j.SourceHash != "" && w.hash != j.SourceHash {
@@ -217,15 +217,7 @@ func (r Runner) Commit(ctx context.Context, v *Review, challenge string, log Log
 	}
 	w := v.work
 	t := v.Job.Target
-	defer func() {
-		rescue := filepath.Join(w.source, "errored.tfstate")
-		if _, e := os.Stat(rescue); e == nil {
-			out.Recovery = rescue
-			err = errors.New("state save failed. Inspect the recovery file before proceeding")
-			return
-		}
-		w.remove()
-	}()
+	defer r.finish(w, &out, &err)
 	if !time.Now().Before(v.Expires) {
 		return out, errors.New("review expired. Plan again")
 	}
