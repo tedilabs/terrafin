@@ -1,0 +1,262 @@
+package terraform
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	State  Action = "state"
+	Move   Action = "move"
+	Forget Action = "forget"
+	Delete Action = "delete"
+	Unlock Action = "unlock"
+)
+
+func (a Action) IsState() bool {
+	switch a {
+	case State, Move, Forget, Delete, Unlock:
+		return true
+	}
+	return false
+}
+
+type Resource struct {
+	Address, Details string
+}
+
+type moduleState struct {
+	Resources []struct {
+		Address   string
+		Values    map[string]any
+		Sensitive map[string]any `json:"sensitive_values"`
+	}
+	Children []moduleState `json:"child_modules"`
+}
+
+func resources(data []byte) ([]Resource, error) {
+	var doc struct {
+		Values struct {
+			Root moduleState `json:"root_module"`
+		}
+	}
+	if json.Unmarshal(data, &doc) != nil {
+		return nil, errors.New("invalid state output")
+	}
+	var rows []Resource
+	var visit func(moduleState)
+	visit = func(m moduleState) {
+		for _, res := range m.Resources {
+			for key, mask := range res.Sensitive {
+				if masked(mask) {
+					res.Values[key] = "(sensitive)"
+				}
+			}
+			details, _ := json.MarshalIndent(res.Values, "", "  ")
+			rows = append(rows, Resource{res.Address, string(details)})
+		}
+		for _, child := range m.Children {
+			visit(child)
+		}
+	}
+	visit(doc.Values.Root)
+	slices.SortFunc(rows, func(a, b Resource) int { return strings.Compare(a.Address, b.Address) })
+	return rows, nil
+}
+
+func masked(v any) bool {
+	switch m := v.(type) {
+	case bool:
+		return m
+	case []any:
+		return slices.ContainsFunc(m, masked)
+	case map[string]any:
+		for _, child := range m {
+			if masked(child) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+var remoteID = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
+
+func (r Runner) prepareState(ctx context.Context, v *Review, log Log) (Outcome, error) {
+	j := v.Job
+	t := j.Target
+	w := v.work
+	v.Expires = time.Now().Add(10 * time.Minute)
+	if j.Action == State {
+		b, err := r.capture(ctx, w, t.Workspace, "show", "-json")
+		if err != nil {
+			return Outcome{}, err
+		}
+		rows, err := resources(b)
+		if err == nil {
+			log(fmt.Sprintf("Read %d state resources", len(rows)))
+		}
+		return Outcome{Resources: rows}, err
+	}
+	if j.Action == Unlock {
+		if t.Backend != "s3" || !remoteID.MatchString(j.Destination) {
+			return Outcome{}, errors.New("a remote workspace and exact lock ID are required")
+		}
+		v.Expires = time.Now().Add(time.Minute)
+		v.Body = "Unlocking while a writer is active can corrupt state.\n\n" + t.Location + "\nLock ID: " + j.Destination +
+			"\n\nVerify the lock owner has stopped and the latest state is safe. Terraform will verify the ID. The failed run will not restart."
+		v.Challenge = "unlock " + t.Label()
+		return Outcome{Review: v}, nil
+	}
+	if j.Action == Delete {
+		if err := r.canDelete(ctx, v); err != nil {
+			return Outcome{}, err
+		}
+		v.Challenge = t.Workspace
+		v.Body = "Permanently delete this empty workspace and its state history?\n\n" + t.Location
+		return Outcome{Review: v}, nil
+	}
+	if len(j.Addresses) != 1 {
+		return Outcome{}, errors.New("select exactly one state instance")
+	}
+	src := j.Addresses[0]
+	if src == "" || strings.HasPrefix(src, "-") {
+		return Outcome{}, errors.New("select an exact address")
+	}
+	if j.Action == Move && (j.Destination == "" || strings.HasPrefix(j.Destination, "-") || strings.ContainsAny(j.Destination, "\n\r\x00")) {
+		return Outcome{}, errors.New("invalid destination address")
+	}
+	state, err := r.stateSnapshot(ctx, v)
+	if err != nil {
+		return Outcome{}, err
+	}
+	v.stateHash = fmt.Sprintf("%x", sha256.Sum256(state))
+	addrs, err := r.capture(ctx, w, t.Workspace, "state", "list", "-no-color")
+	if err != nil {
+		return Outcome{}, err
+	}
+	if !slices.Contains(strings.Split(string(addrs), "\n"), src) {
+		return Outcome{}, errors.New("select an existing instance address")
+	}
+	dry, err := r.capture(ctx, w, t.Workspace, r.stateArgs(j, "")...)
+	if err != nil {
+		return Outcome{}, err
+	}
+	v.Body = "Forget " + src + "?\nThe object will remain. A future plan may recreate it."
+	if j.Action == Move {
+		v.Body = "Move " + src + "\nto " + j.Destination + "?"
+	}
+	v.Body += "\n\n" + text(string(dry)) + "\nA private backup will be saved before this change."
+	v.Challenge = string(j.Action) + " " + t.Label()
+	return Outcome{Review: v}, nil
+}
+
+func (r Runner) stateArgs(j Job, backupDir string) []string {
+	op := "rm"
+	if j.Action == Move {
+		op = "mv"
+	}
+	args := []string{"state", op, "-no-color", "-lock-timeout=" + r.Timeout.String()}
+	if backupDir == "" {
+		args = append(args, "-dry-run")
+	} else if j.Target.Backend == "local" {
+		// Without an explicit path Terraform writes relative to the staged
+		// terraform.tfstate.d, even when workspace_dir points elsewhere.
+		args = append(args, "-backup="+filepath.Join(backupDir, "terraform.tfstate.backup"))
+	}
+	args = append(args, j.Addresses[0])
+	if j.Action == Move {
+		args = append(args, j.Destination)
+	}
+	return args
+}
+
+func (r Runner) stateSnapshot(ctx context.Context, v *Review) ([]byte, error) {
+	b, err := r.capture(ctx, v.work, v.Job.Target.Workspace, "state", "pull")
+	if err != nil {
+		return nil, err
+	}
+	var state struct {
+		Lineage string
+		Serial  int
+	}
+	if json.Unmarshal(b, &state) != nil || state.Lineage == "" {
+		return nil, errors.New("cannot verify state lineage")
+	}
+	return b, nil
+}
+
+func (r Runner) canDelete(ctx context.Context, v *Review) error {
+	t := v.Job.Target
+	if t.Workspace == "default" || t.Current || t.Workspace == r.get("TF_WORKSPACE") {
+		return errors.New("cannot delete the default or selected workspace")
+	}
+	selected, err := os.ReadFile(filepath.Join(t.Root, ".terraform", "environment"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if t.Workspace == strings.TrimSpace(string(selected)) {
+		return errors.New("workspace is selected in the source directory")
+	}
+	b, err := r.capture(ctx, v.work, t.Workspace, "state", "list", "-no-color")
+	if err != nil {
+		return err
+	}
+	if len(strings.TrimSpace(string(b))) != 0 {
+		return errors.New("workspace still has resources")
+	}
+	return nil
+}
+
+func (r Runner) commitState(ctx context.Context, v *Review, log Log) (out Outcome, err error) {
+	j, t := v.Job, v.Job.Target
+	switch j.Action {
+	case Unlock:
+		log("Operator confirmed the writer stopped. Requesting remote unlock")
+		_, err = r.capture(ctx, v.work, t.Workspace, "force-unlock", "-force", j.Destination)
+		if err == nil {
+			log("Lock released. Verify state before planning again")
+		}
+	case Delete:
+		if err = r.canDelete(ctx, v); err != nil {
+			return out, err
+		}
+		_, err = r.capture(ctx, v.work, "default", "workspace", "delete", "-no-color", "-lock-timeout="+r.Timeout.String(), t.Workspace)
+	case Move, Forget:
+		b, e := r.stateSnapshot(ctx, v)
+		if e != nil {
+			return out, e
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(b)) != v.stateHash {
+			return out, errors.New("state changed since preview. Reload state")
+		}
+		parent := filepath.Join(r.Data, "recovery")
+		if err = os.MkdirAll(parent, 0700); err != nil {
+			return out, err
+		}
+		dir, e := os.MkdirTemp(parent, "backup-")
+		if e != nil {
+			return out, e
+		}
+		backup := filepath.Join(dir, "before.tfstate")
+		if err = os.WriteFile(backup, b, 0600); err != nil {
+			return out, err
+		}
+		out.Backup = backup
+		log("Backup: " + backup)
+		_, err = r.capture(ctx, v.work, t.Workspace, r.stateArgs(j, dir)...)
+	default:
+		err = errors.New("invalid state operation")
+	}
+	return out, err
+}
