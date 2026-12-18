@@ -358,3 +358,32 @@ func TestEscapePrefixedKeysCannotExecuteCommands(t *testing.T) {
 		t.Fatalf("unbound modified shortcut started=%t confirmed=%t", started, confirmed)
 	}
 }
+func TestReviewDistinguishesForgetFromDestroy(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 1)
+	m.view = runs
+	m.snap.Session.Runs[0].Counts = tf.Counts{Forget: 1}
+	send := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.Inspect {
+			reply(d.Response{Details: core.Details{Challenge: "apply network/default", Body: "removed"}}, nil)
+			return
+		}
+		send(req, reply)
+	}
+	press(m, tcell.KeyEnter)
+	if view := render(t, m, 80, 24); !strings.Contains(view, "forget 1") || strings.Contains(view, "Check deletions") {
+		t.Fatal("inspection should explain the state removal")
+	}
+	typeText(m, " ")
+	if view := render(t, m, 80, 24); !strings.Contains(view, "remain") || strings.Contains(view, "permanently destroy") {
+		t.Fatal("incorrect confirmation for removed block")
+	}
+	typeText(m, "apply network/default")
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyTab)
+	if view := render(t, m, 80, 24); !strings.Contains(view, "1 selected   ·   forget 1") {
+		t.Fatal("final approval lost the state removal")
+	}
+}

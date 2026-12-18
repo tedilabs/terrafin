@@ -46,6 +46,17 @@ func (m *model) ready(item *reviewItem) bool {
 	return r != nil && r.Status == core.Pending && r.Expires.After(m.now) && r.Job.Target == item.job.Target
 }
 
+func selectedRisks(n tf.Counts) string {
+	var actions []string
+	if n.Remove > 0 {
+		actions = append(actions, fmt.Sprintf("Destroy %d", n.Remove))
+	}
+	if n.Forget > 0 {
+		actions = append(actions, fmt.Sprintf("Forget %d", n.Forget))
+	}
+	return strings.Join(actions, "  ·  ")
+}
+
 func (m *model) include(p *dialog, item *reviewItem) {
 	if item.included {
 		item.included = false
@@ -65,7 +76,14 @@ func (m *model) include(p *dialog, item *reviewItem) {
 		return
 	}
 	r := m.snap.Session.Run(item.id)
-	m.confirm(fmt.Sprintf("Include plan #%d", item.id), m.target(item.job)+"\n\n"+r.Counts.String()+"\n\nThis plan may permanently destroy objects.", "Include", true, func(input string) {
+	message := m.target(item.job) + "\n\n" + r.Counts.String()
+	if r.Counts.Remove > 0 || item.job.Action == tf.Destroy {
+		message += "\n\nThis plan may permanently destroy objects."
+	}
+	if r.Counts.Forget > 0 {
+		message += "\n\nForgotten objects remain in place. Terraform will stop managing them."
+	}
+	m.confirm(fmt.Sprintf("Include plan #%d", item.id), message, "Include", true, func(input string) {
 		m.dialog = p
 		if !m.ready(item) {
 			p.error = "Plan no longer available"
@@ -105,9 +123,12 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 		item.challenge = out.Details.Challenge
 		title := fmt.Sprintf("#%d  /  %s  /  %s", item.id, item.job.Action, m.label(item.job.Target))
 		m.message(title, m.target(item.job)+"\n\n"+strings.TrimSpace(out.Details.Body))
-		if r.Counts.Remove > 0 || item.job.Action == tf.Destroy || item.job.Action == tf.Replace {
+		if r.Counts.RemovesBindings() || item.job.Action == tf.Destroy || item.job.Action == tf.Replace {
 			m.dialog.danger = true
 			m.dialog.warning = "Check deletions   " + r.Counts.String()
+			if r.Counts.Forget > 0 {
+				m.dialog.warning = "Check state removals   " + r.Counts.String()
+			}
 		}
 		m.dialog.button = item.toggleLabel()
 		m.dialog.deadline = r.Expires
@@ -133,6 +154,7 @@ func (m *model) choices(c *comparison) ([]core.Choice, tf.Counts) {
 			total.Change += n.Change
 			total.Remove += n.Remove
 			total.Import += n.Import
+			total.Forget += n.Forget
 		}
 	}
 	return choices, total
@@ -198,9 +220,9 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 func (m *model) drawReview(c canvas, p *dialog) {
 	state := p.review
 	choices, total := m.choices(state)
-	deletions := total.Remove
+	risks := selectedRisks(total)
 	st := teal
-	if deletions > 0 {
+	if risks != "" {
 		st = red
 	}
 	if p.focused {
@@ -279,7 +301,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 			pos += inputs
 		}
 		cs := base
-		if run != nil && run.Counts.Remove > 0 {
+		if run != nil && run.Counts.RemovesBindings() {
 			cs = red
 		}
 		c.put(pos, y, 13, changes, cs.Background(bg))
@@ -308,8 +330,8 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		text = r.Result
 	}
 	c.put(3, y+2, c.w-6, tail(text, c.w-6), muted)
-	if deletions > 0 {
-		c.put(3, y+4, c.w-6, fmt.Sprintf("%d deletions selected", deletions), red.Bold(true))
+	if risks != "" {
+		c.put(3, y+4, c.w-6, risks, red.Bold(true))
 	}
 	hint := "Inspect a plan to begin"
 	if chosen.seen {
@@ -389,8 +411,8 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 		c.put(3, c.h-2, 24, fmt.Sprintf(" %d–%d of %d ", p.offset+1, p.offset+p.page, len(lines)), muted)
 	}
 	btn := fmt.Sprintf("[ Apply %d ]", count)
-	if total.Remove > 0 {
-		c.put(3, c.h-4, c.w-width(btn)-7, fmt.Sprintf("%d deletions selected", total.Remove), red.Bold(true))
+	if total.RemovesBindings() {
+		c.put(3, c.h-4, c.w-width(btn)-7, selectedRisks(total), red.Bold(true))
 	}
 	c.put(c.w-width(btn)-3, c.h-4, width(btn), btn, st.Bold(true).Reverse(true))
 	c.keys(1, c.h-1, c.w-2, "Enter", "Apply selected", "Tab", "Return", "Esc", "Cancel", "↑↓", "Scroll")

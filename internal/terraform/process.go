@@ -167,8 +167,12 @@ func diagnostic(op, msg string) error {
 
 type event struct {
 	Type    string `json:"type"`
-	Changes struct{ Add, Change, Remove, Import int }
-	Change  struct {
+	UI      string
+	Changes struct {
+		Add, Change, Remove *int
+		Import              int
+	}
+	Change struct {
 		Resource struct{ Addr string }
 		Action   string
 	}
@@ -197,9 +201,14 @@ func (e event) report(out *Outcome, log Log) error {
 	switch e.Type {
 	case "change_summary":
 		c := e.Changes
-		out.Counts = Counts{c.Add, c.Change, c.Remove, c.Import}
+		out.Counts.Add, out.Counts.Change, out.Counts.Remove, out.Counts.Import = *c.Add, *c.Change, *c.Remove, c.Import
 		log(out.Counts.String())
 	case "planned_change":
+		// The UI summary counts destroys. A removed block that leaves
+		// the object intact appears only in the per-resource events.
+		if e.Change.Action == "remove" || e.Change.Action == "forget" {
+			out.Counts.Forget++
+		}
 		log(text(e.Change.Action + "  " + e.Change.Resource.Addr))
 	case "apply_start", "apply_complete", "apply_errored", "refresh_start", "refresh_complete", "resource_drift":
 		log(text(strings.ReplaceAll(e.Type, "_", " ") + "  " + e.Hook.Resource.Addr))
@@ -236,25 +245,17 @@ func (r Runner) stream(ctx context.Context, w work, ws string, log Log, out *Out
 	if err := cmd.Start(); err != nil {
 		return -1, err
 	}
-	scan := bufio.NewScanner(pipe)
-	scan.Buffer(nil, 8<<20)
-	var failure error
-	for scan.Scan() {
-		var e event
-		if json.Unmarshal(scan.Bytes(), &e) != nil {
-			continue
-		}
-		if err := e.report(out, log); err != nil && failure == nil {
-			failure = err
-		}
-	}
-	if scan.Err() != nil {
-		log("Some output could not be decoded")
-		_, _ = io.Copy(io.Discard, pipe)
-	}
+	verified, failure := readEvents(pipe, log, out)
 	err = cmd.Wait()
 	code := cmd.ProcessState.ExitCode()
 	if code == 0 || (args[0] == "plan" && code == 2) {
+		if !verified || failure != nil {
+			if args[0] == "plan" {
+				return code, errors.New("cannot verify the Terraform change summary. Check CLI compatibility and plan again")
+			}
+			// The write completed. A missing summary must not suggest retrying it.
+			log("Incomplete Terraform output. Verify the resulting state")
+		}
 		return code, nil
 	}
 	if ctx.Err() != nil {
@@ -267,4 +268,45 @@ func (r Runner) stream(ctx context.Context, w work, ws string, log Log, out *Out
 		return code, diagnostic(args[0], stderr.String())
 	}
 	return code, nil
+}
+
+// Verify the event envelope before trusting even a zero-destroy summary.
+func readEvents(pipe io.Reader, log Log, out *Outcome) (bool, error) {
+	scan := bufio.NewScanner(pipe)
+	scan.Buffer(nil, 8<<20)
+	var failure error
+	var supported, summarized, invalid bool
+	for scan.Scan() {
+		var e event
+		if json.Unmarshal(scan.Bytes(), &e) != nil || e.Type == "" {
+			invalid = true
+			continue
+		}
+		switch e.Type {
+		case "version":
+			if supported || !strings.HasPrefix(e.UI, "1.") {
+				invalid = true
+			}
+			supported = true
+		case "change_summary":
+			c := e.Changes
+			if summarized || c.Add == nil || c.Change == nil || c.Remove == nil || *c.Add < 0 || *c.Change < 0 || *c.Remove < 0 || c.Import < 0 {
+				invalid = true
+				continue
+			}
+			summarized = true
+		case "planned_change":
+			if e.Change.Action == "" {
+				invalid = true
+			}
+		}
+		if err := e.report(out, log); err != nil && failure == nil {
+			failure = err
+		}
+	}
+	if scan.Err() != nil {
+		invalid = true
+		_, _ = io.Copy(io.Discard, pipe)
+	}
+	return supported && summarized && !invalid, failure
 }

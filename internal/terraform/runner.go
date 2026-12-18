@@ -33,10 +33,19 @@ type Job struct {
 	SourceHash  string
 }
 
-type Counts struct{ Add, Change, Remove, Import int }
+type Counts struct{ Add, Change, Remove, Import, Forget int }
+
+func (c Counts) RemovesBindings() bool { return c.Remove > 0 || c.Forget > 0 }
 
 func (c Counts) String() string {
 	s := fmt.Sprintf("+%d  ~%d  -%d", c.Add, c.Change, c.Remove)
+	if c.Forget > 0 {
+		if c.Add+c.Change+c.Remove == 0 {
+			s = fmt.Sprintf("forget %d", c.Forget)
+		} else {
+			s += fmt.Sprintf("  forget %d", c.Forget)
+		}
+	}
 	if c.Import != 0 {
 		s += fmt.Sprintf("  import %d", c.Import)
 	}
@@ -202,7 +211,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	v.Body = text(string(body))
 	v.Counts = result.Counts
 	v.Expires = time.Now().Add(time.Hour)
-	if j.Action == Destroy || v.Counts.Remove > 0 {
+	if j.Action == Destroy || v.Counts.RemovesBindings() {
 		v.Challenge = "apply " + t.Label()
 	}
 	result.Review = v

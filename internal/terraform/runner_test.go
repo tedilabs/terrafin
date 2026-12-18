@@ -247,3 +247,55 @@ func TestPrivateCopyCleanupFailure(t *testing.T) {
 		t.Fatalf("already consumed review should not be deleted twice: %v", err)
 	}
 }
+func TestRemovedBlockNeedsApproval(t *testing.T) {
+	r, root := cli(t)
+	ts, err := r.List(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := func() *Review {
+		t.Helper()
+		out, err := r.Prepare(t.Context(), Job{Action: Plan, Target: ts[0]}, func(string) {})
+		if err != nil || out.Review == nil {
+			t.Fatal(out, err)
+		}
+		return out.Review
+	}
+	if _, err = r.Commit(t.Context(), plan(), "", func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "main.tf", `variable "label" { type = string }
+removed {
+ from = terraform_data.first
+ lifecycle { destroy = false }
+}
+`)
+	v := plan()
+	if v.Challenge == "" || !strings.Contains(v.Counts.String(), "forget 1") || v.Counts.Remove != 0 {
+		t.Fatalf("state removal was hidden or misclassified: %s, challenge %q", v.Counts, v.Challenge)
+	}
+	if _, err = r.Commit(t.Context(), v, "", func(string) {}); err == nil {
+		t.Fatal("silently forgot a managed resource")
+	}
+	out, err := r.Commit(t.Context(), v, v.Challenge, func(string) {})
+	if err != nil || out.Counts != v.Counts {
+		t.Fatal(out, err)
+	}
+}
+func TestIncompletePlanStreamCannotAuthorizeApply(t *testing.T) {
+	version := `{"type":"version","ui":"1.3"}` + "\n"
+	summary := `{"type":"change_summary","changes":{"add":1,"change":0,"remove":0,"operation":"plan"}}`
+	for _, raw := range []string{
+		summary, version, version + `{"type":"change_summary","changes":{"add":1}}`,
+		version + "not json\n" + summary,
+		version + summary + "\n" + summary,
+		strings.Replace(version, "1.3", "2.0", 1) + summary,
+	} {
+		if verified, _ := readEvents(strings.NewReader(raw), func(string) {}, &Outcome{}); verified {
+			t.Errorf("accepted unverified summary %s", raw)
+		}
+	}
+	if valid, err := readEvents(strings.NewReader(version+summary), func(string) {}, &Outcome{}); !valid || err != nil {
+		t.Fatalf("rejected valid stream %v", err)
+	}
+}
