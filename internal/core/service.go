@@ -40,6 +40,7 @@ type Core struct {
 	resources    map[key][]tf.Resource
 	makeExecutor func([]string, time.Duration, string) executor
 	failure      error
+	generation   uint64
 }
 
 type Client struct {
@@ -127,6 +128,9 @@ func (c *Core) fail(err error) error {
 }
 
 func (c *Core) save(s *Session, runs []Run, events ...Event) error {
+	// A write can invalidate other sessions that share the same state.
+	// Live event tails have their own sequence and do not need a new catalog.
+	c.generation++
 	return c.fail(c.history.save(s, runs, events...))
 }
 
@@ -227,7 +231,15 @@ func (a *Client) Recent() []Summary {
 	return out
 }
 
+// A revision is only meaningful on this connection to a running core.
+type Revision struct {
+	Session    string
+	Generation uint64
+}
+
 type Snapshot struct {
+	Revision   Revision
+	Unchanged  bool
 	StateReads []int
 	Session    Session
 	ReadOnly   bool
@@ -236,6 +248,10 @@ type Snapshot struct {
 
 // A session ID different from the attached one gives history-only access.
 func (a *Client) Snapshot(id string) (Snapshot, error) {
+	return a.SnapshotSince(id, Revision{})
+}
+
+func (a *Client) SnapshotSince(id string, known Revision) (Snapshot, error) {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -246,7 +262,11 @@ func (a *Client) Snapshot(id string) (Snapshot, error) {
 	if s == nil {
 		return Snapshot{}, errors.New("session unavailable")
 	}
-	snap := Snapshot{Session: *s, ReadOnly: a.readOnly || s != a.session}
+	revision := Revision{Session: s.ID, Generation: c.generation}
+	if known == revision && c.failure == nil {
+		return Snapshot{Revision: revision, Unchanged: true}, nil
+	}
+	snap := Snapshot{Revision: revision, Session: *s, ReadOnly: a.readOnly || s != a.session}
 	for k := range c.resources {
 		if k.session == s.ID {
 			snap.StateReads = append(snap.StateReads, k.run)

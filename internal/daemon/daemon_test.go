@@ -114,7 +114,12 @@ resource "terraform_data" "node" {
 	}
 	call(t, a, Request{Op: Start, Root: root, Settings: config.Settings{MaxParallel: 2, LockTimeout: time.Second, RetentionDays: 30}})
 	call(t, a, Request{Op: Load, Root: root})
-	s := call(t, a, Request{Op: Snapshot}).Snapshot.Session
+	initial := call(t, a, Request{Op: Snapshot}).Snapshot
+	s := initial.Session
+	known := Request{Op: Snapshot, Known: initial.Revision}
+	if same := call(t, a, known).Snapshot; !same.Unchanged || same.Session.ID != "" || initial.Revision.Session != s.ID {
+		t.Fatal("idle poll transferred a full session")
+	}
 	if len(s.Workspaces[root]) != 1 {
 		t.Fatal("missing workspace")
 	}
@@ -138,6 +143,9 @@ resource "terraform_data" "node" {
 		})
 	}
 	status(a, 1, core.Pending)
+	if changed := call(t, a, known).Snapshot; changed.Unchanged || changed.Session.Run(1) == nil || changed.Revision == initial.Revision {
+		t.Fatal("new run missing after conditional poll")
+	}
 	if !strings.Contains(call(t, a, Request{Op: Inspect, Run: 1}).Details.Body, "example-private-input") {
 		t.Fatal("plan did not use the submitting environment")
 	}
