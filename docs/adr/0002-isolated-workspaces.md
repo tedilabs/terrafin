@@ -1,6 +1,6 @@
 # ADR 0002 · Isolate workspaces and serialize access to each state
 
-2026-12-19 · Proposed · [Index](README.md)
+2026-12-19 · Accepted · [Index](README.md)
 
 ## Context
 
@@ -16,7 +16,8 @@ access to the underlying state even if it has several names.
 
 ### Prepare a working directory
 
-1. Freeze the on-disk source at group submission. Include uncommitted changes,
+1. Record a digest of each root at group submission. Verify it against every
+   staged copy and reject drift. Include uncommitted changes,
    variable files, `.terraform.lock.hcl` and relative local modules with their
    original layout. Exclude Git metadata, caches, state, backups, plans and
    Terrafin's own storage.

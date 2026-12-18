@@ -5,7 +5,7 @@
 | ADR | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-local-execution.md) | Run Terraform locally with local, S3 or HCP Terraform and TFE state | Accepted |
-| [0002](0002-isolated-workspaces.md) | Isolate working directories and coordinate by physical state | Proposed |
+| [0002](0002-isolated-workspaces.md) | Isolate working directories and coordinate by physical state | Accepted |
 | [0003](0003-session-daemon.md) | Let a local daemon own sessions, scheduling and history | Accepted |
 | [0004](0004-remote-unlock.md) | Treat remote unlock as an explicit recovery operation | Accepted |
 

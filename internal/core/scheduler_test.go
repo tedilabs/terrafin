@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -142,7 +143,7 @@ func (z *rig) wait(a *Client, id int, status Status) Run {
 }
 func (z *rig) send(a *Client, request string, jobs ...tf.Job) []int {
 	z.Helper()
-	ids, err := a.Submit(Batch{Request: request, Jobs: jobs, Confirmed: true})
+	ids, err := a.Submit(z.Context(), Batch{Request: request, Jobs: jobs, Confirmed: true})
 	if err != nil {
 		z.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestIndependentQueuesAndReconnect(t *testing.T) {
 	z.send(b, "second", p)
 	z.wait(a, 3, Queued)
 	z.wait(b, 1, Queued)
-	if _, err := b.Submit(Batch{Request: "unlock", Jobs: []tf.Job{z.job(0, tf.Unlock)}}); err == nil {
+	if _, err := b.Submit(t.Context(), Batch{Request: "unlock", Jobs: []tf.Job{z.job(0, tf.Unlock)}}); err == nil {
 		t.Fatal("queued an unsafe unlock")
 	}
 	snap, _ := a.Snapshot("")
@@ -246,7 +247,7 @@ func TestCancellationExclusionAndInvalidRequests(t *testing.T) {
 		{Request: "stale", Jobs: []tf.Job{{Action: tf.Plan, Target: tf.Target{Root: z.root, Key: p.Target.Key, Workspace: "other"}}}},
 		{Request: "bulk", Jobs: []tf.Job{z.job(0, tf.Unlock), z.job(1, tf.Unlock)}, Confirmed: true},
 	} {
-		if _, err := a.Submit(b); err == nil {
+		if _, err := a.Submit(t.Context(), b); err == nil {
 			t.Fatal(b)
 		}
 	}
@@ -322,5 +323,57 @@ func TestExpiryAndPrivacy(t *testing.T) {
 	z.Tick(time.Now().Add(31 * 24 * time.Hour))
 	if len(z.sessions) != 0 {
 		t.Fatal("retention failed")
+	}
+}
+func TestDeletionNeedsProjectAndState(t *testing.T) {
+	p := tf.Job{Target: targets("/one")[0], Action: tf.Delete}
+	q := tf.Job{Target: targets("/two")[0], Action: tf.Plan}
+	r := tf.Job{Target: targets("/one")[1], Action: tf.Plan}
+	if !conflicts(p, q) || !conflicts(p, r) || !conflicts(r, p) || conflicts(q, r) {
+		t.Fatal("deletion should exclude the whole project and aliases of the same state")
+	}
+}
+
+func TestCodeChangeWhileQueued(t *testing.T) {
+	bin, err := exec.LookPath("terraform")
+	if err != nil {
+		t.Skip("Terraform CLI not installed")
+	}
+	z := setup(t)
+	if err := os.WriteFile(filepath.Join(z.root, "backend.tf"), []byte("terraform {\n backend \"local\" {}\n}\nresource \"terraform_data\" \"initial\" {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(z.root, "terraform.tfstate.d", "stage"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	z.makeExecutor = func(env []string, timeout time.Duration, slot string) executor {
+		if strings.HasSuffix(slot, "-1") {
+			return probe{env: env[0], calls: z.calls}
+		}
+		return tf.Runner{Data: z.dir, Slot: slot, Timeout: timeout, Env: []string{"HOME=" + filepath.Dir(z.root), "PATH=" + filepath.Dir(bin) + ":/usr/bin:/bin", "CHECKPOINT_DISABLE=1"}}
+	}
+	a := z.client("ONE", 1)
+	snap, _ := a.Snapshot("")
+	ts := snap.Session.Workspaces[z.root]
+	z.send(a, "queued", tf.Job{Target: ts[0], Action: tf.Plan}, tf.Job{Target: ts[1], Action: tf.Plan})
+	first := z.next()
+	if err := os.WriteFile(filepath.Join(z.root, "late.tf"), []byte("resource \"terraform_data\" \"unreviewed\" {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first.done <- nil
+	until := time.Now().Add(5 * time.Second)
+	for {
+		snap, err = a.Snapshot("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := snap.Session.Run(2)
+		if !r.Status.Active() || time.Now().After(until) {
+			if r.Status != Failed || !strings.Contains(r.Result, "changed") {
+				t.Fatalf("second target used different code, got %s %q", r.Status, r.Result)
+			}
+			break
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

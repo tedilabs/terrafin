@@ -86,13 +86,13 @@ func TestHistoryFailureStopsDispatch(t *testing.T) {
 	if _, err := z.history.Exec("PRAGMA query_only=ON"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Submit(Batch{Request: "fail", Jobs: []tf.Job{z.job(0, tf.Plan)}}); err == nil {
+	if _, err := a.Submit(t.Context(), Batch{Request: "fail", Jobs: []tf.Job{z.job(0, tf.Plan)}}); err == nil {
 		t.Fatal("accepted a job without logging")
 	}
 	if _, err := z.history.Exec("PRAGMA query_only=OFF"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Submit(Batch{Request: "again", Jobs: []tf.Job{z.job(0, tf.Plan)}}); err == nil {
+	if _, err := a.Submit(t.Context(), Batch{Request: "again", Jobs: []tf.Job{z.job(0, tf.Plan)}}); err == nil {
 		t.Fatal("accepted a job after incomplete history")
 	}
 	snap, err := a.Snapshot("")

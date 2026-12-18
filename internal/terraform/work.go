@@ -119,6 +119,17 @@ func inside(base, p string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+// InputDigest binds all members of a group to the same source. A queued
+// job must still find identical files when it creates its private copy.
+func (r Runner) InputDigest(ctx context.Context, root string) (string, error) {
+	c, err := project.Inspect(root)
+	if err != nil {
+		return "", err
+	}
+	_, hash, err := r.snapshot(ctx, root, "", c)
+	return hash, err
+}
+
 // An empty destination computes the current digest without writing files.
 func (r Runner) snapshot(ctx context.Context, root, dest string, c project.Config) (string, string, error) {
 	var originalState, workspaceDir string

@@ -114,7 +114,7 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 	case Load:
 		err = a.Load(h.ctx, r.Root)
 	case Submit:
-		out.IDs, err = a.Submit(r.Batch)
+		out.IDs, err = a.Submit(h.ctx, r.Batch)
 	case Inspect:
 		out.Details, err = a.Inspect(r.Run)
 	case Approve:
