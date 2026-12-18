@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	d "github.com/tedilabs/terrafin/internal/daemon"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
 var commands = []string{projects, workspaces, runs, sessions}
@@ -126,6 +127,9 @@ func (m *model) switchTo(view string) {
 		}
 	}
 	m.marked = nil
+	if m.view == stateView && view != stateView {
+		m.state = stateTable{}
+	}
 	m.view = view
 	m.filter = ""
 	m.focus = list
@@ -175,10 +179,22 @@ func (m *model) open(r row) {
 			m.root = r.project.Path
 			m.cursor[workspaces] = r.target.Workspace
 			m.switchTo(workspaces)
+		} else if !m.snap.ReadOnly {
+			if len(m.marked) > 0 {
+				m.stateAction('s')
+			} else {
+				m.startState(tf.Job{Target: r.target, Action: tf.State})
+			}
 		} else {
 			m.focus = preview
 		}
+	case stateView:
+		m.setFocus(preview)
 	case runs:
+		if r.run.Job.Action.IsState() && (r.run.Status == "review" || r.run.Job.Action == tf.State && r.run.Status == "succeeded") && m.history == "" {
+			m.inspectState(r.run)
+			return
+		}
 		if r.run.Status == "review" && !m.snap.ReadOnly && !r.run.Job.Action.IsState() {
 			m.runAction(r.run, 'a')
 			m.inspectPlan(m.dialog, &m.dialog.review.items[m.dialog.review.cursor])
@@ -330,6 +346,10 @@ func (m *model) key(e *tcell.EventKey) {
 	case tcell.KeyCtrlR:
 		m.rescan()
 	case tcell.KeyCtrlW:
+		if m.view == stateView && m.focus != explorer {
+			m.stateAction('s')
+			return
+		}
 		if r, ok := m.current(m.focus == explorer); ok && r.project.Path != "" {
 			m.load(r.project.Path)
 		} else {

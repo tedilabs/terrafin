@@ -33,6 +33,7 @@ const (
 	workspaces = "workspaces"
 	runs       = "runs"
 	sessions   = "sessions"
+	stateView  = "state"
 )
 
 type model struct {
@@ -49,6 +50,7 @@ type model struct {
 	issues              map[string]string
 
 	view, root       string
+	state            stateTable
 	focus            pane
 	cursor           map[string]string
 	expanded         map[string]bool
@@ -206,7 +208,11 @@ func (m *model) begin(req d.Request) {
 
 func (m *model) navigation() core.Navigation {
 	id, _ := strconv.Atoi(m.cursor[runs])
-	return core.Navigation{View: m.view, Project: m.root, Workspace: m.cursor[workspaces], Run: id}
+	view := m.view
+	if view == stateView {
+		view = workspaces
+	}
+	return core.Navigation{View: view, Project: m.root, Workspace: m.cursor[workspaces], Run: id}
 }
 
 func (m *model) refresh() {
@@ -241,6 +247,7 @@ func (m *model) refresh() {
 			m.cursor[runs] = strconv.Itoa(m.jumpRun)
 			m.jumpRun = 0
 		}
+		m.observeState()
 		m.readLog()
 	})
 }

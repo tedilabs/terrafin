@@ -11,7 +11,7 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-var titles = map[string]string{projects: "Projects", workspaces: "Workspaces", runs: "Runs", sessions: "Sessions"}
+var titles = map[string]string{projects: "Projects", workspaces: "Workspaces", runs: "Runs", sessions: "Sessions", stateView: "State"}
 
 func (m *model) draw(s tcell.Screen) {
 	c := surfaceFor(s)
@@ -69,11 +69,14 @@ func (m *model) draw(s tcell.Screen) {
 			p, _ := m.snap.Session.Project(m.root)
 			title += "  /  " + name(p)
 		}
+		if m.view == stateView {
+			title += "  /  " + m.label(m.state.target)
+		}
 		if m.history != "" {
 			title += "  /  history"
 		}
 		if m.filter != "" {
-			total := map[string]int{projects: len(m.snap.Session.Catalog.Projects), workspaces: len(m.snap.Session.Workspaces[m.root]), runs: len(m.snap.Session.Runs), sessions: len(m.recent)}
+			total := map[string]int{projects: len(m.snap.Session.Catalog.Projects), workspaces: len(m.snap.Session.Workspaces[m.root]), runs: len(m.snap.Session.Runs), sessions: len(m.recent), stateView: len(m.state.resources)}
 			title = fmt.Sprintf("2 %s · %d/%d  /%s", titles[m.view], len(rows), total[m.view], m.filter)
 		}
 		if len(m.marked) > 0 {
@@ -245,6 +248,14 @@ func (m *model) columns(w int) []column {
 		}
 	case workspaces:
 		title = "WORKSPACE"
+		if w >= 91 {
+			after = append(after, column{"INPUTS", 17, func(r row) string {
+				if r.target.VarFile == "" {
+					return "—"
+				}
+				return r.target.VarFile
+			}})
+		}
 		if !short {
 			after = append(after, column{"LAST RUN", 14, func(r row) string {
 				if r.run != nil {
@@ -261,6 +272,8 @@ func (m *model) columns(w int) []column {
 				return "—"
 			}})
 		}
+	case stateView:
+		return []column{{"RESOURCE ADDRESS", w - 4, func(r row) string { return tail(r.name, w-5) }}}
 	case runs:
 		title = "TARGET"
 		if w >= 47 {
@@ -397,6 +410,11 @@ func (m *model) empty() string {
 		return "No runs yet · :workspaces to choose a target, then p to plan."
 	case projects:
 		return "No Terraform projects found in " + m.snap.Session.Catalog.Root + "\nCtrl+R to rescan"
+	case stateView:
+		if m.state.stale {
+			return "State changed · s to reload"
+		}
+		return "No resources in state · Esc to return"
 	case workspaces:
 		if m.loading[m.root] {
 			return "Loading workspaces…"

@@ -65,6 +65,8 @@ func (m *model) body(r row) (string, string) {
 			lines = append(lines, "", fmt.Sprintf("Run #%d       %s · %s", r.run.ID, r.run.Action, r.run.Result))
 		}
 		return "Workspace  /  " + t.Workspace, strings.Join(lines, "\n")
+	case stateView:
+		return "Instance · " + r.name, r.name + "\n\n" + r.details
 	case runs:
 		run := r.run
 		title := fmt.Sprintf("Log  #%d  /  %s", run.ID, r.name)
@@ -223,7 +225,12 @@ func (m *model) footer(c canvas) {
 		c.keys(1, y, c.w-2, append(pairs, ":", "Views", "/", "Filter", "?", "Keys", "q", "Detach", "1", "Explorer")...)
 		return
 	}
+	if m.view == stateView {
+		c.keys(1, y, c.w-2, "Enter", "Inspect", "m", "Move", "D", "Forget", "p", "Target", "R", "Replace", "?", "Keys", "Esc", "Back", "s", "Reload")
+		return
+	}
 	if !m.snap.ReadOnly && (m.view == projects || m.view == workspaces) {
+		action = "State"
 		plan := "Plan"
 		if m.view == projects {
 			plan = "Plan all"
@@ -246,6 +253,9 @@ func (m *model) helpPanel(c canvas) {
   i  u  f  v     Init / upgrade / format / validate
   a  c  r  !     Runs · review / cancel / retry / check
   3  /           Focus log, then filter entries
+  s  X  U        Inspect state / delete empty / unlock
+  m  D           State · move / forget one binding
+  p  P  a  d  R   State · target / destroy plan / review / destroy / replace
 
 Browse
   1  2  3        Explorer, list, details
