@@ -1,0 +1,290 @@
+package tui
+
+import (
+	"crypto/rand"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
+	d "github.com/tedilabs/terrafin/internal/daemon"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+type reviewItem struct {
+	job              tf.Job
+	id               int
+	skip             string
+	seen, included   bool
+	challenge, typed string
+}
+
+type comparison struct {
+	items  []reviewItem
+	cursor int
+}
+
+func (m *model) compare(items []reviewItem) {
+	if len(items) == 0 {
+		return
+	}
+	p := &dialog{title: "Review  /  " + string(items[0].job.Action), review: &comparison{items: items}}
+	m.dialog = p
+	m.marked = nil
+}
+
+func (m *model) ready(item *reviewItem) bool {
+	r := m.snap.Session.Run(item.id)
+	return r != nil && r.Status == core.Pending && r.Expires.After(m.now) && r.Job.Target == item.job.Target
+}
+
+func (m *model) include(p *dialog, item *reviewItem) {
+	if item.included {
+		item.included = false
+		item.typed = ""
+		return
+	}
+	if !m.ready(item) {
+		p.error = "Only pending plans can be included"
+		return
+	}
+	if !item.seen {
+		p.error = "Press Enter to inspect this plan first"
+		return
+	}
+	if item.challenge == "" {
+		item.included = true
+		return
+	}
+	r := m.snap.Session.Run(item.id)
+	m.confirm(fmt.Sprintf("Include plan #%d", item.id), m.target(item.job)+"\n\n"+r.Counts.String()+"\n\nThis plan may permanently destroy objects.", "Include", true, func(input string) {
+		m.dialog = p
+		if !m.ready(item) {
+			p.error = "Plan no longer available"
+			return
+		}
+		item.included = true
+		item.typed = input
+	})
+	m.dialog.challenge = item.challenge
+}
+
+func (m *model) inspectPlan(p *dialog, item *reviewItem) {
+	if !m.ready(item) {
+		if item.skip != "" {
+			p.error = item.skip
+		} else {
+			p.error = "No pending changes to inspect"
+		}
+		return
+	}
+	wait := m.progress("Opening saved plan")
+	m.send(d.Request{Op: d.Inspect, Run: item.id}, func(out d.Response, err error) {
+		if m.dialog != wait {
+			return
+		}
+		m.dialog = p
+		if err != nil {
+			p.error = err.Error()
+			return
+		}
+		if !m.ready(item) {
+			p.error = "Plan no longer available"
+			return
+		}
+		r := m.snap.Session.Run(item.id)
+		item.seen = true
+		item.challenge = out.Details.Challenge
+		title := fmt.Sprintf("#%d  /  %s  /  %s", item.id, item.job.Action, m.label(item.job.Target))
+		m.message(title, m.target(item.job)+"\n\n"+strings.TrimSpace(out.Details.Body))
+		if r.Counts.Remove > 0 || item.job.Action == tf.Destroy || item.job.Action == tf.Replace {
+			m.dialog.danger = true
+			m.dialog.warning = "Check deletions   " + r.Counts.String()
+		}
+		m.dialog.inspect = func() {
+			m.dialog = p
+			m.include(p, item)
+		}
+	})
+}
+
+func (m *model) choices(c *comparison) ([]core.Choice, int) {
+	var choices []core.Choice
+	deletes := 0
+	for i := range c.items {
+		item := &c.items[i]
+		if !item.included {
+			continue
+		}
+		choices = append(choices, core.Choice{ID: item.id, Challenge: item.typed})
+		if r := m.snap.Session.Run(item.id); r != nil {
+			deletes += r.Counts.Remove
+		}
+	}
+	return choices, deletes
+}
+
+func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
+	c := p.review
+	k, ch := e.Key(), e.Rune()
+	item := &c.items[c.cursor]
+	switch {
+	case k == tcell.KeyTab || k == tcell.KeyBacktab:
+		if chosen, _ := m.choices(c); len(chosen) == 0 {
+			p.error = "Inspect a plan and use Space to include it"
+			return
+		}
+		p.focused = !p.focused
+	case k == tcell.KeyEnter:
+		if !p.focused {
+			m.inspectPlan(p, item)
+			return
+		}
+		var choices, _ = m.choices(c)
+		if len(choices) == 0 {
+			return
+		}
+		for i := range c.items {
+			entry := &c.items[i]
+			if entry.included && !m.ready(entry) {
+				p.error = "Selection changed. Remove stale entries first"
+				p.focused = false
+				return
+			}
+		}
+		m.dispatch(d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: choices}}, nil)
+	case k == tcell.KeyRune && ch == ' ':
+		p.focused = false
+		m.include(p, item)
+	case k == tcell.KeyRune && ch == 'q':
+		m.dialog = p.parent
+	default:
+		p.focused = false
+		switch {
+		case k == tcell.KeyUp || k == tcell.KeyRune && ch == 'k':
+			c.cursor--
+		case k == tcell.KeyDown || k == tcell.KeyRune && ch == 'j':
+			c.cursor++
+		case k == tcell.KeyPgUp:
+			c.cursor -= p.page
+		case k == tcell.KeyPgDn:
+			c.cursor += p.page
+		case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
+			c.cursor = 0
+		case k == tcell.KeyEnd || k == tcell.KeyRune && ch == 'G':
+			c.cursor = len(c.items) - 1
+		}
+		c.cursor = max(0, min(c.cursor, len(c.items)-1))
+	}
+}
+
+func (m *model) drawReview(c canvas, p *dialog) {
+	state := p.review
+	choices, deletions := m.choices(state)
+	st := teal
+	if deletions > 0 {
+		st = red
+	}
+	title := fmt.Sprintf("%s  ·  %d targets  ·  %d included", p.title, len(state.items), len(choices))
+	c.box(0, 1, c.w, c.h-2, title, st)
+	wide := c.w >= 76
+	labelW := c.w - 40
+	if wide {
+		labelW -= 14
+	}
+	x := 3
+	for _, hdr := range []string{"PLAN", "TARGET", "CHANGES", "STATUS", "EXPIRES"} {
+		n := map[string]int{"PLAN": 9, "TARGET": labelW, "CHANGES": 14, "STATUS": 12, "EXPIRES": 12}[hdr]
+		if hdr == "EXPIRES" && !wide {
+			break
+		}
+		c.put(x, 2, n-1, hdr, muted.Bold(true))
+		x += n
+	}
+	height := max(1, c.h-12)
+	p.page = height
+	start := window(state.cursor, len(state.items), height)
+	for i := start; i < min(len(state.items), start+height); i++ {
+		item := &state.items[i]
+		y := 3 + i - start
+		bg := ocean
+		if i == state.cursor {
+			bg = selected
+			c.fill(1, y, c.w-2, base.Background(bg))
+		}
+		mark := "[ ]"
+		if item.included {
+			mark = "[x]"
+		}
+		run := m.snap.Session.Run(item.id)
+		id, changes, status, expiry := "—", "—", "queued", "—"
+		if item.skip != "" {
+			status = "blocked"
+		}
+		if run != nil {
+			id = fmt.Sprintf("#%d", run.ID)
+			status = string(run.Status)
+			if run.Status == core.Pending {
+				if item.seen {
+					status = "inspected"
+				}
+				expiry = run.Expires.Sub(m.now).Round(time.Second).String()
+				if !m.ready(item) {
+					status = "expired"
+				}
+				changes = run.Counts.String()
+			}
+		}
+		if i == state.cursor {
+			c.put(1, y, 1, "›", teal.Background(bg))
+		}
+		c.put(3, y, 9, mark+" "+id, base.Background(bg))
+		c.put(12, y, labelW-1, tail(m.label(item.job.Target), labelW-1), bright.Background(bg))
+		pos := 12 + labelW
+		cs := base
+		if run != nil && run.Counts.Remove > 0 {
+			cs = red
+		}
+		c.put(pos, y, 13, changes, cs.Background(bg))
+		c.put(pos+14, y, 11, status, color(status).Background(bg))
+		if wide {
+			c.put(pos+26, y, 11, expiry, muted.Background(bg))
+		}
+	}
+	chosen := &state.items[state.cursor]
+	y := c.h - 9
+	c.rule(2, y, c.w-4, border)
+	c.put(3, y+1, c.w-6, m.label(chosen.job.Target), bright)
+	text := chosen.job.Target.Location
+	if chosen.job.Target.VarFile != "" {
+		text = chosen.job.Target.VarFile + "  ·  " + text
+	}
+	if chosen.skip != "" {
+		text = chosen.skip
+	}
+	if r := m.snap.Session.Run(chosen.id); r != nil && r.Status != core.Pending && r.Result != "" {
+		text = r.Result
+	}
+	c.put(3, y+2, c.w-6, text, muted)
+	if deletions > 0 {
+		c.put(3, y+4, c.w-6, fmt.Sprintf("%d deletions selected", deletions), red.Bold(true))
+	}
+	btn := fmt.Sprintf("[ Apply %d ]", len(choices))
+	style := st
+	if len(choices) == 0 {
+		style = muted
+	}
+	if p.focused {
+		style = st.Bold(true).Reverse(true)
+	}
+	c.put(c.w-width(btn)-3, c.h-4, width(btn), btn, style)
+	switch {
+	case p.error != "":
+		c.put(1, c.h-1, c.w-2, p.error, red)
+	case p.focused:
+		c.keys(1, c.h-1, c.w-2, "Enter", "Apply selected", "Tab", "Return", "Esc", "Cancel")
+	default:
+		c.keys(1, c.h-1, c.w-2, "Enter", "Inspect", "Space", "Include", "Tab", "Apply", "Esc", "Close")
+	}
+}

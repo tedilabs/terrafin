@@ -1,0 +1,184 @@
+package tui
+
+import (
+	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
+	d "github.com/tedilabs/terrafin/internal/daemon"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func addPlans(m *model, action tf.Action, n int) {
+	for i, t := range m.snap.Session.Workspaces[m.root][:n] {
+		j := tf.Job{Target: t, Action: action}
+		m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: i + 1, Group: 1, Job: j, Action: action, Status: core.Pending, Expires: m.now.Add(time.Hour)})
+	}
+}
+
+func TestIntentAndReview(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 3)
+	m.view = runs
+	m.cursor[runs] = "2"
+	var approval core.Approval
+	helper := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		switch req.Op {
+		case d.Inspect:
+			reply(d.Response{Details: core.Details{Body: "visible plan"}}, nil)
+		case d.Approve:
+			approval = req.Approval
+			reply(d.Response{IDs: []int{4}}, nil)
+		default:
+			helper(req, reply)
+		}
+	}
+	typeText(m, "a")
+	if m.dialog.review.cursor != 1 {
+		t.Errorf("wrong review index %d", m.dialog.review.cursor)
+	}
+	m.dialog.review.cursor = 1
+	typeText(m, " ")
+	if m.dialog.review.items[1].included {
+		t.Fatal("included before inspection")
+	}
+	press(m, tcell.KeyEnter)
+	if !strings.Contains(m.dialog.body, "visible plan") {
+		t.Fatal("missing review")
+	}
+	typeText(m, " ")
+	press(m, tcell.KeyTab)
+	if len(approval.Items) != 0 || !m.dialog.focused {
+		t.Fatal("applied without explicit action")
+	}
+	press(m, tcell.KeyEnter)
+	if len(approval.Items) != 1 || approval.Items[0].ID != 2 {
+		t.Fatal(approval)
+	}
+	render(t, m, 80, 24)
+	m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: 4, Action: tf.Apply, Status: core.Running})
+	m.refresh()
+	if m.cursor[runs] != "4" {
+		t.Error("older snapshot moved selected run", m.cursor[runs])
+	}
+}
+
+func TestProjectScopeAndSelection(t *testing.T) {
+	m := sample()
+	var batch core.Batch
+	helper := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		switch req.Op {
+		case d.Load:
+			reply(d.Response{}, nil)
+		case d.Submit:
+			batch = req.Batch
+			reply(d.Response{IDs: []int{1, 2, 3, 4}}, nil)
+		default:
+			helper(req, reply)
+		}
+	}
+	typeText(m, "/dev")
+	press(m, tcell.KeyEnter)
+	typeText(m, "1p")
+	if m.dialog == nil || !strings.Contains(m.dialog.body, "3 hidden") || !strings.Contains(m.dialog.body, "prod") {
+		t.Fatal(m.dialog)
+	}
+	press(m, tcell.KeyEnter)
+	if len(batch.Jobs) > 0 {
+		t.Fatal("premature submission")
+	}
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if len(batch.Jobs) != 4 {
+		t.Fatal(batch)
+	}
+	m.view = workspaces
+	typeText(m, "j j ")
+	if got := m.selection(); len(got) != 2 || got[0].id != "dev" || got[1].id != "prod" {
+		t.Fatal(got)
+	}
+	typeText(m, "/prod")
+	if len(m.marked) != 0 {
+		t.Fatal("selection survived filter")
+	}
+}
+
+func TestReviewNeverSubstitutesPlanModes(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Destroy, 3)
+	m.snap.Session.Runs[0].Job.Action = tf.Plan
+	m.snap.Session.Runs[0].Job.Addresses = []string{"terraform_data.test"}
+	for _, r := range m.snap.Session.Runs {
+		j := tf.Job{Action: tf.Plan, Target: r.Job.Target}
+		if m.match(j) != 0 {
+			t.Fatal("wrong plan mode matched")
+		}
+		if m.match(r.Job) != r.ID {
+			t.Fatal("exact match missed")
+		}
+	}
+	if !slices.Equal(m.snap.Session.Runs[0].Job.Addresses, []string{"terraform_data.test"}) {
+		t.Fatal("target mutated")
+	}
+}
+func TestDestructiveReviewRequiresChallengeAndStaysUnselected(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Destroy, 2)
+	m.view = runs
+	m.cursor[runs] = "1"
+	m.snap.Session.Runs[0].Counts.Remove = 2
+	helper := m.send
+	m.send = func(r d.Request, reply func(d.Response, error)) {
+		if r.Op == d.Inspect {
+			reply(d.Response{Details: core.Details{Challenge: "apply network/default", Body: "- delete"}}, nil)
+			return
+		}
+		helper(r, reply)
+	}
+	press(m, tcell.KeyEnter)
+	if view := render(t, m, 80, 24); !strings.Contains(view, "Check deletions") {
+		t.Fatal(view)
+	}
+	typeText(m, " ")
+	typeText(m, "wrong")
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if m.dialog.error == "" {
+		t.Fatal("wrong challenge accepted")
+	}
+	press(m, tcell.KeyCtrlU)
+	typeText(m, "apply network/default")
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if !m.dialog.review.items[0].included || m.dialog.review.items[1].included || m.dialog.focused {
+		t.Fatal("unexpected batch selection")
+	}
+	m.snap.Session.Runs[0].Status = core.Stale
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if m.dialog.error == "" {
+		t.Fatal("stale plan accepted")
+	}
+}
+
+func TestLogFilterDoesNotChangeRun(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	m.view = runs
+	m.readLog()
+	m.events = []core.Event{{Line: "visible"}, {Line: "filtered out"}}
+	typeText(m, "3/visible")
+	press(m, tcell.KeyEnter)
+	got := render(t, m, 80, 24)
+	if m.filter != "" || strings.Contains(got, "filtered out") || !strings.Contains(got, "visible") || m.cursor[runs] != "2" {
+		t.Fatal(got)
+	}
+	press(m, tcell.KeyEsc)
+	if m.logFilter != "" || m.focus != preview {
+		t.Fatal("unexpected filter handling")
+	}
+}

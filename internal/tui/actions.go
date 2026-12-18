@@ -1,0 +1,415 @@
+package tui
+
+import (
+	"crypto/rand"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
+	d "github.com/tedilabs/terrafin/internal/daemon"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+var actions = map[rune]tf.Action{
+	'p': tf.Plan, 'a': tf.Plan, 'd': tf.Destroy, 'P': tf.Destroy, 'r': tf.Refresh,
+	'i': tf.Init, 'u': tf.Upgrade, 'f': tf.Format, 'v': tf.Validate,
+}
+
+func (m *model) selection() []row {
+	if m.focus == list && len(m.marked) != 0 {
+		rows := m.rows(false)
+		return slices.DeleteFunc(rows, func(r row) bool { return !m.marked[r.id] })
+	}
+	if r, ok := m.current(m.focus == explorer); ok {
+		return []row{r}
+	}
+	return nil
+}
+
+func (m *model) action(e *tcell.EventKey) bool {
+	if m.picker || m.history != "" || m.focus == preview || m.view == sessions {
+		return false
+	}
+	k, ch := e.Key(), e.Rune()
+	if m.focus == list && (k == tcell.KeyCtrlA || k == tcell.KeyRune && ch == ' ') {
+		if m.view == runs {
+			return false
+		}
+		if m.marked == nil {
+			m.marked = map[string]bool{}
+		}
+		if k == tcell.KeyCtrlA {
+			for _, r := range m.rows(false) {
+				m.marked[r.id] = true
+			}
+		} else if r, ok := m.current(false); ok {
+			if m.marked[r.id] {
+				delete(m.marked, r.id)
+			} else {
+				m.marked[r.id] = true
+			}
+		}
+		return true
+	}
+	if k != tcell.KeyRune {
+		return false
+	}
+	if m.view == runs && m.focus == list {
+		if r, ok := m.current(false); ok {
+			return m.runAction(r.run, ch)
+		}
+		return false
+	}
+	action, ok := actions[ch]
+	if !ok {
+		return false
+	}
+	if !m.writable() {
+		return true
+	}
+	rows := m.selection()
+	if len(rows) == 0 {
+		m.notice("Select a target first")
+		return true
+	}
+	if action.Project() {
+		seen := map[string]bool{}
+		var jobs []tf.Job
+		for _, r := range rows {
+			path := r.project.Path
+			if seen[path] {
+				continue
+			}
+			seen[path] = true
+			jobs = append(jobs, tf.Job{Target: tf.Target{Root: path}, Action: action})
+		}
+		m.maintenance(jobs)
+		return true
+	}
+	review := ch == 'a' || ch == 'd' || ch == 'r'
+	if rows[0].kind == projects {
+		m.expandProjects(rows, action, review)
+	} else {
+		var jobs []tf.Job
+		for _, r := range rows {
+			jobs = append(jobs, tf.Job{Target: r.target, Action: action})
+		}
+		m.plan(jobs, review, false)
+	}
+	return true
+}
+
+func (m *model) expandProjects(projects []row, action tf.Action, review bool) {
+	// Look up every target before displaying a fixed scope. Canceling this
+	// dialog or a partial lookup must never start a subset of the batch.
+	wait := m.progress("Loading all workspaces")
+	var next func(int)
+	next = func(i int) {
+		if m.dialog != wait {
+			return
+		}
+		req := d.Request{Op: d.Snapshot}
+		if i < len(projects) {
+			req = d.Request{Op: d.Load, Root: projects[i].project.Path}
+			wait.body = fmt.Sprintf("%d / %d   %s", i+1, len(projects), req.Root)
+		}
+		m.send(req, func(out d.Response, err error) {
+			if m.dialog != wait {
+				return
+			}
+			if err != nil {
+				m.dialog = nil
+				m.message("Workspace lookup failed", req.Root+"\n\n"+err.Error()+"\n\nNo runs started.")
+				return
+			}
+			if i < len(projects) {
+				next(i + 1)
+				return
+			}
+			m.dialog = nil
+			m.snap = out.Snapshot
+			var jobs []tf.Job
+			for _, r := range projects {
+				m.expanded[r.project.Path] = true
+
+				items := m.snap.Session.Workspaces[r.project.Path]
+				if len(items) == 0 {
+					m.message("No workspaces", r.project.Path+"\nNo runs started.")
+					return
+				}
+				for _, t := range items {
+					jobs = append(jobs, tf.Job{Target: t, Action: action})
+				}
+			}
+			m.plan(jobs, review, true)
+		})
+	}
+	next(0)
+}
+
+func (m *model) target(j tf.Job) string {
+	t := j.Target
+	s := m.label(t)
+	if t.ServerName != "" && t.ServerName != t.Workspace {
+		s += " → " + t.ServerName
+	}
+	if t.VarFile != "" {
+		s += "  ·  " + t.VarFile
+	}
+	if p, ok := m.snap.Session.Project(t.Root); ok && p.Candidate {
+		s += "  ·  confirm local root"
+	}
+	s += "\n    " + t.Root
+	if t.Location != "" {
+		s += "\n    " + t.Location
+	}
+	if len(j.Addresses) != 0 {
+		s += "\n    " + strings.Join(j.Addresses, ", ")
+	}
+	return s
+}
+
+func (m *model) plan(jobs []tf.Job, review, all bool) {
+	if len(jobs) == 0 {
+		return
+	}
+	action := jobs[0].Action
+	var items []reviewItem
+	var create []tf.Job
+	var lines []string
+	skipped, hidden := 0, 0
+	candidate := false
+	for _, j := range jobs {
+		r := reviewItem{job: j}
+		note := "new plan"
+		if p, ok := m.snap.Session.Project(j.Target.Root); ok && p.Candidate {
+			candidate = true
+		}
+		if all && m.view == workspaces && m.filter != "" && (m.root != j.Target.Root || !strings.Contains(strings.ToLower(j.Target.Workspace+" "+j.Target.ServerName), strings.ToLower(m.filter))) {
+			hidden++
+		}
+		if j.Target.Problem != "" {
+			r.skip = j.Target.Problem
+			note = "Blocked · " + r.skip
+			skipped++
+		} else {
+			if review {
+				r.id = m.match(j)
+			}
+			if r.id == 0 {
+				create = append(create, j)
+			} else {
+				note = fmt.Sprintf("review #%d", r.id)
+			}
+		}
+		items = append(items, r)
+		lines = append(lines, m.target(j)+"\n    "+note)
+	}
+	if skipped == len(items) {
+		m.message("No eligible targets", strings.Join(lines, "\n\n"))
+		return
+	}
+	proceed := func(string) {
+		if all && len(jobs) > 0 {
+			m.root = jobs[0].Target.Root
+			m.cursor[projects] = m.root
+			m.cursor["tree"] = m.root
+		}
+		if len(create) == 0 {
+			m.compare(items)
+			return
+		}
+		m.submit(core.Batch{Jobs: create, Confirmed: true}, func(ids []int) {
+			if review {
+				index := 0
+				for i := range items {
+					if items[i].id == 0 && items[i].skip == "" {
+						items[i].id = ids[index]
+						index++
+					}
+				}
+				m.compare(items)
+			}
+		})
+	}
+	if len(jobs) == 1 && !all && !candidate && len(jobs[0].Addresses) == 0 && action == tf.Plan {
+		proceed("")
+		return
+	}
+	scope := fmt.Sprintf("%d selected", len(jobs))
+	if all {
+		scope = fmt.Sprintf("All %d workspaces", len(jobs))
+	}
+	if hidden > 0 {
+		scope += fmt.Sprintf(" · %d hidden by filter", hidden)
+	}
+	if skipped > 0 {
+		scope += fmt.Sprintf(" · %d blocked", skipped)
+	}
+	title := "Plan changes"
+	note := "Review each saved plan before applying."
+	if candidate {
+		note += " Confirm each candidate is a Terraform root module."
+	}
+	switch action {
+	case tf.Destroy:
+		title = "Plan destruction"
+		note = "No objects will be removed during planning."
+	case tf.Refresh:
+		title = "Refresh-only plan"
+		note = "Review state updates before applying."
+	case tf.Replace:
+		title = "Plan replacement"
+		note = "A replacement can destroy an existing object."
+	}
+	if len(jobs[0].Addresses) > 0 {
+		note += " Targeting can omit changes. Follow with a full plan."
+	}
+	button := fmt.Sprintf("Start %d", len(create))
+	if len(create) == 0 {
+		button = "Review plans"
+	}
+	m.confirm(title, scope+"\n"+note+"\n\n"+strings.Join(lines, "\n\n"), button, action == tf.Destroy || action == tf.Replace, proceed)
+}
+
+func (m *model) match(j tf.Job) int {
+	runs := m.snap.Session.Runs
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		if r.Job.Target == j.Target && r.Job.Action == j.Action && slices.Equal(r.Job.Addresses, j.Addresses) && !r.Commit {
+			if r.Status == core.Pending && r.Expires.After(m.now) {
+				return r.ID
+			}
+			break
+		}
+	}
+	return 0
+}
+
+func (m *model) maintenance(jobs []tf.Job) {
+	a := jobs[0].Action
+	intro := map[tf.Action]string{
+		tf.Init:     "Install dependencies. May write .terraform and .terraform.lock.hcl. Backend initialization is disabled.",
+		tf.Upgrade:  "Upgrade dependencies within version constraints. May change .terraform.lock.hcl.",
+		tf.Format:   "Format Terraform files in place in these directories.",
+		tf.Validate: "Validate an isolated copy of each root.",
+	}
+	var paths []string
+	for _, j := range jobs {
+		paths = append(paths, j.Target.Root)
+	}
+	m.confirm("Project · "+string(a), intro[a]+"\n\n"+strings.Join(paths, "\n"), string(a), a != tf.Validate, func(string) { m.submit(core.Batch{Jobs: jobs, Confirmed: true}, nil) })
+}
+
+func (m *model) submit(b core.Batch, done func([]int)) {
+	b.Request = rand.Text()
+	m.dispatch(d.Request{Op: d.Submit, Batch: b}, done)
+}
+
+func (m *model) dispatch(req d.Request, done func([]int)) {
+	wait := m.progress("Submitting runs")
+	wait.parent = nil
+	m.send(req, func(out d.Response, err error) {
+		if m.dialog != wait {
+			return
+		}
+		m.dialog = nil
+		if err != nil {
+			m.message("Could not start", err.Error())
+			return
+		}
+		if len(out.IDs) == 0 {
+			return
+		}
+		m.jumpRun = out.IDs[0]
+		m.cursor[runs] = strconv.Itoa(m.jumpRun)
+		m.switchTo(runs)
+		if done != nil {
+			done(out.IDs)
+		}
+	})
+}
+
+func (m *model) runAction(r *core.Run, ch rune) bool {
+	if ch != 'c' && ch != 'a' && ch != 'r' && ch != '!' {
+		return false
+	}
+	if !m.writable() {
+		return true
+	}
+	switch ch {
+	case 'a':
+		if r.Job.Action.IsState() || r.Job.Action.Project() || r.Commit {
+			m.notice("Select the original plan")
+			return true
+		}
+		var items []reviewItem
+		for _, other := range m.snap.Session.Runs {
+			if other.Group == r.Group {
+				items = append(items, reviewItem{id: other.ID, job: other.Job})
+			}
+		}
+		m.compare(items)
+		for i, entry := range items {
+			if entry.id == r.ID {
+				m.dialog.review.cursor = i
+				break
+			}
+		}
+	case 'c':
+		if !r.Status.Active() && r.Status != core.Pending {
+			m.notice("This run has finished")
+			return true
+		}
+		title, body := "Cancel run", "A cancellation request will not roll back changes. Wait for Terraform to exit."
+		if r.Status == core.Pending {
+			title, body = "Discard review", "The saved review will be removed."
+		}
+		m.confirm(title, fmt.Sprintf("#%d  %s\n\n%s\n\n%s", r.ID, r.Action, m.target(r.Job), body), title, true, func(string) {
+			m.dialog = nil
+			m.send(d.Request{Op: d.Cancel, Run: r.ID}, func(_ d.Response, err error) {
+				if err != nil {
+					m.warn(err)
+					return
+				}
+				m.refresh()
+			})
+		})
+	case '!':
+		if !r.Unresolved {
+			m.notice("No recovery acknowledgement needed")
+			return true
+		}
+		m.confirm("Resolve interrupted work", m.target(r.Job)+"\n\n"+r.Result+"\n"+r.Recovery+"\n\nCheck Terraform processes, backend locks and the latest state. Confirm only after reconciling any failed upload. No command will run.", "Mark checked", true, func(answer string) {
+			m.dialog = nil
+			m.send(d.Request{Op: d.Resolve, Run: r.ID, Confirmation: answer}, func(_ d.Response, err error) {
+				if err != nil {
+					m.warn(err)
+					return
+				}
+				m.refresh()
+			})
+		})
+		m.dialog.challenge = fmt.Sprintf("checked %d", r.ID)
+	case 'r':
+		if r.Unresolved {
+			m.notice("Use ! to check recovery first")
+			return true
+		}
+		if r.Job.Action == tf.Unlock {
+			m.notice("Use U on the workspace to inspect its current lock")
+			return true
+		}
+		if r.Status != core.Failed && r.Status != core.Canceled && r.Status != core.Interrupted {
+			m.notice("Retry a failed or canceled run")
+			return true
+		}
+		m.confirm("Retry run", fmt.Sprintf("#%d  %s\n\n%s\n\nA new attempt will be recorded. Writes to state require a new review.", r.ID, r.Job.Action, m.target(r.Job)), "Retry", r.Job.Action.Project(), func(string) {
+			m.submit(core.Batch{Confirmed: true, Retry: r.ID, Jobs: []tf.Job{r.Job}}, nil)
+		})
+	}
+	return true
+}

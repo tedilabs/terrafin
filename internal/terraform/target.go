@@ -27,6 +27,7 @@ type Runner struct {
 type Target struct {
 	Root, Workspace, Backend, Key, Location string
 	ServerID, ServerName                    string
+	VarFile                                 string
 	Current                                 bool
 	Problem                                 string
 }
@@ -67,6 +68,7 @@ func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
 		targets, e := h.list(ctx, root)
 		for i := range targets {
 			targets[i].Current = targets[i].Current || r.selected(root) == targets[i].Workspace
+			targets[i].VarFile = varFile(root, targets[i].Workspace)
 		}
 		return targets, e
 	default:
@@ -83,9 +85,18 @@ func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
 			return nil, e
 		}
 		t.Current = name == current
+		t.VarFile = varFile(root, name)
 		targets = append(targets, t)
 	}
 	return targets, nil
+}
+
+func varFile(root, ws string) string {
+	name := ws + ".tfvars"
+	if info, err := os.Lstat(filepath.Join(root, name)); err == nil && info.Mode().IsRegular() {
+		return name
+	}
+	return ""
 }
 
 func (r Runner) selected(root string) string {

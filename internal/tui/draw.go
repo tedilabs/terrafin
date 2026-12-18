@@ -26,6 +26,10 @@ func (m *model) draw(s tcell.Screen) {
 		return
 	}
 	m.header(c)
+	if m.dialog != nil {
+		m.drawDialog(c)
+		return
+	}
 	if m.boot {
 		c.put(2, c.h/2, c.w-4, "Opening session…", teal)
 		return
@@ -71,6 +75,9 @@ func (m *model) draw(s tcell.Screen) {
 		if m.filter != "" {
 			total := map[string]int{projects: len(m.snap.Session.Catalog.Projects), workspaces: len(m.snap.Session.Workspaces[m.root]), runs: len(m.snap.Session.Runs), sessions: len(m.recent)}
 			title = fmt.Sprintf("2 %s · %d/%d  /%s", titles[m.view], len(rows), total[m.view], m.filter)
+		}
+		if len(m.marked) > 0 {
+			title += fmt.Sprintf(" · %d selected", len(m.marked))
 		}
 		st := border
 		if m.focus == list {
@@ -348,6 +355,9 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			c.fill(x, ty, w, base.Background(bg))
 			c.put(x+1, ty, 1, "›", teal.Background(bg).Bold(true))
 		}
+		if m.marked[r.id] {
+			c.put(x, ty, 1, "+", teal.Bold(true).Background(bg))
+		}
 		pos = x + 3
 		for _, col := range cols {
 			value := col.format(r)
@@ -384,7 +394,7 @@ func (m *model) empty() string {
 	case sessions:
 		return "No sessions yet. Run terrafin in a Terraform project to begin."
 	case runs:
-		return "No runs in this session."
+		return "No runs yet · :workspaces to choose a target, then p to plan."
 	case projects:
 		return "No Terraform projects found in " + m.snap.Session.Catalog.Root + "\nCtrl+R to rescan"
 	case workspaces:

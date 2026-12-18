@@ -1,0 +1,233 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+
+	"github.com/gdamore/tcell/v2"
+)
+
+type dialog struct {
+	title, body, button      string
+	danger, focused, waiting bool
+	warning                  string
+	parent                   *dialog
+	offset, limit, page      int
+	challenge, answer        string
+	prompt                   string
+	ownerCheck, checked      bool
+	error                    string
+	submit                   func(string)
+	review                   *comparison
+	inspect                  func()
+}
+
+func (p *dialog) typing() bool { return !p.focused && (p.challenge != "" || p.prompt != "") }
+
+func (m *model) message(title, body string) {
+	m.dialog = &dialog{title: title, body: body, parent: m.dialog}
+}
+
+func (m *model) confirm(title, body, button string, danger bool, submit func(string)) {
+	m.dialog = &dialog{title: title, body: body, button: button, parent: m.dialog, danger: danger, submit: submit}
+}
+
+func (m *model) progress(title string) *dialog {
+	p := &dialog{title: title, waiting: true, body: "Working…", parent: m.dialog}
+	m.dialog = p
+	return p
+}
+
+func (m *model) dialogKey(e *tcell.EventKey) {
+	p := m.dialog
+	k, ch := e.Key(), e.Rune()
+	if k == tcell.KeyCtrlC {
+		m.quit = true
+		return
+	}
+	if k == tcell.KeyEscape {
+		m.dialog = p.parent
+		return
+	}
+	if m.w < 48 || m.h < 14 || p.waiting {
+		return
+	}
+	p.error = ""
+	if p.review != nil {
+		m.reviewKey(p, e)
+		return
+	}
+	if k == tcell.KeyTab || k == tcell.KeyBacktab {
+		if p.submit != nil {
+			p.focused = !p.focused
+		}
+		return
+	}
+	if k == tcell.KeyEnter {
+		if p.focused && p.submit != nil {
+			if p.ownerCheck && !p.checked {
+				p.error = "Verify the writer stopped first"
+				p.focused = false
+				return
+			}
+			if p.challenge != "" && p.challenge != p.answer {
+				p.error = "Confirmation does not match"
+				p.focused = false
+				return
+			}
+			if p.prompt != "" && strings.TrimSpace(p.answer) == "" {
+				p.error = "Enter a value"
+				p.focused = false
+				return
+			}
+			p.focused = false
+			p.submit(p.answer)
+		} else if p.submit != nil {
+			p.error = "Use Tab to focus the action first"
+		}
+		return
+	}
+	if p.ownerCheck && k == tcell.KeyCtrlY {
+		p.checked = !p.checked
+		p.focused = false
+		return
+	}
+	if p.typing() {
+		switch k {
+		case tcell.KeyRune:
+			if unicode.IsPrint(ch) {
+				p.answer += string(ch)
+			}
+			return
+		case tcell.KeyCtrlU:
+			p.answer = ""
+			return
+		case tcell.KeyBackspace, tcell.KeyBackspace2:
+			if s := []rune(p.answer); len(s) > 0 {
+				p.answer = string(s[:len(s)-1])
+			}
+			return
+		}
+	}
+	switch {
+	case k == tcell.KeyRune && ch == ' ' && p.inspect != nil:
+		p.inspect()
+	case k == tcell.KeyRune && ch == 'q':
+		m.dialog = p.parent
+	case k == tcell.KeyDown || k == tcell.KeyRune && ch == 'j':
+		p.offset++
+	case k == tcell.KeyUp || k == tcell.KeyRune && ch == 'k':
+		p.offset--
+	case k == tcell.KeyPgDn:
+		p.offset += p.page
+	case k == tcell.KeyPgUp:
+		p.offset -= p.page
+	case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
+		p.offset = 0
+	case k == tcell.KeyEnd || k == tcell.KeyRune && ch == 'G':
+		p.offset = p.limit
+	}
+	p.offset = max(0, min(p.offset, p.limit))
+}
+
+func (m *model) drawDialog(c canvas) {
+	p := m.dialog
+	if c.w < 48 || c.h < 14 {
+		c.put(1, 2, c.w-2, "Resize to 48 × 14 for review", amber)
+		c.keys(1, c.h-1, c.w-2, "Esc", "Back")
+		return
+	}
+	if p.review != nil {
+		m.drawReview(c, p)
+		return
+	}
+	st := teal
+	if p.danger {
+		st = red
+	}
+	c.box(0, 1, c.w, c.h-2, p.title, st)
+	top, bottom := 3, c.h-4
+	if p.submit != nil {
+		btn := "[ " + p.button + " ]"
+		style := st
+		if p.focused {
+			style = st.Reverse(true).Bold(true)
+		}
+		if width(btn) > c.w-6 {
+			btn = clip(btn, c.w-6)
+		}
+		c.put(c.w-3-width(btn), bottom, width(btn), btn, style)
+		bottom -= 2
+	}
+	if p.ownerCheck {
+		mark := "[ ]"
+		if p.checked {
+			mark = "[x]"
+		}
+		lines := wrap("^Y "+mark+" Writer stopped and latest state checked", c.w-6)
+		for i, line := range lines {
+			c.put(3, bottom-len(lines)+1+i, c.w-6, line, amber)
+		}
+		bottom -= len(lines)
+	}
+	if p.challenge != "" || p.prompt != "" {
+		label := p.prompt
+		if p.challenge != "" {
+			label = "Type " + p.challenge
+		}
+		c.fill(3, bottom, c.w-6, base.Background(surface))
+		x := c.put(3, bottom, c.w-7, tail(p.answer, c.w-7), bright.Background(surface))
+		if p.typing() {
+			c.ShowCursor(x, bottom)
+		}
+		bottom--
+		lines := wrap(label, c.w-6)
+		for i, line := range lines {
+			c.put(3, bottom-len(lines)+1+i, c.w-6, line, amber)
+		}
+		bottom -= len(lines)
+	}
+	if p.warning != "" {
+		c.put(3, top-1, c.w-6, p.warning, red.Bold(true))
+	}
+	lines := wrap(p.body, c.w-6)
+	p.page = max(1, bottom-top+1)
+	p.limit = max(0, len(lines)-p.page)
+	p.offset = min(p.limit, p.offset)
+	for i, line := range lines[p.offset:] {
+		if i >= p.page {
+			break
+		}
+		style := base
+		trim := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trim, "-"), strings.HasPrefix(trim, "Warning"), strings.HasPrefix(trim, "Blocked"):
+			style = red
+		case strings.HasPrefix(trim, "+"):
+			style = green
+		case strings.HasPrefix(trim, "~"), strings.HasPrefix(trim, "Note"):
+			style = amber
+		case strings.HasPrefix(trim, "#"), strings.HasPrefix(trim, "Plan:"):
+			style = sky.Bold(true)
+		}
+		c.put(3, top+i, c.w-6, line, style)
+	}
+	if p.limit > 0 {
+		note := fmt.Sprintf(" %d–%d of %d ", p.offset+1, p.offset+p.page, len(lines))
+		c.put(3, c.h-2, width(note), note, muted)
+	}
+	y := c.h - 1
+	switch {
+	case p.error != "":
+		c.put(1, y, c.w-2, p.error, red)
+	case p.submit != nil:
+		c.keys(1, y, c.w-2, "Tab", "Focus", "Enter", "Confirm", "Esc", "Back", "↑↓", "Scroll", "PgDn", "More")
+	case p.inspect != nil:
+		c.keys(1, y, c.w-2, "Space", "Include", "Esc", "Compare", "↑↓", "Scroll", "PgDn", "More")
+	case p.waiting:
+		c.keys(1, y, c.w-2, "Esc", "Dismiss")
+	default:
+		c.keys(1, y, c.w-2, "Esc", "Back", "↑↓", "Scroll", "PgDn", "More")
+	}
+}

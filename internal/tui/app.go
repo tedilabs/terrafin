@@ -54,6 +54,8 @@ type model struct {
 	expanded         map[string]bool
 	filter           string
 	input            *input
+	marked           map[string]bool
+	dialog           *dialog
 	paste            bool
 	help             bool
 	helpPos, helpMax int
@@ -64,12 +66,13 @@ type model struct {
 	w, h             int
 	page             int
 
-	logID         string
-	events        []core.Event
-	reading       bool
-	scroll, limit int
-	follow        bool
-	pausedAt      int
+	jumpRun          int
+	logID, logFilter string
+	events           []core.Event
+	reading          bool
+	scroll, limit    int
+	follow           bool
+	pausedAt         int
 }
 
 func newModel() *model {
@@ -234,6 +237,10 @@ func (m *model) refresh() {
 			return
 		}
 		m.snap = out.Snapshot
+		if m.jumpRun > 0 && m.snap.Session.Run(m.jumpRun) != nil {
+			m.cursor[runs] = strconv.Itoa(m.jumpRun)
+			m.jumpRun = 0
+		}
 		m.readLog()
 	})
 }
@@ -249,6 +256,7 @@ func (m *model) readLog() {
 	key := m.snap.Session.ID + "/" + row.id
 	if m.logID != key {
 		m.logID = key
+		m.logFilter = ""
 		m.events = nil
 		m.scroll = 0
 		m.follow = true
