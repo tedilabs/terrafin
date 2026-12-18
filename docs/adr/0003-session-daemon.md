@@ -1,37 +1,38 @@
-# ADR 0003 · 로컬 데몬이 세션과 run을 소유한다
+# ADR 0003 · A local daemon owns sessions and runs
 
-2026-12-19 · 제안 · [결정 목록](README.md)
+2026-12-19 · Proposed · [Index](README.md)
 
-## 배경
+## Context
 
-실행 중인 터미널을 닫아도 apply와 로그 수집이 계속되어야 한다. 다른 터미널에서
-같은 프로젝트를 열 때에는 새 세션의 기록을 만들되 이미 실행 중인 작업과의 충돌을
-감지해야 한다. [Herdr Core](https://herdr.dev/core/)처럼 실행 프로세스와 화면의 수명을 분리한다.
+Apply and log collection should continue after closing a terminal. A second
+terminal needs its own history while sharing concurrency control. Borrow
+[Herdr Core's](https://herdr.dev/core/) separation of UI and process lifetime.
 
-## 결정
+## Decision
 
-Go 실행 파일 하나에 TUI와 백그라운드 코어를 둔다. 첫 대상은 macOS와 Linux다.
-사용자 계정당 한 데몬이 모든 세션의 작업을 조율한다. TUI는 요청과 화면 표시만 맡는다.
+Ship one Go executable with separate TUI and background processes on macOS
+and Linux. A daemon per OS user coordinates all sessions.
 
-- TUI는 전용 Unix 도메인 소켓에 연결한다. 데몬이 없으면 시작 잠금을 얻은 클라이언트가
-  다시 연결을 시도한 뒤 한 번만 기동한다. 터미널, 표준 입출력과 프로세스 그룹을 분리한다.
-  다른 사용자 소유 경로나 소켓, 호환되지 않는 프로토콜은 거부한다.
-- 새 실행은 새 세션을 만든다. `--resume`은 기존 ID를 선택해 연결한다. 한 세션의 제어권은
-  한 터미널에만 주고, 이미 연결된 세션을 열면 읽기 전용임을 표시한다. 다른 세션들은
-  독립적으로 실행·취소할 수 있다.
-- 연결이 끊어져도 제출된 실행과 로그 기록은 유지한다. 승인 대기 중에는 입력을 합성하지
-  않는다. 연결과 진행할 작업, 보관 중인 유효한 plan이 모두 사라지면 데몬은 종료해도 된다.
-- 데몬만 SQLite에 세션·그룹·run·승인·로그를 기록한다. 상태 변경과 대응하는 이벤트를
-  [한 트랜잭션](https://www.sqlite.org/atomiccommit.html)으로 묶는다. 저장된 계획과 복구용
-  state는 수명이 달라 별도 비공개 파일로 관리한다.
+- Connect through a private Unix socket. On startup take a launch lock and
+  recheck before spawning a detached daemon. Separate it from the controlling
+  terminal, standard streams and process group. Refuse unsafe socket paths
+  and incompatible protocol versions.
+- Start a new session unless the user opens the resume picker. One terminal
+  controls a session. Concurrent viewers are read-only. Other sessions
+  operate independently.
+- Continue submitted jobs and logging after disconnect. Pending reviews
+  never approve themselves. The daemon may exit when no clients, pending
+  jobs or valid plans remain.
+- Only the core writes sessions, groups, runs, approvals and events to SQLite.
+  Commit related changes in [one transaction](https://www.sqlite.org/atomiccommit.html).
+  Store sensitive plans and recovery data separately so their lifetimes differ.
 
-## 대안과 결과
+## Alternatives and consequences
 
-TUI가 Terraform 자식을 직접 소유하면 정상 종료와 비정상 단절에서 같은 동작을 보장하기
-어렵다. 세션마다 데몬을 따로 두면 같은 state를 쓰는 작업끼리 별도 조율이 필요하다.
-공유 데몬은 두 문제를 줄이는 대신 계정과 운영 환경이 다른 터미널의 자격 증명을
-섞지 않아야 한다. [세션별 실행 환경과 복구 규칙](../architecture.md)을 따른다.
+Running Terraform directly under the TUI ties execution to terminal failure.
+A separate daemon per session would require additional cross-session locking.
+Sharing a daemon requires [isolation of credentials and recovery](../architecture.md).
 
-보장 범위는 **TUI 분리 후 실행 지속**이다. 운영체제 재시작, 로그아웃에 따른 프로세스
-종료, 데몬 장애 뒤에는 기록을 복원한다. 이전 프로세스의 성공 여부를 추측하거나
-미완료 apply를 다시 시작하지 않는다.
+The guarantee is survival of **UI detachment**. After reboot, OS logout or
+daemon failure, restore history. Never infer success or automatically replay
+an unfinished apply.

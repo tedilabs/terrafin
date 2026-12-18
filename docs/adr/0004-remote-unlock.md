@@ -1,0 +1,39 @@
+# ADR 0004 · Recover one remote lock at a time
+
+2026-12-19 · Accepted · [Index](README.md)
+
+## Context
+
+A failed remote state upload or an interrupted Terraform process can leave a
+lock behind. Removing a live writer's lock can corrupt state. The operator
+must first verify the owner has stopped, check any recovery state and inspect
+the latest backend version. Lock age alone cannot establish that a writer
+has stopped.
+
+## Decision
+
+Expose `U` only for a single remote workspace. Display the backend, complete
+target, lock ID and available holder information. Refuse local files, groups,
+active Terrafin jobs for that state, unknown mappings and unverified server
+execution modes. Enforce the checks again in the daemon.
+
+1. Request the exact lock identifier and explicit acknowledgement that the
+   owner stopped and the latest state is safe. Show a distinct final action.
+2. Revalidate the target under the scheduler's exclusive state key. Reject a
+   changed target or lock. Never queue an unlock to run later behind a writer.
+3. Use [Terraform force-unlock](https://developer.hashicorp.com/terraform/cli/commands/force-unlock)
+   with an argument array in the selected workspace. Terraform checks the S3
+   lock ID. Never delete lock files directly or disable ordinary locking.
+4. For HCP and TFE, re-read the Local workspace by server ID and check the
+   lock, holder and permission. The [cloud implementation](https://github.com/hashicorp/terraform/blob/v1.16.3/internal/cloud/state.go)
+   uses `organization/workspace` as a force-unlock ID. It can be reused across
+   locks. Explain the residual race even after revalidation.
+5. Record the attempt and outcome in Runs. Invalidate affected plans and
+   never retry the interrupted operation automatically.
+
+## Alternatives and consequences
+
+Automatic unlock after a timeout would treat a slow writer as an abandoned one.
+A generic shell prompt loses target and audit guarantees. Explicit confirmation
+costs a few keystrokes and still requires coordination with external operators.
+An unlock does not settle a failed state upload. Preserve recovery files.

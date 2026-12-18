@@ -1,17 +1,17 @@
-# terrafin 기여 가이드
+# Contributing to terrafin
 
-현재는 설계 단계다. [제품 설계](docs/design.md)에서 바꿀 동작을 찾고
-[검증 시나리오](docs/verification.md)에서 성공을 어떻게 확인할지 정한다.
-동작이 달라지는 제안에는 사용자의 입력과 기대 결과를 한 쌍으로 적는다.
+Start with the [user workflow](docs/design.md) and choose a [test case](docs/verification.md).
+Describe the input and the expected result. When fixing a bug, reproduce it in
+a test first. Write product copy, design documents, code comments and PRs in English.
 
-## 작업 단위와 브랜치
+## Make one change at a time
 
-부트스트랩 이후의 모든 변경은 작업 단위별 PR로 `main`에 반영한다.
-리뷰어가 한 가지 결정을 독립적으로 검토하고 되돌릴 수 있게 범위를 정한다.
-버그 수정에는 재현 사례를 먼저 추가한다. 관련 없는 리팩터링과 서식 변경은 분리한다.
+Every change after the initial bootstrap goes through a pull request against
+`main`. Keep unrelated cleanup out of the diff. Each change should be small
+enough to review and revert independently.
 
-worktree는 항상 `~/.git-worktrees/tedilabs/terrafin/<worktree-name>/` 아래에 만든다.
-예를 들어 프로젝트 탐색 설계만 변경한다면 기본 체크아웃에서 다음과 같이 시작한다.
+Put Git worktrees under `~/.git-worktrees/tedilabs/terrafin/<worktree-name>/`.
+For example, to work on project discovery from the main checkout, run
 
 ```sh
 git fetch origin main
@@ -20,52 +20,56 @@ git worktree add --no-track -b docs/project-discovery \
 cd ~/.git-worktrees/tedilabs/terrafin/project-discovery
 ```
 
-## 변경과 검증
+## Check your work
 
-- **문서**는 연결된 예시와 단축키도 같은 PR에서 맞춘다. 상대 링크, 표, 코드 블록,
-  화면 예시를 렌더링해 확인한다. 설정 예시는 파싱한 값과 기본값 표를 비교한다.
-- **설계 결정**이 바뀌면 [ADR 목록](docs/adr/README.md)에 다음 네 자리 번호를 추가한다.
-  `docs/adr/NNNN-short-title.md`에 날짜·상태·배경·결정·대안·결과를 남긴다.
-  채택된 결정을 바꿀 때는 새 기록에서 이전 번호를 참조하고 양쪽에 링크를 남긴다.
-- **Go 코드**가 추가된 뒤에는 변경한 파일에만 `gofmt`를 적용하고 `go test ./...`와
-  `go vet ./...`를 실행한다. 동시 실행·로그·세션 변경은 [`go test -race ./...`](https://go.dev/doc/articles/race_detector)로도
-  확인한다. 지금은 Go 모듈이 없어 문서 변경에 이 명령이 필요하지 않다.
-- **Terraform 실행**은 임시 작업 폴더, 격리한 홈과 테스트용 자격 증명을 사용한다.
-  먼저 `terraform_data`와 모의 백엔드로 확인한다. 실제 서비스로 검증할 때는 운영과
-  분리한 테스트 환경에서 대상·종료 결과·정리 여부를 기록한다.
-- **민감 정보**가 있는 state, 복구본, 저장한 plan, 변수 파일, 원본 로그나 토큰은
-  커밋과 PR에 포함하지 않는다. `.terraform.lock.hcl`은 의존성 잠금 파일로 구분한다.
-  재현 자료에는 가상의 프로젝트명·계정·워크스페이스를 쓴다.
+- **Docs.** Keep examples and keys in sync. Render Markdown, verify links,
+  check terminal diagrams at their intended width and parse configuration examples.
+- **Decisions.** Add the next four-digit number to the [ADR index](docs/adr/README.md).
+  Record date, status, context, decision, alternatives and consequences in
+  `docs/adr/NNNN-short-title.md`. Link a replacement to its predecessor in both directions.
+- **Go.** Run `gofmt` on the files you changed, `go test ./...` and `go vet ./...`.
+  Use [`go test -race ./...`](https://go.dev/doc/articles/race_detector) for
+  concurrency, logging and session changes.
+- **Terraform.** Use a temporary working directory, isolated home and test credentials.
+  Start with `terraform_data` and mock backends. Use dedicated test infrastructure
+  for live checks and record the target, outcome and cleanup. Never unlock a
+  live environment as a test.
+- **Privacy.** Keep state, backups, plans, private inputs, raw logs and tokens out
+  of commits and PRs. Use fictional account and workspace names in examples.
+  The provider dependency lock file `.terraform.lock.hcl` may be checked in.
 
-커밋할 파일만 스테이징한 뒤 `git diff --cached --check`와 `git diff --cached`로 확인한다.
-커밋 후에는 `git diff --check origin/main...HEAD`로 PR 전체를 점검한다.
+Stage only the files you intend to change. Read `git diff --cached` and run
+`git diff --cached --check` before committing. Check the whole PR with
+`git diff --check origin/main...HEAD`.
 
-## PR과 머지
+## Open and merge a PR
 
-1. 브랜치를 푸시하고 `main`을 대상으로 PR을 연다. 제목은 `docs: clarify project discovery`,
-   `fix: preserve the selected workspace`처럼 변경의 결과를 요약한다.
-2. 본문에 배경, 변경한 동작, 검증 명령과 결과, 검증하지 못한 조건을 쓴다.
-   TUI는 키 입력 순서와 화면 변화, 실행기는 각 대상의 state와 잠금에 미친 영향을 적는다.
-3. 최종 diff와 검사 결과, 리뷰 의견을 확인한다. 변경한 커밋과 확인한 커밋이 일치할 때
-   머지 권한이 있는 작업자가 squash merge한다. 저장소의 필수 검사는 우회하지 않는다.
-4. 기본 체크아웃을 `git pull --ff-only`로 동기화한다. 반영된 파일과 미커밋 변경 유무를
-   확인한 뒤 본인이 만든 작업용 worktree와 브랜치만 정리한다.
+1. Push the branch and open a PR against `main`. Use a descriptive title such as
+   `fix: preserve the selected workspace`.
+2. Describe the motivation, changed behavior, checks performed and anything
+   left unverified. Include keys and screen transitions for UI work, state and
+   lock effects for runner changes.
+3. Check the final diff, required checks and review feedback. A maintainer can
+   squash merge the reviewed commit. Never bypass required checks.
+4. Fast-forward the main checkout with `git pull --ff-only`. Verify the merged
+   files and remove only your own clean worktree and merged branch.
 
-## 리뷰 우선순위
+## Review priorities
 
-모든 리뷰 코멘트는 `**P2**`처럼 우선순위로 시작한다. 한 코멘트에 한 문제와 한 등급만
-남기고, 요약에는 실제 사용한 등급을 나열한다. 수정량보다 그대로 머지할 때의 비용을 본다.
-두 등급 사이에서 구체적인 피해를 설명하기 어렵다면 숫자가 큰 등급을 고른다.
+Start each review comment with its priority, for example `**P2**`. Use one
+issue and one priority per comment. List the priorities used in the summary.
+Judge the cost of merging unchanged. If the greater harm is unclear, choose
+the higher number.
 
-| 등급 | 판단 기준 | 작성자 조치 |
+| Priority | Cost of merging unchanged | Author action |
 | --- | --- | --- |
-| **P1** | 장애, 데이터 손실, 보안 결함, 잘못된 동작 또는 이미 합의한 결정·정책 위반 | 머지 전 수정 |
-| **P2** | 기존 설계·관례 이탈, 변경 비용이 큰 구조, 무관한 변경 혼입 | 수정하거나 유지할 이유를 답변 |
-| **P3** | 동작과 설계는 맞지만 일관성·가독성·유지보수가 명확히 나아지는 대안 | 비용이 낮으면 수정, 후속 PR 가능 |
-| **P4** | 동작과 구조에 영향이 없는 순서·이름·서식·문구 | 작성자 재량, 답변 불필요 |
-| **P5** | 맥락 공유, 질문, 칭찬 | 변경 불필요 |
+| **P1** | Outage, data loss, security issue, incorrect behavior or violation of an agreed decision or policy | Fix before merge |
+| **P2** | Established convention broken, expensive structure or unrelated changes | Fix or explain why it stays |
+| **P3** | A clear improvement in consistency, readability or maintenance | Fix if cheap or follow up |
+| **P4** | Cosmetic change only | Author's choice, no reply needed |
+| **P5** | Question, context or praise | No change expected |
 
-예를 들어 같은 state를 중복으로 변경할 수 있는 결함은 다음과 같이 남긴다.
+An example of a blocking finding follows.
 
-> **P1** 두 세션이 같은 S3 객체를 서로 다른 잠금 키로 처리합니다. 중복 실행을 막도록
-> 실제 객체 키를 기준으로 비교하고 두 경로를 사용하는 회귀 테스트를 추가해 주세요.
+> **P1** Two sessions can compute different lock keys for the same S3 object.
+> Use the resolved object key and add a regression test covering both paths.
