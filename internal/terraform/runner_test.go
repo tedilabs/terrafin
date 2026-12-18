@@ -1,0 +1,227 @@
+package terraform
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func cli(t *testing.T) (Runner, string) {
+	t.Helper()
+	tf, err := exec.LookPath("terraform")
+	if err != nil {
+		t.Skip("Terraform CLI is not installed")
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "repo", "net")
+	r := Runner{Data: filepath.Join(base, "history"), Timeout: time.Second,
+		Env: []string{"PATH=" + filepath.Dir(tf) + ":/usr/bin:/bin", "HOME=" + base, "CHECKPOINT_DISABLE=1", "TF_WORKSPACE=wrong", "TF_CLI_ARGS_plan=-destroy", "TF_VAR_secret=DO-NOT-LOG"}}
+	write(t, root, "main.tf", `
+variable "label" { type = string }
+variable "secret" {
+ type = string
+ sensitive = true
+}
+module "child" { source = "../shared" }
+resource "terraform_data" "first" {
+ input = "${terraform.workspace}/${var.label}/${module.child.name}"
+}
+output "result" { value = terraform_data.first.output }
+output "token" {
+ value = var.secret
+ sensitive = true
+}
+`)
+	write(t, filepath.Join(base, "repo", "shared"), "main.tf", `output "name" { value = "shared" }`)
+	write(t, root, ".terraform/environment", "prod")
+	for _, ws := range []string{"dev", "prod", "default"} {
+		write(t, root, ws+".tfvars", `label = "label-`+ws+`"`)
+		if ws != "default" {
+			if err := os.MkdirAll(filepath.Join(root, "terraform.tfstate.d", ws), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return r, root
+}
+
+func write(t *testing.T, dir, file, body string) {
+	t.Helper()
+	p := filepath.Join(dir, file)
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestParallelSavedPlans(t *testing.T) {
+	r, root := cli(t)
+	ctx := context.Background()
+	targets, err := r.List(ctx, root)
+	if err != nil || len(targets) != 3 {
+		t.Fatal(targets, err)
+	}
+	var wg sync.WaitGroup
+	for _, target := range targets {
+		wg.Go(func() {
+			var lines []string
+			emit := func(s string) { lines = append(lines, s) }
+			job := Job{Target: target, Action: Plan}
+			out, err := r.Prepare(ctx, job, emit)
+			if err != nil || out.Review == nil || out.Counts.Add != 1 {
+				t.Error(target, out, err, lines)
+				return
+			}
+			if strings.Contains(out.Review.Body, "DO-NOT-LOG") {
+				t.Error("secret in review")
+			}
+			if _, err := r.Commit(ctx, out.Review, "", emit); err != nil {
+				t.Error(target, err, lines)
+				return
+			}
+			if _, err := r.Commit(ctx, out.Review, "", emit); err == nil {
+				t.Error("replayed")
+			}
+			state := filepath.Join(root, "terraform.tfstate")
+			if target.Workspace != "default" {
+				state = filepath.Join(root, "terraform.tfstate.d", target.Workspace, "terraform.tfstate")
+			}
+			data, err := os.ReadFile(state)
+			if err != nil || !strings.Contains(string(data), target.Workspace+"/label-"+target.Workspace+"/shared") {
+				t.Error(target, err)
+			}
+			clean, err := r.Prepare(ctx, job, emit)
+			if err != nil || clean.Review != nil || !clean.Clean {
+				t.Error("expected clean", err, clean)
+			}
+			if strings.Contains(strings.Join(lines, " "), "DO-NOT-LOG") {
+				t.Error("secret in logs")
+			}
+		})
+	}
+	wg.Wait()
+	b, _ := os.ReadFile(filepath.Join(root, ".terraform/environment"))
+	if string(b) != "prod" {
+		t.Fatal("source selection changed")
+	}
+}
+
+func TestRejectChangedPlans(t *testing.T) {
+	r, root := cli(t)
+	ctx := context.Background()
+	targets, err := r.List(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := Job{Target: targets[0], Action: Plan}
+	log := func(s string) { t.Log(s) }
+	for _, change := range []string{"file", "environment", "tamper", "expiry"} {
+		out, err := r.Prepare(ctx, job, log)
+		if err != nil || out.Review == nil {
+			t.Fatal(err)
+		}
+		runner := r
+		switch change {
+		case "file":
+			write(t, root, "default.tfvars", `label = "edited"`)
+		case "environment":
+			runner.Env = append(slices.Clone(r.Env), "AWS_PROFILE=another-account")
+		case "tamper":
+			write(t, out.Review.work.dir, "plan.tfplan", "tampered")
+		case "expiry":
+			out.Review.Expires = time.Now().Add(-time.Second)
+		}
+		if _, err = runner.Commit(ctx, out.Review, "", log); err == nil {
+			t.Fatal("approved", change)
+		}
+		if _, err = os.Stat(filepath.Join(root, "terraform.tfstate")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("state written")
+		}
+	}
+}
+func TestReviewModes(t *testing.T) {
+	r, root := cli(t)
+	ctx := context.Background()
+	targets, err := r.List(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := targets[0]
+	log := func(s string) { t.Log(s) }
+	run := func(a Action, addresses ...string) *Review {
+		t.Helper()
+		out, err := r.Prepare(ctx, Job{Action: a, Target: target, Addresses: addresses}, log)
+		if err != nil || out.Review == nil {
+			t.Fatal(a, out, err)
+		}
+		return out.Review
+	}
+	apply := func(v *Review) {
+		t.Helper()
+		if _, err := r.Commit(ctx, v, v.Challenge, log); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(run(Plan))
+	write(t, root, "output.tf", `output "new_output" { value = "only output" }`)
+	v := run(Refresh)
+	if v.Counts != (Counts{}) {
+		t.Fatalf("unexpected changes %v", v.Counts)
+	}
+	apply(v)
+	v = run(Replace, "terraform_data.first")
+	if v.Counts.Remove != 1 || v.Challenge == "" {
+		t.Fatal("replacement not guarded")
+	}
+	v.Discard()
+	v = run(Destroy, "terraform_data.first")
+	if v.Counts.Remove != 1 || v.Challenge == "" {
+		t.Fatal("destroy not guarded")
+	}
+	if _, err := r.Commit(ctx, v, "", log); err == nil {
+		t.Fatal("empty confirmation accepted")
+	}
+	apply(v)
+	if out, err := r.Prepare(ctx, Job{Target: target, Action: Plan}, log); err != nil || out.Counts.Add != 1 {
+		t.Fatal(err, out)
+	} else {
+		out.Review.Discard()
+	}
+}
+
+func TestCustomLocalBackend(t *testing.T) {
+	r, root := cli(t)
+	write(t, root, "backend.tf", `terraform {
+ backend "local" {
+  path = "custom.state"
+  workspace_dir = "named"
+ }
+}`)
+	ctx := context.Background()
+	targets, err := r.List(ctx, root)
+	if err != nil || len(targets) != 1 {
+		t.Fatal(targets, err)
+	}
+	out, err := r.Prepare(ctx, Job{Target: targets[0], Action: Plan}, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.Commit(ctx, out.Review, "", func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(filepath.Join(root, "custom.state")); err != nil {
+		t.Fatal(err)
+	}
+}
