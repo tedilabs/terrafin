@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -104,7 +105,7 @@ func (s *Session) validate(j tf.Job, confirmed bool) error {
 	return nil
 }
 
-func (a *Client) Submit(b Batch) ([]int, error) {
+func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -149,10 +150,55 @@ func (a *Client) Submit(b Batch) ([]int, error) {
 				return nil, errors.New("workspace or session busy. Check running jobs")
 			}
 		}
+		j.SourceHash = ""
 		j.Addresses = slices.Clone(j.Addresses)
 		tasks = append(tasks, &task{job: j, parent: b.Retry})
 	}
+	if action := tasks[0].job.Action; !action.IsState() && !action.Project() {
+		// Hash once per root, outside the scheduler lock. Recheck ownership,
+		// submission identity and the catalog after filesystem I/O.
+		c.mu.Unlock()
+		err := pin(ctx, c.dir, tasks)
+		c.mu.Lock()
+		if err != nil {
+			return nil, err
+		}
+		if err = a.control(); err != nil {
+			return nil, err
+		}
+		if a.session != s {
+			return nil, errors.New("session changed")
+		}
+		if prev := s.submitted(b.Request); len(prev) > 0 {
+			return prev, nil
+		}
+		for _, t := range tasks {
+			if err = s.validate(t.job, b.Confirmed); err != nil {
+				return nil, err
+			}
+			if err = c.allowed(t.job); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return a.enqueue(b.Request, tasks)
+}
+
+func pin(ctx context.Context, dir string, tasks []*task) error {
+	digests := map[string]string{}
+	runner := tf.Runner{Data: dir}
+	for _, t := range tasks {
+		root := t.job.Target.Root
+		if digests[root] == "" {
+			digest, err := runner.InputDigest(ctx, root)
+			if err != nil {
+				return err
+			}
+			digests[root] = digest
+		}
+		t.job.SourceHash = digests[root]
+	}
+	return nil
 }
 
 func (a *Client) Approve(b Approval) ([]int, error) {

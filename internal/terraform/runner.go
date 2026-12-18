@@ -30,6 +30,7 @@ type Job struct {
 	Action      Action
 	Addresses   []string
 	Destination string
+	SourceHash  string
 }
 
 type Counts struct{ Add, Change, Remove, Import int }
@@ -111,6 +112,9 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 			w.remove()
 		}
 	}()
+	if j.SourceHash != "" && w.hash != j.SourceHash {
+		return result, errors.New("project inputs changed in the queue. Plan again")
+	}
 	version, err := r.version(ctx, w)
 	if err != nil {
 		return result, err

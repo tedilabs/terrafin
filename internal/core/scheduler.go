@@ -21,10 +21,8 @@ type task struct {
 }
 
 func conflicts(a, b tf.Job) bool {
-	if a.Action.Project() || b.Action.Project() {
-		return a.Target.Root == b.Target.Root
-	}
-	return a.Target.Key == b.Target.Key
+	exclusive := a.Action.Project() || b.Action.Project() || a.Action == tf.Delete || b.Action == tf.Delete
+	return (exclusive && a.Target.Root == b.Target.Root) || (a.Target.Key != "" && a.Target.Key == b.Target.Key)
 }
 
 func (c *Core) busy(j tf.Job) bool {
