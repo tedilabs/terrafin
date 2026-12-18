@@ -342,3 +342,88 @@ func TestPreviewDoesNotRunHiddenActions(t *testing.T) {
 		t.Fatal("preview Enter should return to the visible list")
 	}
 }
+
+func TestResumeKeepsPickerSearchOutOfRunList(t *testing.T) {
+	m := sample()
+	saved := m.snap
+	saved.Session.Navigation = core.Navigation{View: runs, Project: m.root, Run: 4}
+	for i := 1; i <= 6; i++ {
+		saved.Session.Runs = append(saved.Session.Runs, core.Run{ID: i, Status: core.Succeeded})
+	}
+	m.snap = core.Snapshot{}
+	m.picker, m.view = true, sessions
+	m.recent = []core.Summary{{ID: saved.Session.ID, Root: "/infra"}}
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		switch req.Op {
+		case d.Attach:
+			if req.Session != saved.Session.ID {
+				t.Fatal("wrong session")
+			}
+		case d.Snapshot, d.Events:
+		default:
+			t.Fatal(req.Op)
+		}
+		reply(d.Response{Snapshot: saved}, nil)
+	}
+	typeText(m, "/abcd1234")
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyEnter)
+	r, ok := m.current(false)
+	if !ok || m.view != runs || m.filter != "" || m.focus != list || len(m.rows(false)) != 6 || r.id != "4" {
+		t.Fatalf("restored %s filter %q, %d runs, selected %s", m.view, m.filter, len(m.rows(false)), r.id)
+	}
+}
+
+func TestReloadFollowsRunAcrossProjects(t *testing.T) {
+	for _, focus := range []pane{list, preview} {
+		m := sample()
+		ws := tf.Target{Root: "/infra/서울", Workspace: "qa", Backend: "s3", Key: "bucket/qa"}
+		m.snap.Session.Workspaces[ws.Root] = []tf.Target{{Root: ws.Root, Workspace: "default"}, ws}
+		m.snap.Session.Runs = []core.Run{{ID: 1, Job: tf.Job{Target: ws, Action: tf.Plan}, Status: core.Failed}}
+		m.view, m.focus = runs, focus
+		var loaded []string
+		other := m.send
+		m.send = func(req d.Request, reply func(d.Response, error)) {
+			if req.Op == d.Load {
+				loaded = append(loaded, req.Root)
+				reply(d.Response{}, nil)
+				return
+			}
+			other(req, reply)
+		}
+		press(m, tcell.KeyCtrlW)
+		row, ok := m.current(false)
+		if !ok || !slices.Equal(loaded, []string{ws.Root}) || m.view != workspaces || row.target != ws || m.focus != list {
+			t.Fatalf("from pane %d loaded %v, selected %s in %s", focus, loaded, row.name, m.view)
+		}
+	}
+}
+
+func TestChangedInputsOfferReloadBeforeRetry(t *testing.T) {
+	m := sample()
+	m.view = runs
+	ws := m.snap.Session.Workspaces[m.root][1]
+	ws.VarFile = "dev.tfvars"
+	m.snap.Session.Runs = []core.Run{{ID: 1, Action: tf.Plan, Job: tf.Job{Target: ws, Action: tf.Plan}, Status: core.Failed, ReloadInputs: true}}
+	if view := render(t, m, 80, 24); !strings.Contains(view, "Reload inputs") || strings.Contains(view, "r Retry") {
+		t.Fatal(view)
+	}
+	other := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.Load {
+			reply(d.Response{}, nil)
+			return
+		}
+		other(req, reply)
+	}
+	typeText(m, "r")
+	if view := render(t, m, 80, 24); m.view != workspaces || !strings.Contains(view, "No workspace file") || !strings.Contains(view, "p Plan") {
+		t.Fatal(view)
+	}
+	var jobs []tf.Job
+	m.send = func(req d.Request, _ func(d.Response, error)) { jobs = req.Batch.Jobs }
+	typeText(m, "p")
+	if len(jobs) != 1 || jobs[0].Target.Workspace != "dev" || jobs[0].Target.VarFile != "" || m.snap.Session.Run(1).Job.Target.VarFile != "dev.tfvars" {
+		t.Fatal("expected a fresh plan without altering the historical target")
+	}
+}

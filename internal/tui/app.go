@@ -189,6 +189,8 @@ func (m *model) begin(req d.Request) {
 				return
 			}
 			m.setSnapshot(out.Snapshot)
+			m.filter = ""
+			m.setFocus(list)
 			m.boot = false
 			nav := m.snap.Session.Navigation
 			m.view, m.root = nav.View, nav.Project

@@ -13,6 +13,8 @@ import (
 	"github.com/tedilabs/terrafin/internal/project"
 )
 
+var ErrWorkspaceFileChanged = errors.New("workspace .tfvars changed. Press Ctrl+W to reload inputs")
+
 type Log func(string)
 type Action string
 
@@ -126,7 +128,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		return result, errors.New("project inputs changed in the queue. Plan again")
 	}
 	if !j.Action.IsState() && varFile(w.source, t.Workspace) != t.VarFile {
-		return result, errors.New("workspace .tfvars changed. Use :workspaces then Ctrl+W")
+		return result, ErrWorkspaceFileChanged
 	}
 	version, err := r.version(ctx, w)
 	if err != nil {

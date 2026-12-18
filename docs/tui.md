@@ -26,8 +26,9 @@ for the focused panel. Press `?` for more.
   `Esc` cancels editing. With the list focused, `Esc` clears marks first,
   then a saved filter. `Ctrl+U` clears input while typing.
 - Use `Ctrl+R` to rescan the session scope. `Ctrl+W` reloads workspaces or
-  refreshes an open state view. After changing projects on disk, reload
-  before starting more work.
+  refreshes an open state view. From a run or its log, `Ctrl+W` opens
+  the run's project and reloads its workspace list. After changing projects
+  on disk, reload before starting more work.
 
 At 80×24 the explorer opens as a drawer. At less than 15 rows, press `3`
 to give the log the main panel. Navigation needs 38×9. Review needs at
@@ -90,7 +91,9 @@ The other two plans in `review` have no apply yet.
   of one running job. Wait for its final status. Work already performed may
   persist, even on cancellation.
 - `r` retries a failed or canceled attempt after any necessary reconciliation.
-  Retrying an apply prepares a new plan. Unlock always starts again from `U`.
+  Retrying an apply prepares a new plan. If a workspace variable file
+  appeared or disappeared, `Ctrl+W` or `r` reloads the inputs first. Check
+  them and use `p` for a new plan. Unlock always starts again from `U`.
 - `q` in navigation mode detaches. Approved work continues in the background.
   Use `terrafin --resume` and `Enter` to take control. A second connection
   to a controlled session is read-only. Detach and reattach after the first

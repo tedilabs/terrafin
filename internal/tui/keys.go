@@ -258,6 +258,19 @@ func (m *model) escape() {
 	}
 }
 
+// Follow the inspected run even when the explorer still points elsewhere.
+func (m *model) reloadRun() {
+	r, ok := m.current(false)
+	if !ok || !m.writable() {
+		return
+	}
+	_, loaded := m.snap.Session.Workspaces[r.target.Root]
+	m.switchTo(workspaces)
+	if m.view == workspaces && loaded {
+		m.load(m.root)
+	}
+}
+
 func (m *model) key(e *tcell.EventKey) {
 	// Many terminals encode Alt as Escape followed by another keystroke.
 	// Never treat such a sequence as an unmodified command or approval.
@@ -368,6 +381,10 @@ func (m *model) key(e *tcell.EventKey) {
 	case tcell.KeyCtrlR:
 		m.rescan()
 	case tcell.KeyCtrlW:
+		if m.view == runs && m.focus != explorer {
+			m.reloadRun()
+			return
+		}
 		if m.view == stateView && m.focus != explorer {
 			m.stateAction('s')
 			return
