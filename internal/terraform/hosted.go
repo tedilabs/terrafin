@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -96,28 +94,6 @@ func (r Runner) hosted(c project.Config) (hostedAPI, error) {
 	}
 	cl := &http.Client{Timeout: 15 * time.Second, Transport: r.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return hostedAPI{config: c, client: cl, token: token}, nil
-}
-
-func (r Runner) token(host string) string {
-	for i := len(r.Env) - 1; i >= 0; i-- {
-		name, value, _ := strings.Cut(r.Env[i], "=")
-		key, ok := strings.CutPrefix(name, "TF_TOKEN_")
-		if ok && strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "__", "-"), "_", ".")) == host {
-			return value
-		}
-	}
-	path := r.get("TF_CLI_CONFIG_FILE")
-	if path == "" {
-		path = filepath.Join(r.get("HOME"), ".terraform.d", "credentials.tfrc.json")
-	}
-	b, err := os.ReadFile(path)
-	var cfg struct {
-		Credentials map[string]struct{ Token string }
-	}
-	if err == nil && json.Unmarshal(b, &cfg) == nil {
-		return cfg.Credentials[host].Token
-	}
-	return ""
 }
 
 func (h hostedAPI) request(ctx context.Context, method, endpoint string, result any) error {
