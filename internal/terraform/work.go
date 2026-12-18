@@ -214,3 +214,34 @@ func digest(path string) (string, error) {
 	_, err = io.Copy(h, f)
 	return fmt.Sprintf("%x", h.Sum(nil)), err
 }
+
+// Never discard a state file that Terraform could not persist. A failed
+// permission change or move leaves the original private directory intact.
+func (r Runner) finish(w work, out *Outcome, runErr *error) {
+	path := filepath.Join(w.source, "errored.tfstate")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		w.remove()
+		return
+	}
+	out.Recovery = path
+	*runErr = errors.New("state save failed. Inspect the recovery file before proceeding")
+	if err != nil || !info.Mode().IsRegular() || os.Chmod(path, 0600) != nil {
+		return
+	}
+	parent := filepath.Join(r.Data, "recovery")
+	if os.MkdirAll(parent, 0700) != nil {
+		return
+	}
+	dir, err := os.MkdirTemp(parent, "upload-"+r.Slot+"-")
+	if err != nil {
+		return
+	}
+	saved := filepath.Join(dir, "errored.tfstate")
+	if err = os.Rename(path, saved); err != nil {
+		_ = os.Remove(dir)
+		return
+	}
+	out.Recovery = saved
+	w.remove()
+}
