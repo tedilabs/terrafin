@@ -22,10 +22,12 @@ execution modes. Enforce the checks again in the daemon.
 2. Revalidate the target under the scheduler's exclusive state key. Reject a
    changed target or lock. Never queue an unlock to run later behind a writer.
 3. Use [Terraform force-unlock](https://developer.hashicorp.com/terraform/cli/commands/force-unlock)
-   with an argument array in the selected workspace. Terraform checks the S3
-   lock ID. Never delete lock files directly or disable ordinary locking.
-4. For HCP and TFE, re-read the Local workspace by server ID and check the
-   lock, holder and permission. The [cloud implementation](https://github.com/hashicorp/terraform/blob/v1.16.3/internal/cloud/state.go)
+   with an argument array for S3. Terraform checks the lock ID. Never delete
+   lock files directly or disable ordinary locking.
+4. For HCP and TFE, resolve the Local workspace again and compare the immutable
+   ID, user holding the lock, reason, state version and permissions. Send the
+   [force-unlock action](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/workspaces)
+   to the verified ID. The [cloud implementation](https://github.com/hashicorp/terraform/blob/v1.16.3/internal/cloud/state.go)
    uses `organization/workspace` as a force-unlock ID. It can be reused across
    locks. Explain the residual race even after revalidation.
 5. Record the attempt and outcome in Runs. Invalidate affected plans and

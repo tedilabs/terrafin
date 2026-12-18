@@ -60,6 +60,7 @@ type Review struct {
 	work                       work
 	planHash, envHash, version string
 	stateHash                  string
+	lock                       Lock
 	consumed                   atomic.Bool
 }
 
@@ -95,6 +96,9 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	if err != nil {
 		return result, err
 	}
+	if c.Kind != t.Backend {
+		return result, errors.New("backend changed. Reload the project")
+	}
 	w, err := r.stage(ctx, t.Root, c)
 	if err != nil {
 		return result, err
@@ -109,7 +113,16 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		return result, err
 	}
 	log("Terraform " + version + " · " + t.Backend + " · " + t.Workspace)
-	if c.Kind == "local" {
+	v := &Review{Job: j, work: w, envHash: r.fingerprint(), version: version}
+	if t.Hosted() {
+		if j.Action == Unlock {
+			return r.prepareHostedUnlock(ctx, v)
+		}
+		if version != "1.16.3" {
+			return result, errors.New("Local mode for HCP and TFE requires Terraform 1.16.3")
+		}
+	}
+	if c.Kind == "local" || t.Hosted() {
 		if err = r.verify(ctx, t, w); err != nil {
 			return result, err
 		}
@@ -121,7 +134,6 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	if err = r.verify(ctx, t, w); err != nil {
 		return result, err
 	}
-	v := &Review{Job: j, work: w, envHash: r.fingerprint(), version: version}
 	if j.Action.IsState() {
 		return r.prepareState(ctx, v, log)
 	}
@@ -156,7 +168,11 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		log("Using " + name)
 		args = append(args, "-var-file="+name)
 	}
-	log("Planning " + string(j.Action))
+	if j.Action == Plan {
+		log("Planning changes")
+	} else {
+		log("Planning " + string(j.Action))
+	}
 	code, err := r.stream(ctx, w, t.Workspace, log, &result, args...)
 	if err != nil {
 		return result, err
@@ -231,7 +247,7 @@ func (r Runner) Commit(ctx context.Context, v *Review, challenge string, log Log
 	if err != nil || sum != v.planHash {
 		return out, errors.New("saved plan missing or changed")
 	}
-	log("Applying reviewed " + string(v.Job.Action) + " plan")
+	log("Applying the reviewed plan")
 	_, err = r.stream(ctx, w, t.Workspace, log, &out, "apply", "-input=false", "-json", "-lock-timeout="+r.Timeout.String(), file)
 	return out, err
 }

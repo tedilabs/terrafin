@@ -208,12 +208,23 @@ func (r Runner) canDelete(ctx context.Context, v *Review) error {
 	if t.Workspace == strings.TrimSpace(string(selected)) {
 		return errors.New("workspace is selected in the source directory")
 	}
-	b, err := r.capture(ctx, v.work, t.Workspace, "state", "list", "-no-color")
-	if err != nil {
+	// An unused workspace has no state file. State list fails there. Pull
+	// distinguishes no state from read errors and includes deposed instances.
+	b, err := r.capture(ctx, v.work, t.Workspace, "state", "pull")
+	if err != nil || len(b) == 0 {
 		return err
 	}
-	if len(strings.TrimSpace(string(b))) != 0 {
-		return errors.New("workspace still has resources")
+	var state struct {
+		Version   int
+		Resources []struct{ Instances []json.RawMessage }
+	}
+	if json.Unmarshal(b, &state) != nil || state.Version != 4 || state.Resources == nil {
+		return errors.New("cannot verify empty state")
+	}
+	for _, r := range state.Resources {
+		if len(r.Instances) != 0 {
+			return errors.New("workspace still has resources")
+		}
 	}
 	return nil
 }
@@ -223,13 +234,20 @@ func (r Runner) commitState(ctx context.Context, v *Review, log Log) (out Outcom
 	switch j.Action {
 	case Unlock:
 		log("Operator confirmed the writer stopped. Requesting remote unlock")
-		_, err = r.capture(ctx, v.work, t.Workspace, "force-unlock", "-force", j.Destination)
+		if t.Hosted() {
+			err = r.changeHosted(ctx, v)
+		} else {
+			_, err = r.capture(ctx, v.work, t.Workspace, "force-unlock", "-force", j.Destination)
+		}
 		if err == nil {
 			log("Lock released. Verify state before planning again")
 		}
 	case Delete:
 		if err = r.canDelete(ctx, v); err != nil {
 			return out, err
+		}
+		if t.Hosted() {
+			return out, r.changeHosted(ctx, v)
 		}
 		_, err = r.capture(ctx, v.work, "default", "workspace", "delete", "-no-color", "-lock-timeout="+r.Timeout.String(), t.Workspace)
 	case Move, Forget:
