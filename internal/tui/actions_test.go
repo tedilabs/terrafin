@@ -308,3 +308,41 @@ func TestLongChallengeNeverCoversTheTarget(t *testing.T) {
 		t.Fatal("could not submit after resizing")
 	}
 }
+func TestRunGroupAndPendingWork(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 4)
+	m.view = runs
+	m.cursor[runs] = "2"
+	m.readLog()
+	for _, w := range []int{80, 118} {
+		view := render(t, m, w, 24)
+		if !strings.Contains(view, "a Review group (4)") || !strings.Contains(view, "Log  #2  /  network/dev  ·  G1") {
+			t.Errorf("missing review scope at %d columns", w)
+		}
+	}
+	r := &m.snap.Session.Runs[1]
+	r.Status = core.Succeeded
+	r.Parent, r.Commit, r.Action = 1, true, tf.Apply
+	r.Job.Action = tf.Destroy
+	r.Job.Target.Location = m.root + "/terraform.tfstate.d/dev/terraform.tfstate"
+	raw := "Confirmed #1 · " + r.Job.Target.Location
+	m.events = []core.Event{{Line: raw}, {Line: strings.Repeat("a", 64) + "continued"}}
+	view := render(t, m, 80, 24)
+	for _, want := range []string{"/review 3 pending", "apply #1 (destroy)", "Confirmed #1 · terraform.tfstate.d/dev/terraform.tfstate", "│            continued"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if m.events[0].Line != raw {
+		t.Error("log presentation changed a recorded event")
+	}
+	typeText(m, "3")
+	if !strings.Contains(render(t, m, 118, 29), raw) {
+		t.Error("full event unavailable in focused log")
+	}
+	typeText(m, "2/review")
+	press(m, tcell.KeyEnter)
+	if n := len(m.rows(false)); n != 3 {
+		t.Fatalf("got %d rows for /review", n)
+	}
+}

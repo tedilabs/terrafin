@@ -84,31 +84,6 @@ func (m *model) body(r row) (string, string) {
 		return "Workspace  /  " + t.Workspace, strings.Join(lines, "\n")
 	case stateView:
 		return "Instance · " + r.name, r.name + "\n\n" + r.details
-	case runs:
-		run := r.run
-		title := fmt.Sprintf("Log  #%d  /  %s", run.ID, r.name)
-		if !m.follow && len(m.events) > m.pausedAt {
-			title = fmt.Sprintf("%d new · G follow  /  ", len(m.events)-m.pausedAt) + title
-		}
-		if m.logID != s.ID+"/"+r.id {
-			return title, "Loading events…"
-		}
-		var lines []string
-		if run.Status == core.Failed || run.Unresolved {
-			lines = append(lines, run.Result)
-		}
-		for _, e := range m.events {
-			if m.logFilter == "" || strings.Contains(strings.ToLower(e.Line), strings.ToLower(m.logFilter)) {
-				lines = append(lines, e.Time.Local().Format("15:04:05")+"  "+e.Line)
-			}
-		}
-		if m.logFilter != "" {
-			title += "/" + m.logFilter
-			if len(lines) == 0 {
-				lines = append(lines, "No matching log entries · Esc clears the filter")
-			}
-		}
-		return title, strings.Join(lines, "\n")
 	case sessions:
 		rec := r.summary
 		action := "Enter  Inspect history"
@@ -129,11 +104,18 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 		st = teal
 		m.page = h - 2
 	}
-	title, content := m.body(r)
+	var title string
+	var lines []string
+	if r.kind == runs {
+		title, lines = m.logPreview(r, w-6)
+	} else {
+		var content string
+		title, content = m.body(r)
+		lines = wrap(content, w-6)
+	}
 	c.box(x, y, w, h, "3 "+title, st)
 	c.put(x, y, 1, "├", st)
 	c.put(x+w-1, y, 1, "┤", st)
-	lines := wrap(content, w-6)
 	m.limit = max(0, len(lines)-(h-2))
 	if r.kind == runs && m.follow {
 		m.scroll = m.limit
@@ -232,11 +214,34 @@ func (m *model) footer(c canvas) {
 			case r.run.Unresolved:
 				pairs = append(pairs, "!", "Check")
 			case r.run.Status == core.Pending:
-				pairs = append(pairs, "Enter", "Inspect", "a", "Review", "c", "Discard")
+				review := "Review"
+				if !r.run.Job.Action.IsState() {
+					n := 0
+					for _, other := range m.snap.Session.Runs {
+						if other.Group == r.run.Group {
+							n++
+						}
+					}
+					if n > 1 {
+						review = fmt.Sprintf("Review group (%d)", n)
+					}
+				}
+				pairs = append(pairs, "Enter", "Inspect", "a", review, "c", "Discard")
 			case r.run.Status.Active():
 				pairs = append(pairs, "c", "Cancel")
 			case r.run.Status == core.Failed || r.run.Status == core.Canceled:
 				pairs = append(pairs, "r", "Retry")
+			}
+			if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" {
+				n := 0
+				for _, other := range m.snap.Session.Runs {
+					if other.Status == core.Pending {
+						n++
+					}
+				}
+				if n > 0 {
+					pairs = append(pairs, "/review", fmt.Sprintf("%d pending", n))
+				}
 			}
 		}
 		c.keys(1, y, c.w-2, append(pairs, ":", "Views", "/", "Filter", "?", "Keys", "q", "Detach", "1", "Explorer")...)

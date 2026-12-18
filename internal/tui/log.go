@@ -1,0 +1,65 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/tedilabs/terrafin/internal/core"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+// Events append in sequence order. Reflow the existing lines only on a
+// change of width, filter or focus. Long continuations keep the time gutter.
+type formattedLog struct {
+	width, count int
+	filter       string
+	compact      bool
+	lines        []string
+}
+
+func (m *model) logPreview(r row, w int) (string, []string) {
+	run := r.run
+	title := fmt.Sprintf("Log  #%d  /  %s  ·  G%d", run.ID, r.name, run.Group)
+	if run.Commit && run.Action == tf.Apply {
+		title += fmt.Sprintf("  ·  apply #%d", run.Parent)
+		if run.Job.Action != tf.Plan {
+			title += " (" + string(run.Job.Action) + ")"
+		}
+	}
+	if !m.follow && len(m.events) > m.pausedAt {
+		title = fmt.Sprintf("%d new · G follow  /  ", len(m.events)-m.pausedAt) + title
+	}
+	if m.logID != m.snap.Session.ID+"/"+r.id {
+		return title, []string{"Loading events…"}
+	}
+	v := &m.formatted
+	compact := m.focus != preview && m.logFilter == ""
+	filter := strings.ToLower(m.logFilter)
+	if w != v.width || filter != v.filter || compact != v.compact {
+		*v = formattedLog{width: w, filter: filter, compact: compact}
+	}
+	for _, e := range m.events[v.count:] {
+		if filter != "" && !strings.Contains(strings.ToLower(e.Line), filter) {
+			continue
+		}
+		text := e.Line
+		if compact && run.Commit && run.Job.Target.Backend == "local" {
+			text = strings.Replace(text, run.Job.Target.Location, location(run.Job.Target), 1)
+		}
+		prefix := e.Time.Local().Format("15:04:05") + "  "
+		for _, line := range wrap(text, w-10) {
+			v.lines = append(v.lines, prefix+line)
+			prefix = "          "
+		}
+	}
+	v.count = len(m.events)
+	if filter != "" {
+		title += "  /" + m.logFilter
+		if len(v.lines) == 0 {
+			return title, wrap("No matching log entries · Esc clears the filter", w)
+		}
+	} else if len(v.lines) == 0 && (run.Status == core.Failed || run.Unresolved) {
+		return title, wrap(run.Result, w)
+	}
+	return title, v.lines
+}

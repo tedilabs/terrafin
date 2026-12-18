@@ -157,7 +157,7 @@ func (m *model) header(c canvas) {
 	if active > 0 {
 		badge(fmt.Sprintf("%d active", active), teal)
 	}
-	if active+review+failed == 0 && !m.snap.ReadOnly {
+	if !m.snap.ReadOnly {
 		if m.scan {
 			badge("Rescanning…", teal)
 		} else {
@@ -280,7 +280,7 @@ func (m *model) columns(w int) []column {
 		if w >= 47 {
 			before = append(before, column{"RUN", 7, func(r row) string { return "#" + r.id }})
 		}
-		if w >= 93 {
+		if w >= 87 {
 			before = append(before, column{"GROUP", 7, func(r row) string { return "G" + strconv.Itoa(r.run.Group) }})
 		}
 		after = append(after, column{"ACTION", 9, func(r row) string { return string(r.run.Action) }})
