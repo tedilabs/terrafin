@@ -1,0 +1,196 @@
+package project
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclparse"
+	"github.com/zclconf/go-cty/cty"
+)
+
+// Config contains only the static routing information needed for a run.
+// Never serialize full Terraform backend attributes or credentials.
+type Config struct {
+	Kind                     string
+	Explicit                 bool
+	Modules                  []string
+	Path, WorkspaceDir       string
+	Bucket, Key, Prefix      string
+	Locked                   bool
+	Host, Org, Name, Project string
+	Tags                     map[string]string
+}
+
+func Inspect(dir string) (Config, error) {
+	c := Config{Kind: "local", Path: "terraform.tfstate", WorkspaceDir: "terraform.tfstate.d"}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return c, err
+	}
+	parser := hclparse.NewParser()
+	for _, e := range entries {
+		if e.IsDir() || !IsConfig(e.Name()) {
+			continue
+		}
+		if !e.Type().IsRegular() {
+			return c, fmt.Errorf("%s is not a regular file", e.Name())
+		}
+		file := filepath.Join(dir, e.Name())
+		parse := parser.ParseHCLFile
+		if strings.HasSuffix(file, ".json") {
+			parse = parser.ParseJSONFile
+		}
+		f, d := parse(file)
+		if d.HasErrors() {
+			return c, fmt.Errorf("cannot parse %s: %s", e.Name(), d[0].Summary)
+		}
+		root, _, d := f.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
+			{Type: "terraform"}, {Type: "module", LabelNames: []string{"name"}},
+		}})
+		if d.HasErrors() {
+			return c, fmt.Errorf("invalid root in %s", e.Name())
+		}
+		for _, block := range root.Blocks {
+			if block.Type == "module" {
+				attrs, err := values(block.Body, "source")
+				if err != nil {
+					return c, err
+				}
+				source := attrs["source"]
+				if strings.HasPrefix(source, "../") || strings.HasPrefix(source, "./") {
+					c.Modules = append(c.Modules, source)
+				}
+				continue
+			}
+			backends, _, diags := block.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
+				{Type: "backend", LabelNames: []string{"kind"}}, {Type: "cloud"},
+			}})
+			if diags.HasErrors() {
+				return c, fmt.Errorf("invalid backend in %s", e.Name())
+			}
+			for _, b := range backends.Blocks {
+				if c.Explicit {
+					return c, errors.New("multiple backend declarations")
+				}
+				c.Explicit = true
+				c.Kind = b.Type
+				if b.Type == "backend" {
+					c.Kind = b.Labels[0]
+				}
+				if err := c.readBackend(b.Body); err != nil {
+					return c, err
+				}
+			}
+		}
+	}
+	if len(parser.Files()) == 0 {
+		return c, errors.New("no Terraform configuration in this directory")
+	}
+	return c, nil
+}
+
+func values(body hcl.Body, names ...string) (map[string]string, error) {
+	schema := &hcl.BodySchema{}
+	for _, n := range names {
+		schema.Attributes = append(schema.Attributes, hcl.AttributeSchema{Name: n})
+	}
+	content, _, d := body.PartialContent(schema)
+	if d.HasErrors() {
+		return nil, errors.New("ambiguous Terraform settings")
+	}
+	out := map[string]string{}
+	for name, a := range content.Attributes {
+		v, diags := a.Expr.Value(nil)
+		if diags.HasErrors() || !v.IsKnown() || v.IsNull() {
+			return nil, fmt.Errorf("%s must be static", name)
+		}
+		switch v.Type() {
+		case cty.String:
+			out[name] = v.AsString()
+		case cty.Bool:
+			if v.True() {
+				out[name] = "true"
+			} else {
+				out[name] = "false"
+			}
+		default:
+			return nil, fmt.Errorf("invalid %s", name)
+		}
+	}
+	return out, nil
+}
+
+func (c *Config) readBackend(body hcl.Body) error {
+	switch c.Kind {
+	case "local":
+		a, err := values(body, "path", "workspace_dir")
+		if err != nil {
+			return err
+		}
+		if a["path"] != "" {
+			c.Path = a["path"]
+		}
+		if a["workspace_dir"] != "" {
+			c.WorkspaceDir = a["workspace_dir"]
+		}
+	case "s3":
+		a, err := values(body, "bucket", "key", "workspace_key_prefix", "use_lockfile", "dynamodb_table")
+		if err != nil {
+			return err
+		}
+		c.Bucket, c.Key = a["bucket"], a["key"]
+		c.Prefix = "env:"
+		if v, ok := a["workspace_key_prefix"]; ok {
+			c.Prefix = v
+		}
+		c.Locked = a["use_lockfile"] == "true" || a["dynamodb_table"] != ""
+	case "remote", "cloud":
+		a, err := values(body, "hostname", "organization")
+		if err != nil {
+			return err
+		}
+		c.Host, c.Org = a["hostname"], a["organization"]
+		content, _, d := body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: "workspaces"}}})
+		if d.HasErrors() || len(content.Blocks) > 1 {
+			return errors.New("invalid workspaces configuration")
+		}
+		if len(content.Blocks) == 0 {
+			return nil
+		}
+		ws := content.Blocks[0].Body
+		a, err = values(ws, "name", "prefix", "project")
+		if err != nil {
+			return err
+		}
+		c.Name, c.Prefix, c.Project = a["name"], a["prefix"], a["project"]
+		attr, _, d := ws.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "tags"}}})
+		if d.HasErrors() {
+			return errors.New("invalid workspace tags")
+		}
+		if tags, ok := attr.Attributes["tags"]; ok {
+			v, ds := tags.Expr.Value(nil)
+			if ds.HasErrors() || v.IsNull() || !v.IsWhollyKnown() || !v.CanIterateElements() {
+				return errors.New("workspace tags must be static")
+			}
+			c.Tags = map[string]string{}
+			for it := v.ElementIterator(); it.Next(); {
+				k, x := it.Element()
+				if x.IsNull() || x.Type() != cty.String {
+					return errors.New("invalid workspace tag")
+				}
+				if k.Type() == cty.String {
+					c.Tags[k.AsString()] = x.AsString()
+				} else {
+					c.Tags[x.AsString()] = ""
+				}
+			}
+		}
+	default:
+		return fmt.Errorf("unsupported backend %q", c.Kind)
+	}
+	return nil
+}
