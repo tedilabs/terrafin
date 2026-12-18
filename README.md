@@ -1,37 +1,80 @@
 # terrafin
 
-A keyboard-driven terminal for Terraform. Compare plans across workspaces,
-apply the ones you reviewed in parallel, and come back to the same run logs
-after closing your terminal. Named after the terrapin.
+Run Terraform across workspaces from one terminal. Plan a whole project,
+compare the changes, then apply just the workspaces you choose in parallel.
+Close the terminal and come back to the same runs with `terrafin --resume`.
 
-## Try a local run
+![The terrafin Runs view shows successful dev and stage applies, two plans still in review and the log of the stage apply.](docs/images/runs.png)
 
-Use Go 1.26 or newer, Terraform CLI 1.16.3 on your PATH and an interactive
-macOS or Linux terminal. Run `make demo` from the checkout. The three sample
-projects use Terraform's built-in `terraform_data` resource. The demo creates
-its own temporary home, local state and session history under `/tmp`.
+Named after the terrapin. Written in Go for macOS and Linux.
 
-1. Press `p` on `api`. Check the four workspace names, then press `Tab` and
+## Try it locally
+
+Use Go 1.26 or newer, Terraform CLI 1.16.3 on your PATH, Git, Make and an
+interactive terminal. From a checkout of this private repository, run
+
+```sh
+make demo
+```
+
+The three sample projects use Terraform's built-in `terraform_data` resource.
+The demo creates its own temporary home, local state and session history
+under `/tmp`. You can complete this exercise without cloud credentials.
+
+1. Press `p` on `api`. Check all four workspace names, then press `Tab` and
    `Enter` to start the plans.
-2. Once all four plans are ready, press `a`. Highlight `dev`, press `Enter` to
+2. When the four plans are ready, press `a`. Highlight `dev`, press `Enter` to
    inspect the plan, then `Space` to include it. Repeat for `stage`.
-3. Press `Tab`. Check that only `api/dev` and `api/stage` appear with three
+3. Press `Tab`. Check that only `api/dev` and `api/stage` appear, with three
    additions in total. Press `Enter` to apply them.
-4. Press `q` to detach. Run the printed `make demo DEMO=…` command to return
+4. Press `q` to detach. Use the printed `make demo DEMO=…` command to return
    to the same sandbox. Running `make demo` alone starts a fresh one.
 
-## Use your own project
+## Work with a real project
 
-Run `make build` and launch `bin/terrafin` from your Terraform directory.
-Add `-a` to discover projects from the Git root, or `--resume` to reopen
-a session. Only run Terraform in projects you trust. Plans can execute
-provider code and access your environment.
+From the checkout, build the binary and add it to this shell's PATH.
 
-## Documentation
+```sh
+make build
+export PATH="$PWD/bin:$PATH"
+terrafin --version
+```
+
+Change to a trusted Terraform directory and choose a scope.
+
+| Command | Opens |
+| --- | --- |
+| `terrafin` | The current directory as one Terraform project |
+| `terrafin -a` or `terrafin --all` | Projects under the Git root, or under the current directory outside Git |
+| `terrafin --resume` | A session picker with saved locations and run history |
+
+Press `?` for shortcuts, `:` for views, `/` to filter, `1` for the explorer
+and `3` for details. In `:runs`, use `/review` to find plans waiting for you.
+See the [terminal guide](docs/tui.md) for approvals, cancellation and recovery.
+
+Terrafin runs the Terraform CLI on your machine. Opening a workspace list
+can contact a backend. Even a plan can execute provider code with access
+to your environment. Treat projects, their dependencies and your terminal
+as trusted. Protect the [local files](docs/architecture.md#storage).
+
+| State storage | Requirements |
+| --- | --- |
+| Local | Existing workspace paths, including Terraform's default layout |
+| S3 | A complete bucket and key plus backend locking |
+| HCP Terraform or Terraform Enterprise | An existing workspace verified in Local mode, Terraform CLI 1.16.3 and local credentials and inputs |
+
+A new session defaults to four concurrent runs, a 30-second lock timeout
+and 30 days of history. [Configure these settings](docs/design.md#configuration)
+in `~/.config/terrafin/config.yaml`, the environment or command-line flags.
+
+**Release status** · Development builds. The [verification record](docs/verification.md)
+covers real local runs, remote backend fixtures and the checks still needed
+before distribution. Use [manual unlock](docs/tui.md#recover-a-remote-lock)
+only after verifying the writer has stopped and the latest state is safe.
+
+## Further reading
 
 - [Product design](docs/design.md) covers discovery, sessions and configuration.
-- [Terminal guide](docs/tui.md) walks through keys, review and state recovery.
 - [Architecture](docs/architecture.md) explains process ownership, scheduling and storage.
-- [Decisions](docs/adr/README.md) record the trade-offs behind the design.
-- [Verification](docs/verification.md) separates CLI experiments from release checks.
+- [Decision records](docs/adr/README.md) document the trade-offs.
 - [Contributing](CONTRIBUTING.md) explains how to test and submit a change.

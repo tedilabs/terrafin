@@ -8,6 +8,7 @@
 | [0002](0002-isolated-workspaces.md) | Isolate working directories and coordinate by physical state | Accepted |
 | [0003](0003-session-daemon.md) | Let a local daemon own sessions, scheduling and history | Accepted |
 | [0004](0004-remote-unlock.md) | Treat remote unlock as an explicit recovery operation | Accepted |
+| [0005](0005-saved-plan-review.md) | Approve individual saved plans once | Accepted |
 
 Accepted records define agreed constraints. Proposed records describe choices
 to validate during development. Implementation status belongs in the release

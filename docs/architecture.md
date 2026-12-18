@@ -28,11 +28,10 @@ same state must wait their turn even when they use different checkouts.
 | Terraform runner | Backend preflight, isolated input, CLI invocation, output parsing and recovery files |
 
 One Go executable runs the TUI and core as separate processes.
-[ADR 0003](adr/0003-session-daemon.md) describes the transport. Version
-the protocol. Scope requests by session, request ID and target. Enforce
-control ownership in the daemon. An accidental duplicate submission should
-return its existing result. Accept neither arbitrary shell strings nor
-client-supplied plan paths.
+[ADR 0003](adr/0003-session-daemon.md) describes the versioned local
+protocol. The daemon grants one controller per session and deduplicates
+submissions by session and request ID. It resolves plan IDs to private files
+it owns. The client cannot supply a plan path or arbitrary shell command.
 
 ## Session lifetime
 
@@ -43,9 +42,14 @@ client-supplied plan paths.
    out of SQLite and logs. Reauthenticate and review after credential failure.
 3. On detach keep navigation context, discard unsubmitted confirmation input,
    and continue approved and queued work.
-4. Resume from a snapshot and read subsequent events by sequence. Show history
-   if the original root is missing. Use current credentials for new requests.
-   Replan when the execution environment no longer matches.
+4. Resume from a snapshot. Poll with the current session and revision
+   to skip unchanged snapshots. Page through events separately, up to
+   500 after a sequence number. History stays available if the root is
+   missing. New requests use the new terminal's credentials. Changed
+   execution inputs require a new plan.
+5. After 30 idle seconds with no clients, work or pending reviews, the
+   daemon exits. The next invocation reopens the database. Approval
+   details live only in memory.
 
 ## Scheduling example
 
@@ -64,10 +68,12 @@ Resolve [CLI and server identities](adr/0001-local-execution.md), then derive
 Record the confirmed targets and preflight results before dispatch. Never
 add new workspaces to an existing group. Reject a changed or missing target.
 
-Use [`workspace list -json`](https://developer.hashicorp.com/terraform/cli/commands/workspace/list)
-where available, without an inherited `TF_WORKSPACE`. For HCP and TFE query
-existing targets and render a fixed name as one row. Treat unrecognized
-output as an error.
+Local projects read workspace directories directly. S3 uses
+[`workspace list -json`](https://developer.hashicorp.com/terraform/cli/commands/workspace/list)
+after initialization without a selected `TF_WORKSPACE`. This avoids
+creating an empty state when a named workspace disappears. Hosted
+projects query existing workspaces through the API. A fixed name yields
+one row. Ambiguous or incomplete listings fail the operation.
 
 ## Plans and approvals
 
@@ -86,10 +92,11 @@ Build [an argument vector](https://pkg.go.dev/os/exec), isolating externally
 injected CLI arguments, workspace and data directory settings and debugging
 flags. Supply validated `-target` or `-replace` only at planning time.
 
-Bind approvals to the session, physical state, saved plan digest, source,
-inputs, CLI, action and targets. Invalidate on changes, expiration or a write
-to the same state. Respect Terraform's stale plan rejection. Never replace
-a missing or failed plan with an automatically applied new plan.
+[A review](adr/0005-saved-plan-review.md) binds the session, physical state,
+saved plan digest, source, execution environment, CLI version, action and
+targets. These checks do not pin the contents of an executable or guarantee
+that external resources remain unchanged. Terraform can reject a stale plan.
+Terrafin never substitutes a new plan during apply.
 
 ## Cancellation and interrupted work
 
@@ -102,8 +109,9 @@ a missing or failed plan with an automatically applied new plan.
  state write failure ────────────> recovery required
 ```
 
-A plan run finishes before approval. Review belongs to the target. A group
-keeps separate counts for failures, completed, canceled, clean and pending work.
+A plan releases its slot when it is clean, ends in an error or enters
+`review`. Approval consumes it (`used`) and creates a separate queued run.
+A review can instead end as `stale`, `expired` or `canceled`.
 
 - Remove queued jobs before spawning. Canceling an unapproved plan discards it.
 - Send one `SIGINT` to the selected Terraform process. Drain output and wait
@@ -111,9 +119,11 @@ keeps separate counts for failures, completed, canceled, clean and pending work.
   Preserve success if the process already finished.
 - Cancellation does not roll changes back. Recheck state and reconcile an
   ambiguous result before further writes.
-- On daemon failure mark in-flight work interrupted. Never kill a process
-  from a stale PID alone. Inspect children and locks before allowing writes.
-  Queued work loses its environment and must not replay on restart.
+- On daemon restart, in-flight work becomes `interrupted`. A child process
+  can outlive its owner. The core leaves uncertain directories in place
+  and blocks conflicting work except state reads and manual unlock until
+  [reconciliation](tui.md#reconcile-an-interrupted-run). Queued work loses
+  its environment and is canceled. Pending reviews expire.
 
 ## State and recovery
 
@@ -139,20 +149,24 @@ keeps separate counts for failures, completed, canceled, clean and pending work.
 | Path under `~/.local/state/terrafin/` | Contents | Lifetime |
 | --- | --- | --- |
 | `terrafin.db` | Sessions, targets, groups, attempts and sanitized events | 30 days since last activity by default. Protect attached, busy and unresolved sessions |
-| `work/<run-id>/` | Private source, initialized data and saved plan | Dispose after use. Start approved changes within one hour of planning. Retain through apply |
-| `recovery/<session-id>/<run-id>/` | Pre-mutation backup or `errored.tfstate` | Independent of logs. Preserve until recovery is verified |
+| `work/<session-id>-<run-id>/` | `source/`, `data/` and a possible `plan.tfplan` | Uses the original review run ID through apply. Disposed after use or expiry unless recovery needs it |
+| `work/run-*/` | Temporary copies for discovery | Removed after lookup |
+| `recovery/backup-*/before.tfstate` | State before a move or forget, plus a CLI backup where applicable | Retained separately from session history |
+| `recovery/upload-*/errored.tfstate` | State rescued after a failed upload | Retained until the operator verifies recovery and removes the file |
 
-Use owner-only directories (`0700`) and files (`0600`).
+The state directory is owner-only (`0700`). The database and rescued state
+are `0600`. Executable inputs retain owner execute permission in the copy.
 [Plans and state](https://developer.hashicorp.com/terraform/language/manage-sensitive-data)
 can contain cleartext secrets. Expire invalid plans and check for interrupted
 work and recovery files before cleaning temporary directories on restart.
 
-Log sequence, run ID, time, phase and allowlisted information from
+Logs include the sequence, run ID, time and selected information from
 [Terraform events](https://developer.hashicorp.com/terraform/internals/machine-readable-ui).
-Avoid raw output values, provider payloads, provisioner output, secrets and
-terminal escape sequences. State explicitly when output is withheld.
-Persist before delivery and resume by sequence. If writes fail, stop accepting
-new work, keep draining children and report incomplete history.
+The event formatter omits output values, provider payloads and provisioner
+output. Paths, workspace names, resource addresses, lock IDs and recovery
+locations can still identify infrastructure. Restrict access to the whole
+directory. If the journal fails, the scheduler refuses new work, cancels
+queued jobs and continues draining running processes. History may be incomplete.
 
 On a failed upload, rescue the recovery file before removing its directory.
 Preserve that directory if rescue fails. Show the location, result and target.

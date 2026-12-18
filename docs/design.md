@@ -30,26 +30,28 @@ has workspaces `default`, `dev` and `prod`.
 | `terrafin -a` or `terrafin --all` | Recursively from the Git worktree root, or the current directory outside Git | Projects |
 | `terrafin --resume` | Existing sessions, without scanning the caller's path | Sessions, then the saved view |
 
-Reject `--all --resume`. Canceling the picker or finding no sessions never
-creates a session. Use `git rev-parse --show-toplevel` for linked worktrees
-and submodules. If Git itself is unavailable, show the fallback path.
+A resume request cannot include `--all`. Canceling the picker or finding no
+sessions leaves history untouched. Terrafin asks Git for the worktree root
+with `git rev-parse --show-toplevel`, including in linked worktrees and
+submodules. If Git is unavailable, the UI shows the fallback path.
 
-- In single-project mode keep the current directory visible even if there
-  is no valid configuration. Explain why execution is unavailable.
-- In all-project mode include the root and keep descending after matches.
-  A directory with a direct `.tf` or `.tf.json` file is a candidate.
-  Ignore editor scratch files, `.git`, `.terraform` and `terraform.tfstate.d`.
-  Do not follow directory symlinks.
-- Mark explicit backends and `cloud` configurations as projects. A directory
-  without either may be a reusable module or a local root. Keep it visible
-  and require an explicit choice before running it. Never hide a directory
-  just because its name is `modules` or `examples`.
-- Deduplicate canonical paths, display sorted relative paths and report
-  unreadable directories, syntax problems and missing initialization in place.
-  An empty result shows the search root and a reload hint.
-- Scanning files must never run provider code or scripts from a repository.
-  Opening a project loads its workspaces. A failed lookup is an error, never
-  a fabricated `default` workspace.
+- Single-project mode keeps the current directory visible and reports
+  problems even if it contains no valid configuration.
+- All-project mode includes the root and keeps descending after matches.
+  Each directory containing a direct `.tf` or `.tf.json` file appears once.
+  The scan skips hidden and editor backup configuration files, `.git`,
+  `.terraform`, `terraform.tfstate.d` and directory symlinks.
+- Explicit backends and `cloud` configurations identify projects. A directory
+  without either may be a reusable module or a local root. It remains
+  visible as a candidate, even under `modules` or `examples`. Confirm its
+  role before using it as a root.
+- Relative paths are sorted. A project can report a read or syntax error
+  alongside valid siblings. An empty result shows the scope and a reload hint.
+- The initial scan is static. Explicit local backends with the default
+  workspace directory can preview names and counts. Previews grant no
+  permission to execute. Opening a project loads its workspaces, which
+  can initialize an isolated backend or make API requests. A failed
+  lookup stops the action.
 
 ## Sessions, groups and runs
 
@@ -66,8 +68,11 @@ run once per project. A retry preserves the old run and creates a new one.
 New terminals create independent sessions even in the same directory.
 Changing views keeps the same session ID. Closing the terminal detaches the
 UI while submitted work continues. Review pauses until a user approves.
-Resuming restores the original paths, view and logs. A missing directory
-leaves history available without substituting a different working directory.
+A clean detach remembers the current view, project, workspace and run.
+State details reopen at the workspace list. Resuming restores the original
+paths and logs. A missing directory leaves history accessible. One terminal
+can submit work per session. Other attached terminals can follow along
+read-only.
 
 ## Execution boundaries
 
@@ -76,13 +81,19 @@ Terraform and providers run on this computer for every supported backend.
 | State location | Precondition |
 | --- | --- |
 | Local file | Resolved original state path |
-| [S3](https://developer.hashicorp.com/terraform/language/backend/s3) | Known object key and backend locking |
-| [HCP Terraform or Terraform Enterprise](https://developer.hashicorp.com/terraform/cloud-docs/workspaces/settings) | Verified Local execution mode, with either `cloud` or the `remote` backend |
+| [S3](https://developer.hashicorp.com/terraform/language/backend/s3) | Explicit bucket and key, native `use_lockfile` or configured DynamoDB locking |
+| [HCP Terraform or Terraform Enterprise](https://developer.hashicorp.com/terraform/cloud-docs/workspaces/settings) | Verified Local execution mode, `cloud` or `remote` configuration, Terraform CLI 1.16.3 |
 
-Show both names when they differ, for example `prod → network-prod`.
-Supply Local-mode credentials and inputs locally. Remote, Agent, inaccessible
-and unknown modes cannot run. Explain excluded targets before confirming a
-batch. Never change the server's execution mode.
+Hosted workspaces display both names when they differ, for example
+`prod → network-prod`. Supply [credentials](adr/0001-local-execution.md#hcp-and-tfe-preflight)
+and inputs locally. Remote, Agent, inaccessible and unknown modes cannot
+run. The UI explains exclusions before confirmation. Terrafin leaves the
+server's execution mode unchanged.
+
+The CLI still loads its normal variable files and `TF_VAR_*` inputs.
+Terrafin passes `<CLI-workspace>.tfvars` explicitly if present. In the
+example above the additional file is `prod.tfvars`. For a fixed-name
+`remote` backend the CLI name is `default`.
 
 - The same plan, apply, refresh and destroy keys work on one workspace,
   a selection or an entire project. Expand the full list for project commands,
@@ -90,8 +101,9 @@ batch. Never change the server's execution mode.
 - Serialize jobs that use the same state across sessions. Keep Terraform's
   native locking enabled. [Manual unlock](adr/0004-remote-unlock.md) is a
   single-target recovery operation with its own confirmation.
-- Review saved plans for normal, refresh-only and destroy changes. Invalidate
-  stale approvals. A failed or canceled run does not undo completed changes.
+- [Review saved plans](adr/0005-saved-plan-review.md) for normal,
+  refresh-only and destroy changes. Approval is single-use. A failed
+  or canceled run does not undo completed changes.
 - Support address inspection, moves, removal from state and deletion of empty
   workspaces. Keep these separate from [destroying infrastructure](tui.md#state).
 
