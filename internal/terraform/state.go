@@ -94,6 +94,8 @@ func masked(v any) bool {
 	return true
 }
 
+var ErrUnlockUncertain = errors.New("unlock may be partial. Check both locks in S3 and DynamoDB before continuing")
+
 var remoteID = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 
 func (r Runner) prepareState(ctx context.Context, v *Review) (Outcome, error) {
@@ -114,8 +116,17 @@ func (r Runner) prepareState(ctx context.Context, v *Review) (Outcome, error) {
 			return Outcome{}, errors.New("a remote workspace and exact lock ID are required")
 		}
 		v.Expires = time.Now().Add(time.Minute)
-		v.Body = "Unlocking while a writer is active can corrupt state.\n\n" + t.Location + "\nLock ID: " + j.Destination +
-			"\n\nVerify the lock owner has stopped and the latest state is safe. Terraform will verify the ID. The failed run will not restart."
+		v.Body = "Unlocking while a writer is active can corrupt state.\n\n" + t.Location + "\nLock ID: " + j.Destination
+		if w.conf.Lockfile {
+			v.Body += "\nS3 lockfile: " + t.Location + ".tflock"
+		}
+		if w.conf.LockTable != "" {
+			v.Body += "\nDynamoDB table: " + w.conf.LockTable
+			if w.conf.Lockfile {
+				v.Body += "\n\nVerify the same ID on both locks. Terraform can release one even if the other fails."
+			}
+		}
+		v.Body += "\n\nVerify the lock owner has stopped and the latest state is safe. Terraform will verify the ID. The failed run will not restart."
 		v.Challenge = "unlock " + t.Label()
 		return Outcome{Review: v}, nil
 	}
@@ -239,6 +250,10 @@ func (r Runner) commitState(ctx context.Context, v *Review, log Log) (out Outcom
 			err = r.changeHosted(ctx, v)
 		} else {
 			_, err = r.capture(ctx, v.work, t.Workspace, "force-unlock", "-force", j.Destination)
+			// Terraform checks and releases the two locks independently.
+			if err != nil && v.work.conf.Lockfile && v.work.conf.LockTable != "" {
+				return out, fmt.Errorf("%w. %w", ErrUnlockUncertain, err)
+			}
 		}
 		if err == nil {
 			log("Lock released. Verify state before planning again")

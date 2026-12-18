@@ -79,6 +79,11 @@ func (s *objects) lock(key, id string) {
 
 func s3Runner(t *testing.T) (Runner, string, *objects) {
 	t.Helper()
+	return s3Backend(t, true, "")
+}
+
+func s3Backend(t *testing.T, lockfile bool, dynamoURL string) (Runner, string, *objects) {
+	t.Helper()
 	r, root := cli(t)
 	// A remote fixture must start without the local CLI workspace metadata.
 	if err := os.RemoveAll(root + "/terraform.tfstate.d"); err != nil {
@@ -88,13 +93,19 @@ func s3Runner(t *testing.T) (Runner, string, *objects) {
 	server := httptest.NewServer(s)
 	t.Cleanup(server.Close)
 	r.Env = append(r.Env, "AWS_ACCESS_KEY_ID=fake", "AWS_SECRET_ACCESS_KEY=fake", "AWS_EC2_METADATA_DISABLED=true")
+	table, endpoint := "", ""
+	if dynamoURL != "" {
+		table = `dynamodb_table = "locks"`
+		endpoint = fmt.Sprintf(", dynamodb = %q", dynamoURL)
+	}
 	write(t, root, "backend.tf", fmt.Sprintf(`terraform {
  backend "s3" {
   bucket = "test-bucket"
   key = "network.tfstate"
   region = "us-east-1"
-  use_lockfile = true
-  endpoints = { s3 = %q }
+  use_lockfile = %t
+  %s
+  endpoints = { s3 = %q%s }
   skip_credentials_validation = true
   skip_region_validation = true
   skip_requesting_account_id = true
@@ -102,7 +113,7 @@ func s3Runner(t *testing.T) (Runner, string, *objects) {
   skip_s3_checksum = true
   use_path_style = true
  }
-}`, server.URL))
+}`, lockfile, table, server.URL, endpoint))
 	return r, root, s
 }
 

@@ -90,6 +90,7 @@ preflight, the test transport routes the API to the fixture as well.
 | Fixture | What was observed |
 | --- | --- |
 | S3 with native lockfiles | Parallel plans and applies wrote separate workspace keys. Listing did not create state. Stale workspaces and changed lock nonces were rejected. Unlock left unrelated locks intact. |
+| S3 with DynamoDB | Terraform released a matching table lock and also a matching pair with native S3 locking. Mismatched IDs left the changed lock intact but could release its counterpart. Terrafin marked a failed dual unlock for reconciliation. The state and an unrelated lock were unchanged. |
 | Rejected S3 uploads | Independent failed writes produced separate private `errored.tfstate` files. If moving a file failed, its original directory survived. |
 | HCP Terraform and Terraform Enterprise | Cloud tags, remote prefixes and both fixed-name forms resolved their expected targets. The service received no remote run requests. Checks exercised pagination, permissions, Local mode, identity, changed credentials, lock holder and state version. |
 

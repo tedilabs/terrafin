@@ -20,7 +20,8 @@ type Config struct {
 	Modules                  []string
 	Path, WorkspaceDir       string
 	Bucket, Key, Prefix      string
-	Locked                   bool
+	Lockfile                 bool
+	LockTable                string
 	Host, Org, Name, Project string
 	Tags                     map[string]string
 }
@@ -147,7 +148,7 @@ func (c *Config) readBackend(body hcl.Body) error {
 		if v, ok := a["workspace_key_prefix"]; ok {
 			c.Prefix = v
 		}
-		c.Locked = a["use_lockfile"] == "true" || a["dynamodb_table"] != ""
+		c.Lockfile, c.LockTable = a["use_lockfile"] == "true", a["dynamodb_table"]
 	case "remote", "cloud":
 		a, err := values(body, "hostname", "organization")
 		if err != nil {

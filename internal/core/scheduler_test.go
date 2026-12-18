@@ -415,3 +415,32 @@ func TestChangedWorkspaceFileNeedsReload(t *testing.T) {
 		t.Fatal("missing input reload hint")
 	}
 }
+
+func TestUncertainUnlockBlocksOtherSessions(t *testing.T) {
+	z := setup(t)
+	a, b := z.client("operator", 1), z.client("viewer", 1)
+	z.send(a, "preview", z.job(0, tf.Unlock))
+	z.next().done <- nil
+	z.wait(a, 1, Pending)
+	if _, err := a.Inspect(1); err != nil {
+		t.Fatal(err)
+	}
+	item := Choice{ID: 1, Challenge: "challenge", WriterStopped: true}
+	if _, err := a.Approve(Approval{Request: "confirm", Confirmed: true, Items: []Choice{item}}); err != nil {
+		t.Fatal(err)
+	}
+	z.next().done <- tf.ErrUnlockUncertain
+	if !z.wait(a, 2, Failed).Unresolved {
+		t.Fatal("failed dual unlock did not require reconciliation")
+	}
+	plan := z.job(0, tf.Plan)
+	if _, err := b.Submit(t.Context(), Batch{Request: "blocked", Jobs: []tf.Job{plan}}); err == nil {
+		t.Fatal("second session could plan over uncertain locks")
+	}
+	if err := a.Resolve(2, "checked 2"); err != nil {
+		t.Fatal(err)
+	}
+	z.send(b, "after", plan)
+	z.next().done <- nil
+	z.wait(b, 1, Pending)
+}
