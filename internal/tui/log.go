@@ -47,7 +47,7 @@ func (m *model) logPreview(r row, w int) (string, []string) {
 			text = strings.Replace(text, run.Job.Target.Location, location(run.Job.Target), 1)
 		}
 		prefix := e.Time.Local().Format("15:04:05") + "  "
-		for _, line := range wrap(text, w-10) {
+		for _, line := range wrapText(text, w-10, true) {
 			v.lines = append(v.lines, prefix+line)
 			prefix = "          "
 		}

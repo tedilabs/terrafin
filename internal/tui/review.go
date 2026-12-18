@@ -300,11 +300,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 			c.put(pos, y, inputs-1, file, muted.Background(bg))
 			pos += inputs
 		}
-		cs := base
-		if run != nil && run.Counts.RemovesBindings() {
-			cs = red
-		}
-		c.put(pos, y, 13, changes, cs.Background(bg))
+		c.changes(pos, y, 13, changes, bg)
 		c.put(pos+14, y, 11, status, color(status).Background(bg))
 		if wide {
 			c.put(pos+26, y, 11, expiry, muted.Background(bg))
