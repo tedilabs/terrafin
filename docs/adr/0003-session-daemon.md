@@ -1,6 +1,6 @@
 # ADR 0003 · A local daemon owns sessions and runs
 
-2026-12-19 · Proposed · [Index](README.md)
+2026-12-19 · Accepted · [Index](README.md)
 
 ## Context
 

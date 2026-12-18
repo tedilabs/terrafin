@@ -1,0 +1,250 @@
+package daemon
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net"
+	"net/rpc"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/tedilabs/terrafin/internal/core"
+)
+
+func Dir(home string) string { return filepath.Join(home, ".local", "state", "terrafin") }
+
+func socket(dir string) (string, error) {
+	if err := core.PrivateDir(dir); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "core.sock")
+	// macOS has a 104-byte sun_path. Long home paths still need a private
+	// socket. The directory hash keeps separate homes and test runs apart.
+	if len(path) > 100 {
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return "", err
+		}
+		short := fmt.Sprintf("/tmp/terrafin-%d-%.16x", os.Geteuid(), sha256.Sum256([]byte(real)))
+		if err := core.PrivateDir(short); err != nil {
+			return "", err
+		}
+		path = filepath.Join(short, "core.sock")
+	}
+	return path, nil
+}
+
+func lock(ctx context.Context, path string, wait bool) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
+		f.Close()
+		return nil, errors.New("unsafe daemon lock")
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !wait || !errors.Is(err, syscall.EWOULDBLOCK) {
+			f.Close()
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			f.Close()
+			return nil, ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+func checkSocket(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode() != os.ModeSocket|0600 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
+		return fmt.Errorf("unsafe local socket %s", path)
+	}
+	return nil
+}
+
+func connect(path string, env []string) (*Client, error) {
+	if err := checkSocket(path); err != nil {
+		return nil, err
+	}
+	conn, err := net.DialTimeout("unix", path, 2*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	server := rpc.NewClient(conn)
+	if err = server.Call("Core.Hello", Greeting{protocol, env}, &struct{}{}); err != nil {
+		server.Close()
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return &Client{server}, nil
+}
+
+func missing(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
+}
+
+func Dial(ctx context.Context, home string, env []string) (*Client, error) {
+	dir := Dir(home)
+	path, err := socket(dir)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	guard, err := lock(ctx, filepath.Join(dir, "launch.lock"), true)
+	if err != nil {
+		return nil, err
+	}
+	defer guard.Close()
+	if cl, e := connect(path, env); !missing(e) {
+		return cl, e
+	}
+	if err := launch(ctx, home); err != nil {
+		return nil, err
+	}
+	return connect(path, env)
+}
+
+const HiddenCommand = "__daemon"
+
+func launch(ctx context.Context, home string) error {
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	cmd := exec.Command(bin, HiddenCommand)
+	cmd.Dir = "/"
+	cmd.Env = []string{"HOME=" + home, "TERRAFIN_NOTIFY=3"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.ExtraFiles = []*os.File{w}
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
+		return err
+	}
+	go cmd.Wait()
+	ready := make(chan string, 1)
+	go func() {
+		scan := bufio.NewScanner(r)
+		if scan.Scan() {
+			ready <- scan.Text()
+		} else {
+			ready <- "daemon stopped before startup"
+		}
+	}()
+	select {
+	case msg := <-ready:
+		if msg != "ready" {
+			return errors.New(msg)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Background is the entry point in the detached copy of this executable.
+func Background(home string, idle time.Duration) error {
+	if os.Getenv("TERRAFIN_NOTIFY") != "3" {
+		return errors.New("start terrafin from a terminal")
+	}
+	pipe := os.NewFile(3, "startup")
+	if pipe == nil {
+		return errors.New("missing startup pipe")
+	}
+	syscall.Umask(0077)
+	notify := func(msg string) { fmt.Fprintln(pipe, msg); pipe.Close() }
+	started := false
+	err := serve(Dir(home), idle, func() { started = true; notify("ready") })
+	if !started {
+		notify(fmt.Sprint(err))
+	}
+	return err
+}
+
+func serve(dir string, idle time.Duration, ready func()) error {
+	path, err := socket(dir)
+	if err != nil {
+		return err
+	}
+	owner, err := lock(context.Background(), filepath.Join(dir, "daemon.lock"), false)
+	if err != nil {
+		return fmt.Errorf("cannot acquire daemon lock: %w", err)
+	}
+	defer owner.Close()
+	if err = checkSocket(path); err == nil {
+		if err = os.Remove(path); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	c, err := core.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	if err = os.Chmod(path, 0600); err != nil {
+		return err
+	}
+	ready()
+	var active atomic.Int64
+	var quiet time.Time
+	last := time.Now()
+	for {
+		_ = l.SetDeadline(last.Add(time.Second))
+		conn, err := l.AcceptUnix()
+		if err == nil {
+			active.Add(1)
+			quiet = time.Time{}
+			go func() { defer active.Add(-1); serveConn(c, conn) }()
+		} else if !errors.Is(err, os.ErrDeadlineExceeded) {
+			return err
+		}
+		now := time.Now()
+		if now.Sub(last) < time.Second {
+			continue
+		}
+		last = now
+		c.Tick(now)
+		if active.Load() != 0 || !c.Idle() {
+			quiet = time.Time{}
+			continue
+		}
+		if quiet.IsZero() {
+			quiet = now
+		}
+		if now.Sub(quiet) >= idle {
+			return nil
+		}
+	}
+}
