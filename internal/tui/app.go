@@ -71,6 +71,7 @@ type model struct {
 	jumpRun          int
 	logID, logFilter string
 	events           []core.Event
+	formatted        formattedLog
 	reading          bool
 	scroll, limit    int
 	follow           bool
@@ -265,6 +266,7 @@ func (m *model) readLog() {
 		m.logID = key
 		m.logFilter = ""
 		m.events = nil
+		m.formatted = formattedLog{}
 		m.scroll = 0
 		m.follow = true
 	}
