@@ -96,7 +96,7 @@ func masked(v any) bool {
 
 var remoteID = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 
-func (r Runner) prepareState(ctx context.Context, v *Review, log Log) (Outcome, error) {
+func (r Runner) prepareState(ctx context.Context, v *Review) (Outcome, error) {
 	j := v.Job
 	t := j.Target
 	w := v.work
@@ -107,9 +107,6 @@ func (r Runner) prepareState(ctx context.Context, v *Review, log Log) (Outcome, 
 			return Outcome{}, err
 		}
 		rows, err := resources(b)
-		if err == nil {
-			log(fmt.Sprintf("Read %d state resources", len(rows)))
-		}
 		return Outcome{Resources: rows}, err
 	}
 	if j.Action == Unlock {

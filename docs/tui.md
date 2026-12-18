@@ -114,6 +114,9 @@ not mark sensitive may be visible. Treat the terminal as private.
 | `a` / `d` | Review targeted changes | Follow with a full plan to catch omitted changes |
 | `R` | Plan replacement | Inspect which objects Terraform will destroy and recreate |
 
+Pressing `Esc` at the final confirmation leaves the preview pending in
+Runs. Press `Enter` on it to inspect again or `c` to discard it explicitly.
+
 Move and forget create a [recovery copy](architecture.md#storage) before
 writing. Coordinate with other operators. A second writer can intervene
 between a preview and the CLI taking its lock. Reload stale state with `s`.

@@ -25,7 +25,9 @@ dependencies before the tests start.
 It starts inside a nested Git directory at 80×24, plans all three workspaces,
 inspects and includes one plan, then verifies the selected and untouched
 state paths. It detaches, resumes at 118×29, checks the parent plan and log
-filter, discards both remaining reviews and waits for daemon shutdown. Allow
+filter and discards both remaining plan reviews. It then opens the selected
+workspace, previews a state removal and verifies that discarding it leaves
+the exact state file intact. Finally it waits for daemon shutdown. Allow
 about a minute. If a run fails with a live daemon, inspect the temporary path
 in the failure message before removing any files.
 

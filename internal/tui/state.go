@@ -148,6 +148,14 @@ func (m *model) observeState() {
 		m.state.stale = true
 		m.state.resources = nil
 	}
+	if p := m.dialog; p != nil && p.pending != 0 {
+		r := m.snap.Session.Run(p.pending)
+		if r == nil || r.Status != core.Pending || !m.now.Before(p.deadline) {
+			m.dialog = nil
+			m.notice(fmt.Sprintf("Review #%d is no longer pending · check Runs", p.pending))
+		}
+		return
+	}
 	if m.dialog == nil || m.dialog.monitor == 0 {
 		return
 	}
@@ -229,6 +237,7 @@ func (m *model) stateConfirmation(r *core.Run, info core.Details) {
 	p := m.dialog
 	p.challenge = info.Challenge
 	p.deadline = r.Expires
+	p.pending = r.ID
 	if j.Action == tf.Unlock {
 		p.ownerCheck = true
 		p.warning = "A live writer can corrupt state"

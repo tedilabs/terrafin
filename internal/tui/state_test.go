@@ -114,3 +114,41 @@ func TestWorkspaceDeletionControls(t *testing.T) {
 		t.Fatal("viewer could delete")
 	}
 }
+
+func TestBackFromStateReviewKeepsItPending(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {112, 27}} {
+		m := sample()
+		addPlans(m, tf.Forget, 2)
+		m.view = runs
+		m.cursor[runs] = "1"
+		run := m.snap.Session.Run(1)
+		m.stateConfirmation(run, core.Details{Challenge: "forget network/default"})
+		m.send = func(r d.Request, _ func(d.Response, error)) {
+			t.Fatalf("unexpected request %s", r.Op)
+		}
+		if view := render(t, m, size[0], size[1]); !strings.Contains(view, "Esc Keep pending") {
+			t.Error("missing escape outcome")
+		}
+		typeText(m, "forget network/default")
+		press(m, tcell.KeyTab)
+		press(m, tcell.KeyEsc)
+		row, ok := m.current(false)
+		view := render(t, m, size[0], size[1])
+		if m.dialog != nil || !ok || row.run != run || run.Status != core.Pending || !strings.Contains(view, "#1 pending") || !strings.Contains(view, "c Discard") {
+			t.Fatal("Escape should leave the selected review available with a discard hint")
+		}
+	}
+}
+
+func TestInvalidatedStateReviewClosesPrompt(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Move, 1)
+	m.view = runs
+	r := m.snap.Session.Run(1)
+	m.stateConfirmation(r, core.Details{Challenge: "move network/default"})
+	r.Status = core.Stale
+	m.observeState()
+	if m.dialog != nil || !strings.Contains(m.banner, "#1") || !strings.Contains(m.banner, "no longer pending") {
+		t.Fatal("stale confirmation still visible")
+	}
+}

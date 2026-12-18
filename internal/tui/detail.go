@@ -27,10 +27,7 @@ func (m *model) body(r row) (string, string) {
 		title := "Project  /  " + name(p)
 		var lines []string
 		if n := m.workspaceCount(r); n >= 0 {
-			title += fmt.Sprintf(" · %d workspace", n)
-			if n != 1 {
-				title += "s"
-			}
+			title += " · " + countLabel(n, "workspace")
 			names := p.Preview
 			if targets, ok := s.Workspaces[p.Path]; ok {
 				names = make([]string, len(targets))
