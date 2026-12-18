@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,9 +17,10 @@ import (
 )
 
 type Runner struct {
-	Data    string
-	Env     []string
-	Timeout time.Duration
+	Data      string
+	Env       []string
+	Timeout   time.Duration
+	transport http.RoundTripper
 }
 
 type Target struct {
@@ -56,19 +58,23 @@ func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
 		if err = r.init(ctx, w, ""); err == nil {
 			names, err = r.names(ctx, w)
 		}
+	case "cloud", "remote":
+		h, e := r.hosted(c)
+		if e != nil {
+			return nil, e
+		}
+		targets, e := h.list(ctx, root)
+		for i := range targets {
+			targets[i].Current = targets[i].Current || r.selected(root) == targets[i].Workspace
+		}
+		return targets, e
 	default:
 		return nil, fmt.Errorf("unsupported backend %q", c.Kind)
 	}
 	if err != nil {
 		return nil, err
 	}
-	current := "default"
-	if b, e := os.ReadFile(filepath.Join(root, ".terraform", "environment")); e == nil {
-		current = strings.TrimSpace(string(b))
-	}
-	if ws := r.get("TF_WORKSPACE"); ws != "" {
-		current = ws
-	}
+	current := r.selected(root)
 	var targets []Target
 	for _, name := range names {
 		t, e := targetFor(root, c, name)
@@ -79,6 +85,17 @@ func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
 		targets = append(targets, t)
 	}
 	return targets, nil
+}
+
+func (r Runner) selected(root string) string {
+	current := "default"
+	if b, e := os.ReadFile(filepath.Join(root, ".terraform", "environment")); e == nil {
+		current = strings.TrimSpace(string(b))
+	}
+	if ws := r.get("TF_WORKSPACE"); ws != "" {
+		current = ws
+	}
+	return current
 }
 
 func checkS3(c project.Config) error {
@@ -186,6 +203,14 @@ func (r Runner) init(ctx context.Context, w work, ws string) error {
 func (r Runner) verify(ctx context.Context, t Target, w work) error {
 	c, err := project.Inspect(t.Root)
 	if err != nil {
+		return err
+	}
+	if t.Hosted() {
+		h, e := r.hosted(c)
+		if e != nil {
+			return e
+		}
+		_, err = h.verify(ctx, t)
 		return err
 	}
 	resolved, err := targetFor(t.Root, c, t.Workspace)
