@@ -136,7 +136,7 @@ func TestTerminalWorkflow(t *testing.T) {
 	detach()
 	must("new-session", "-d", "-s", "ui", "-x", "118", "-y", "29", "-c", home, bin, "--resume")
 	show("", "harbor")
-	show("Enter", "apply #2")
+	show("/ harbor Enter Enter", "apply #2")
 	show("3 / Succeeded Enter", "/Succeeded")
 	show("Escape", "Applying the reviewed plan")
 	show("Escape", "/review 2 pending")
@@ -145,6 +145,18 @@ func TestTerminalWorkflow(t *testing.T) {
 	show("Tab Enter", "1/4")
 	show("c", "Discard review")
 	show("Tab Enter", "No matches")
+	show("Escape", "2 Runs · 4")
+	show("g", "apply #2")
+	show("C-w", "Workspace  /  dev")
+	show("s", "terraform_data.replica")
+	show("D", "Esc Keep pending")
+	show("Escape", "pending · Enter Inspect · c Discard")
+	show("c", "Discard review")
+	show("Tab Enter", "Review discarded")
+	after, err := os.ReadFile(filepath.Join(root, "terraform.tfstate.d/dev/terraform.tfstate"))
+	if err != nil || !bytes.Equal(state, after) {
+		t.Fatal("dismissing a forget preview changed the state", err)
+	}
 	detach()
 	wait(func() bool {
 		_, err := os.Lstat(filepath.Join(daemon.Dir(home), "core.sock"))

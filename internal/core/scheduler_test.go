@@ -294,7 +294,9 @@ func TestExpiryAndPrivacy(t *testing.T) {
 	a := z.client("ENV_SECRET", 1)
 	z.send(a, "read", z.job(0, tf.State))
 	z.next().done <- nil
-	z.wait(a, 1, Succeeded)
+	if run := z.wait(a, 1, Succeeded); run.Result != "Read 1 resource" {
+		t.Fatal(run.Result)
+	}
 	d, err := a.Inspect(1)
 	if err != nil || len(d.Resources) != 1 {
 		t.Fatal(d, err)

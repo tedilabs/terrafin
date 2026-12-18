@@ -387,3 +387,13 @@ func TestReviewDistinguishesForgetFromDestroy(t *testing.T) {
 		t.Fatal("final approval lost the state removal")
 	}
 }
+
+func TestSinglePlanReviewLabel(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 1)
+	m.view = runs
+	typeText(m, "a")
+	if !strings.Contains(render(t, m, 80, 24), "1 target  ·  0 included") {
+		t.Fatal("expected a single target")
+	}
+}

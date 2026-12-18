@@ -174,7 +174,10 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		if t.job.Action == tf.State {
 			c.resources[t.key] = out.Resources
 			c.forgetResources(s)
-			r.Result = fmt.Sprintf("%d resources", len(out.Resources))
+			r.Result = fmt.Sprintf("Read %d resource", len(out.Resources))
+			if len(out.Resources) != 1 {
+				r.Result += "s"
+			}
 		}
 		if t.review != nil && t.job.Action == tf.Delete {
 			for _, session := range c.sessions {

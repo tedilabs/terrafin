@@ -157,7 +157,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		return result, err
 	}
 	if j.Action.IsState() {
-		return r.prepareState(ctx, v, log)
+		return r.prepareState(ctx, v)
 	}
 	file := filepath.Join(w.dir, "plan.tfplan")
 	args := []string{"plan", "-json", "-input=false", "-detailed-exitcode", "-lock-timeout=" + r.Timeout.String(), "-out=" + file}
@@ -200,7 +200,6 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	}
 	if code == 0 {
 		result.Clean = true
-		log("No changes")
 		return result, nil
 	}
 	v.planHash, err = digest(file)
@@ -218,7 +217,6 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		v.Challenge = "apply " + t.Label()
 	}
 	result.Review = v
-	log("Saved plan ready for review")
 	return result, nil
 }
 

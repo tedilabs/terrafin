@@ -124,6 +124,13 @@ func (m *model) draw(s tcell.Screen) {
 	m.footer(c)
 }
 
+func countLabel(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
+}
+
 func (m *model) header(c canvas) {
 	s := m.snap.Session
 	x := c.put(1, 0, 12, " terrafin ", teal.Bold(true).Reverse(true)) + 2
@@ -174,12 +181,7 @@ func (m *model) header(c canvas) {
 		if m.scan {
 			badge("Rescanning…", teal)
 		} else {
-			n := len(s.Runs)
-			label := fmt.Sprintf("%d runs", n)
-			if n == 1 {
-				label = "1 run"
-			}
-			badge(label, muted)
+			badge(countLabel(len(s.Runs), "run"), muted)
 		}
 	}
 	id := shortID(s.ID)

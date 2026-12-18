@@ -275,7 +275,10 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	}
 	scope := fmt.Sprintf("%d selected", len(jobs))
 	if all {
-		scope = fmt.Sprintf("All %d workspaces", len(jobs))
+		scope = "All " + countLabel(len(jobs), "workspace")
+		if len(jobs) == 1 {
+			scope = "Only workspace"
+		}
 	}
 	if hidden > 0 {
 		scope += fmt.Sprintf(" · %d hidden by filter", hidden)

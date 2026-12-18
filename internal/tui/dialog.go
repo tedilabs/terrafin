@@ -11,7 +11,7 @@ import (
 
 type dialog struct {
 	title, body, button      string
-	monitor                  int
+	monitor, pending         int
 	deadline                 time.Time
 	danger, focused, waiting bool
 	warning                  string
@@ -70,6 +70,14 @@ func (p *dialog) minHeight(w int) int {
 	return max(14, n)
 }
 
+func (m *model) closeDialog() {
+	p := m.dialog
+	m.dialog = p.parent
+	if p.pending != 0 && m.now.Before(p.deadline) {
+		m.notice(fmt.Sprintf("#%d pending · Enter Inspect · c Discard", p.pending))
+	}
+}
+
 func (m *model) dialogKey(e *tcell.EventKey) {
 	p := m.dialog
 	k, ch := e.Key(), e.Rune()
@@ -78,7 +86,7 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 		return
 	}
 	if k == tcell.KeyEscape {
-		m.dialog = p.parent
+		m.closeDialog()
 		return
 	}
 	if m.w < 48 || m.h < p.minHeight(m.w) || p.waiting {
@@ -145,7 +153,7 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 	case k == tcell.KeyRune && ch == ' ' && p.inspect != nil:
 		p.inspect()
 	case k == tcell.KeyRune && ch == 'q':
-		m.dialog = p.parent
+		m.closeDialog()
 	default:
 		p.scroll(e)
 	}
@@ -262,7 +270,11 @@ func (m *model) drawDialog(c canvas) {
 	case p.error != "":
 		c.put(1, y, c.w-2, p.error, red)
 	case p.submit != nil:
-		c.keys(1, y, c.w-2, "Tab", "Focus", "Enter", "Confirm", "Esc", "Back", "↑↓", "Scroll", "PgDn", "More")
+		back := "Back"
+		if p.pending != 0 && m.now.Before(p.deadline) {
+			back = "Keep pending"
+		}
+		c.keys(1, y, c.w-2, "Tab", "Focus", "Enter", "Confirm", "Esc", back, "↑↓", "Scroll", "PgDn", "More")
 	case p.inspect != nil:
 		c.keys(1, y, c.w-2, "Space", p.button, "Esc", "Compare", "↑↓", "Scroll", "PgDn", "More")
 	case p.waiting:

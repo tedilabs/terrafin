@@ -229,7 +229,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		m.drawApproval(c, p, st, total)
 		return
 	}
-	title := fmt.Sprintf("%s  ·  %d targets  ·  %d included", p.title, len(state.items), len(choices))
+	title := fmt.Sprintf("%s  ·  %s  ·  %d included", p.title, countLabel(len(state.items), "target"), len(choices))
 	if len(choices) > 0 {
 		title += "  ·  " + total.String()
 	}
