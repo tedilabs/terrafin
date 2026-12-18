@@ -93,3 +93,34 @@ func TestSensitiveState(t *testing.T) {
 		t.Fatal(rs, err)
 	}
 }
+func TestExactStateValuesAndPartialMasks(t *testing.T) {
+	data := `{"values":{"root_module":{"resources":[{"address":"example.large","values":{"id":9007199254740993,"price":12.300000000000000002,"user":{"secret":"masked!"}},"sensitive_values":{"user":{"secret":true}}}]}}}`
+	rows, err := resources([]byte(data))
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("expected one resource: %v", err)
+	}
+	body := rows[0].Details
+	if !strings.Contains(body, "9007199254740993") || !strings.Contains(body, "12.300000000000000002") || strings.Contains(body, "masked!") {
+		t.Error("lost numeric precision or exposed a nested sensitive value")
+	}
+	if _, err = resources([]byte(data + "{}")); err == nil {
+		t.Error("accepted multiple JSON documents")
+	}
+	partial := `{"values":{"root_module":{"resources":[{"address":"example.partial","sensitive_values":{"missing":true}}]}}}`
+	rows, err = resources([]byte(partial))
+	if err != nil || len(rows) != 1 || rows[0].Address != "example.partial" {
+		t.Error("could not read address with incomplete attributes")
+	}
+}
+
+func TestDiagnosticsOnlyKeepStateLockNonces(t *testing.T) {
+	for _, msg := range []string{
+		"invalid index\nID: sensitive-resource-id",
+		"missing required argument\nID: 12345678-1234-1234-1234-123456789abc",
+		"state lock\nID: confidential",
+	} {
+		if strings.Contains(diagnostic("test", msg).Error(), "lock ID") {
+			t.Error("unexpected identifier copied into a diagnostic")
+		}
+	}
+}

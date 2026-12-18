@@ -1,11 +1,13 @@
 package terraform
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,7 +51,9 @@ func resources(data []byte) ([]Resource, error) {
 			Root moduleState `json:"root_module"`
 		}
 	}
-	if json.Unmarshal(data, &doc) != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if decoder.Decode(&doc) != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil, errors.New("invalid state output")
 	}
 	var rows []Resource
@@ -57,7 +61,7 @@ func resources(data []byte) ([]Resource, error) {
 	visit = func(m moduleState) {
 		for _, res := range m.Resources {
 			for key, mask := range res.Sensitive {
-				if masked(mask) {
+				if _, present := res.Values[key]; present && masked(mask) {
 					res.Values[key] = "(sensitive)"
 				}
 			}

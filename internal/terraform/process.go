@@ -129,6 +129,7 @@ func (r Runner) capture(ctx context.Context, w work, ws string, args ...string) 
 var lockID = regexp.MustCompile(`(?mi)^\s*ID:\s+([a-z0-9-]+)\s*$`)
 
 func diagnostic(op, msg string) error {
+	lower := strings.ToLower(msg)
 	for _, pair := range [][2]string{
 		{"unsupported argument", "unsupported argument in configuration"},
 		{"unsupported attribute", "object has no such attribute"},
@@ -154,9 +155,9 @@ func diagnostic(op, msg string) error {
 		{"error loading state", "could not load state"},
 		{"failed to save state", "state upload failed. Inspect recovery files"},
 	} {
-		if strings.Contains(strings.ToLower(msg), pair[0]) {
+		if strings.Contains(lower, pair[0]) {
 			reason := pair[1]
-			if match := lockID.FindStringSubmatch(msg); match != nil {
+			if match := lockID.FindStringSubmatch(msg); pair[0] == "state lock" && match != nil && remoteID.MatchString(match[1]) {
 				reason += " · lock ID " + match[1]
 			}
 			return fmt.Errorf("%s: %s", op, reason)
