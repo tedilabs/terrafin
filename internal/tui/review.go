@@ -20,6 +20,13 @@ type reviewItem struct {
 	challenge, typed string
 }
 
+func (item reviewItem) toggleLabel() string {
+	if item.included {
+		return "Exclude"
+	}
+	return "Include"
+}
+
 type comparison struct {
 	items  []reviewItem
 	cursor int
@@ -102,6 +109,8 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 			m.dialog.danger = true
 			m.dialog.warning = "Check deletions   " + r.Counts.String()
 		}
+		m.dialog.button = item.toggleLabel()
+		m.dialog.deadline = r.Expires
 		m.dialog.inspect = func() {
 			m.dialog = p
 			m.include(p, item)
@@ -109,20 +118,24 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 	})
 }
 
-func (m *model) choices(c *comparison) ([]core.Choice, int) {
+func (m *model) choices(c *comparison) ([]core.Choice, tf.Counts) {
 	var choices []core.Choice
-	deletes := 0
+	var total tf.Counts
 	for i := range c.items {
 		item := &c.items[i]
 		if !item.included {
 			continue
 		}
 		choices = append(choices, core.Choice{ID: item.id, Challenge: item.typed})
-		if r := m.snap.Session.Run(item.id); r != nil {
-			deletes += r.Counts.Remove
+		if m.ready(item) {
+			n := m.snap.Session.Run(item.id).Counts
+			total.Add += n.Add
+			total.Change += n.Change
+			total.Remove += n.Remove
+			total.Import += n.Import
 		}
 	}
-	return choices, deletes
+	return choices, total
 }
 
 func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
@@ -184,25 +197,33 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 
 func (m *model) drawReview(c canvas, p *dialog) {
 	state := p.review
-	choices, deletions := m.choices(state)
+	choices, total := m.choices(state)
+	deletions := total.Remove
 	st := teal
 	if deletions > 0 {
 		st = red
 	}
 	if p.focused {
-		m.drawApproval(c, p, st)
+		m.drawApproval(c, p, st, total)
 		return
 	}
 	title := fmt.Sprintf("%s  ·  %d targets  ·  %d included", p.title, len(state.items), len(choices))
+	if len(choices) > 0 {
+		title += "  ·  " + total.String()
+	}
 	c.box(0, 1, c.w, c.h-2, title, st)
 	wide := c.w >= 76
-	labelW := c.w - 40
+	inputs := 0
+	if c.w >= 100 {
+		inputs = min(25, c.w/5)
+	}
+	labelW := c.w - 40 - inputs
 	if wide {
 		labelW -= 14
 	}
 	x := 3
-	for _, hdr := range []string{"PLAN", "TARGET", "CHANGES", "STATUS", "EXPIRES"} {
-		n := map[string]int{"PLAN": 9, "TARGET": labelW, "CHANGES": 14, "STATUS": 12, "EXPIRES": 12}[hdr]
+	for _, hdr := range []string{"PLAN", "TARGET", "INPUTS", "CHANGES", "STATUS", "EXPIRES"} {
+		n := map[string]int{"PLAN": 9, "TARGET": labelW, "INPUTS": inputs, "CHANGES": 14, "STATUS": 12, "EXPIRES": 12}[hdr]
 		if hdr == "EXPIRES" && !wide {
 			break
 		}
@@ -249,6 +270,14 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		c.put(3, y, 9, mark+" "+id, base.Background(bg))
 		c.put(12, y, labelW-1, tail(m.label(item.job.Target), labelW-1), bright.Background(bg))
 		pos := 12 + labelW
+		if inputs > 0 {
+			file := item.job.Target.VarFile
+			if file == "" {
+				file = "—"
+			}
+			c.put(pos, y, inputs-1, file, muted.Background(bg))
+			pos += inputs
+		}
 		cs := base
 		if run != nil && run.Counts.Remove > 0 {
 			cs = red
@@ -290,18 +319,24 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		hint = fmt.Sprintf("[ Review %d ]", len(choices))
 	}
 	c.put(c.w-width(hint)-3, c.h-4, width(hint), hint, st)
-	switch {
-	case p.error != "":
+	if p.error != "" {
 		c.put(1, c.h-1, c.w-2, p.error, red)
-	case len(choices) > 0:
-		c.keys(1, c.h-1, c.w-2, "Enter", "Inspect", "Space", "Toggle", "Tab", "Review selection", "Esc", "Close")
-	default:
-		c.keys(1, c.h-1, c.w-2, "Enter", "Inspect", "Space", "Include", "Esc", "Close")
+		return
 	}
+	var keys []string
+	if m.ready(chosen) {
+		keys = append(keys, "Enter", "Inspect")
+	}
+	if chosen.included || chosen.seen && m.ready(chosen) {
+		keys = append(keys, "Space", chosen.toggleLabel())
+	}
+	if len(choices) > 0 {
+		keys = append(keys, "Tab", "Review selection")
+	}
+	c.keys(1, c.h-1, c.w-2, append(keys, "Esc", "Close")...)
 }
 
-func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style) {
-	var total tf.Counts
+func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Counts) {
 	var lines []string
 	count := 0
 	lastRoot := ""
@@ -321,10 +356,6 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style) {
 		}
 		if m.ready(&item) {
 			n := m.snap.Session.Run(item.id).Counts
-			total.Add += n.Add
-			total.Change += n.Change
-			total.Remove += n.Remove
-			total.Import += n.Import
 			label += "   " + n.String()
 		} else {
 			label += "   unavailable"

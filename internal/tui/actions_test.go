@@ -242,3 +242,69 @@ func TestCompactBatchAndFilteredTarget(t *testing.T) {
 		t.Error("filter hid the workspace")
 	}
 }
+func TestReviewKeysFollowTheInspectedSelection(t *testing.T) {
+	m := sample()
+	m.snap.Session.Workspaces[m.root][1].VarFile = "dev.tfvars"
+	addPlans(m, tf.Plan, 2)
+	m.snap.Session.Runs[1].Counts = tf.Counts{Add: 2, Change: 3}
+	m.view = runs
+	m.cursor[runs] = "2"
+	send := m.send
+	m.send = func(r d.Request, reply func(d.Response, error)) {
+		if r.Op == d.Inspect {
+			reply(d.Response{Details: core.Details{Body: "visible plan"}}, nil)
+			return
+		}
+		send(r, reply)
+	}
+	typeText(m, "a")
+	wide := render(t, m, 118, 29)
+	if !strings.Contains(wide, "INPUTS") || !strings.Contains(strings.Split(wide, "\n")[4], "dev.tfvars") {
+		t.Error("review table hides the inputs")
+	}
+	if strings.Contains(wide, "Space Include") {
+		t.Error("offered inclusion before inspection")
+	}
+	press(m, tcell.KeyEnter)
+	if !strings.Contains(render(t, m, 80, 24), "Space Include") {
+		t.Fatal("inspect should offer to include")
+	}
+	typeText(m, " ")
+	for _, w := range []int{80, 118} {
+		view := render(t, m, w, 24)
+		if !strings.Contains(view, "Space Exclude") || !strings.Contains(view, "1 included") || !strings.Contains(strings.Split(view, "\n")[1], "+2  ~3  -0") {
+			t.Errorf("missing selection summary or action at %d columns", w)
+		}
+	}
+	press(m, tcell.KeyEnter)
+	if !strings.Contains(render(t, m, 80, 24), "Space Exclude") {
+		t.Error("reopening an included plan presents the wrong action")
+	}
+	typeText(m, " ")
+	if m.dialog.review.items[1].included || !strings.Contains(render(t, m, 80, 24), "Space Include") {
+		t.Error("excluding should restore the inclusion action")
+	}
+}
+func TestLongChallengeNeverCoversTheTarget(t *testing.T) {
+	m := sample()
+	submitted := false
+	m.confirm("Unlock", "private-network/production", "Unlock", true, func(string) { submitted = true })
+	p := m.dialog
+	p.ownerCheck, p.checked = true, true
+	p.challenge = "unlock " + strings.Repeat("long-name-", 16)
+	p.answer = p.challenge
+	compact := render(t, m, 48, 14)
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if submitted || !strings.Contains(compact, "Resize") {
+		t.Fatal("accepted a confirmation with no room to show the target")
+	}
+	if !strings.Contains(render(t, m, 80, 24), p.body) {
+		t.Fatal("target missing after resize")
+	}
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if !submitted {
+		t.Fatal("could not submit after resizing")
+	}
+}
