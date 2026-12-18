@@ -14,6 +14,7 @@ import (
 
 type row struct {
 	id, kind, name, status string
+	details                string
 	project                project.Project
 	target                 tf.Target
 	run                    *core.Run
@@ -112,6 +113,11 @@ func (m *model) rows(tree bool) []row {
 		p, _ := s.Project(m.root)
 		for _, t := range s.Workspaces[m.root] {
 			rows = append(rows, m.workspaceRow(p, t))
+		}
+	case stateView:
+		p, _ := s.Project(m.state.target.Root)
+		for _, resource := range m.state.resources {
+			rows = append(rows, row{id: resource.Address, kind: stateView, name: resource.Address, details: resource.Details, project: p, target: m.state.target})
 		}
 	case runs:
 		for i := len(s.Runs) - 1; i >= 0; i-- {

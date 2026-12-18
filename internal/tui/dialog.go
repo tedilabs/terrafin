@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/gdamore/tcell/v2"
@@ -10,6 +11,8 @@ import (
 
 type dialog struct {
 	title, body, button      string
+	monitor                  int
+	deadline                 time.Time
 	danger, focused, waiting bool
 	warning                  string
 	parent                   *dialog
@@ -146,7 +149,16 @@ func (m *model) drawDialog(c canvas) {
 	if p.danger {
 		st = red
 	}
-	c.box(0, 1, c.w, c.h-2, p.title, st)
+	title := p.title
+	if !p.deadline.IsZero() {
+		remaining := p.deadline.Sub(m.now)
+		if remaining <= 0 {
+			title += " · expired"
+		} else {
+			title += " · " + remaining.Round(time.Second).String() + " left"
+		}
+	}
+	c.box(0, 1, c.w, c.h-2, title, st)
 	top, bottom := 3, c.h-4
 	if p.submit != nil {
 		btn := "[ " + p.button + " ]"

@@ -227,9 +227,10 @@ func (a *Client) Recent() []Summary {
 }
 
 type Snapshot struct {
-	Session  Session
-	ReadOnly bool
-	Warning  string
+	StateReads []int
+	Session    Session
+	ReadOnly   bool
+	Warning    string
 }
 
 // A session ID different from the attached one gives history-only access.
@@ -245,6 +246,11 @@ func (a *Client) Snapshot(id string) (Snapshot, error) {
 		return Snapshot{}, errors.New("session unavailable")
 	}
 	snap := Snapshot{Session: *s, ReadOnly: a.readOnly || s != a.session}
+	for k := range c.resources {
+		if k.session == s.ID {
+			snap.StateReads = append(snap.StateReads, k.run)
+		}
+	}
 	if c.failure != nil {
 		snap.Warning = c.failure.Error()
 	}

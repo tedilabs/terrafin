@@ -63,6 +63,9 @@ func (m *model) action(e *tcell.EventKey) bool {
 		}
 		return false
 	}
+	if m.stateAction(ch) {
+		return true
+	}
 	action, ok := actions[ch]
 	if !ok {
 		return false
@@ -342,6 +345,10 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 	}
 	switch ch {
 	case 'a':
+		if r.Job.Action.IsState() && r.Status == core.Pending {
+			m.inspectState(r)
+			return true
+		}
 		if r.Job.Action.IsState() || r.Job.Action.Project() || r.Commit {
 			m.notice("Select the original plan")
 			return true
