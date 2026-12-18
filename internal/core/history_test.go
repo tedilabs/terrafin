@@ -42,7 +42,11 @@ func TestCommitAndResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer h.Close()
+	defer func() {
+		if err := h.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	all, err := h.load()
 	if err != nil || len(all) != 2 || all["a"].Run(1).Status != Running {
 		t.Fatal(all, err)

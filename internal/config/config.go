@@ -131,7 +131,7 @@ func read(path string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var m map[string]string
 	d := yaml.NewDecoder(f)
 	if err = d.Decode(&m); err == io.EOF {

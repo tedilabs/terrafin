@@ -56,10 +56,10 @@ func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
 		if e != nil {
 			return nil, e
 		}
-		defer w.remove()
 		if err = r.init(ctx, w, ""); err == nil {
 			names, err = r.names(ctx, w)
 		}
+		err = errors.Join(err, w.remove())
 	case "cloud", "remote":
 		h, e := r.hosted(c)
 		if e != nil {
@@ -174,7 +174,7 @@ func (r Runner) names(ctx context.Context, w work) ([]string, error) {
 		Diagnostics []struct{ Severity string }
 	}
 	if json.Unmarshal(b, &result) != nil || len(result.Workspaces) == 0 {
-		return nil, errors.New("Terraform workspace list -json is unavailable or empty")
+		return nil, errors.New("the Terraform workspace list -json result is unavailable or empty")
 	}
 	for _, d := range result.Diagnostics {
 		if d.Severity == "error" {

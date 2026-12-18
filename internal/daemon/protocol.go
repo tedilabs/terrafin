@@ -145,7 +145,7 @@ func (c connection) Read(b []byte) (int, error) {
 }
 
 func serveConn(c *core.Core, conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

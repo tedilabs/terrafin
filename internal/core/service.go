@@ -60,8 +60,7 @@ func Open(dir string) (*Core, error) {
 	}
 	sessions, err := h.load()
 	if err != nil {
-		h.Close()
-		return nil, err
+		return nil, errors.Join(err, h.Close())
 	}
 	c := &Core{dir: dir, history: h, sessions: sessions, clients: map[*Client]bool{}, reviews: map[key]*tf.Review{}, resources: map[key][]tf.Resource{}}
 	c.makeExecutor = func(env []string, timeout time.Duration, slot string) executor {
@@ -70,8 +69,7 @@ func Open(dir string) (*Core, error) {
 	c.restore()
 	c.Tick(time.Now())
 	if c.failure != nil {
-		h.Close()
-		return nil, c.failure
+		return nil, errors.Join(c.failure, h.Close())
 	}
 	return c, nil
 }
@@ -92,7 +90,7 @@ func (a *Client) Close() {
 	a.env = nil
 	if a.session != nil && !a.readOnly {
 		a.session.Updated = time.Now()
-		c.save(a.session, nil)
+		_ = c.save(a.session, nil)
 	}
 	if a.session != nil {
 		c.forgetResources(a.session)
@@ -112,10 +110,11 @@ func (c *Core) Close() error {
 	if len(c.tasks) != 0 {
 		return errors.New("cannot stop during a run")
 	}
+	var err error
 	for _, v := range c.reviews {
-		v.Discard()
+		err = errors.Join(err, v.Discard())
 	}
-	return c.history.Close()
+	return errors.Join(err, c.history.Close())
 }
 
 // Latch the first storage failure so every controller and subsequent

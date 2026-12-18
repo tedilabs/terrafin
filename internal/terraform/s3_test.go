@@ -35,7 +35,7 @@ func (s *objects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprintf(&body, "<Contents><Key>%s</Key><Size>%d</Size></Contents>", name, len(b))
 			}
 		}
-		fmt.Fprintf(w, "<ListBucketResult><Name>test-bucket</Name><IsTruncated>false</IsTruncated>%s</ListBucketResult>", body.String())
+		_, _ = fmt.Fprintf(w, "<ListBucketResult><Name>test-bucket</Name><IsTruncated>false</IsTruncated>%s</ListBucketResult>", body.String())
 		return
 	}
 	b, exists := s.data[k]
@@ -43,7 +43,7 @@ func (s *objects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.writes = append(s.writes, r.Method+" "+k)
 		if r.Method == "PUT" && s.fail && strings.HasSuffix(k, ".tfstate") {
 			w.WriteHeader(403)
-			fmt.Fprint(w, "<Error><Code>AccessDenied</Code><Message>denied</Message></Error>")
+			_, _ = fmt.Fprint(w, "<Error><Code>AccessDenied</Code><Message>denied</Message></Error>")
 			return
 		}
 	}
@@ -239,7 +239,9 @@ func TestRemoteStaleTargetMustNotCreateState(t *testing.T) {
 	s.Unlock()
 	out, err := r.Prepare(t.Context(), Job{Action: Plan, Target: targets[1]}, func(string) {})
 	if out.Review != nil {
-		out.Review.Discard()
+		if err := out.Review.Discard(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s.Lock()
 	defer s.Unlock()
