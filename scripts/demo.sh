@@ -1,0 +1,44 @@
+#!/bin/sh
+# Give the demo its own projects, credentials boundary, history and daemon.
+set -eu
+umask 077
+bin="$(pwd -P)/bin/terrafin"
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+    echo "Run make demo in an interactive terminal." >&2
+    exit 1
+fi
+if [ -z "${DEMO:-}" ]; then
+    demo=$(mktemp -d /tmp/terrafin-demo.XXXXXXXX)
+    mkdir "$demo/home"
+    for service in api gateway workers; do
+        dir="$demo/harbor/$service"
+        for workspace in dev prod stage; do
+            mkdir -p "$dir/terraform.tfstate.d/$workspace"
+        done
+        cp examples/demo/main.tf "$dir/main.tf"
+        printf 'service = "%s"\n' "$service" >"$dir/terraform.tfvars"
+        echo 'zones = ["west"]' >"$dir/dev.tfvars"
+        echo 'zones = ["east", "west"]' >"$dir/stage.tfvars"
+        echo 'zones = ["east", "west", "central"]' >"$dir/prod.tfvars"
+    done
+    set -- --all
+else
+    demo="$DEMO"
+    if [ ! -d "$demo/home" ] || [ ! -d "$demo/harbor/api" ]; then
+        echo "No demo found at $demo. Use make demo for a fresh session." >&2
+        exit 1
+    fi
+    set -- --resume
+fi
+cd "$demo/harbor"
+demo_exec() {
+    env -i HOME="$demo/home" PATH="$PATH" LANG="${LANG:-en_US.UTF-8}" \
+        TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM:-}" NO_COLOR="${NO_COLOR:-}" \
+        CHECKPOINT_DISABLE=1 GIT_CEILING_DIRECTORIES="$demo" "$@"
+}
+if ! demo_exec terraform version -json >/dev/null; then
+    echo "Put the Terraform CLI on PATH for an isolated home." >&2
+    exit 1
+fi
+trap 'printf "\nResume this demo with make demo DEMO=%s\n" "$demo"' EXIT
+demo_exec "$bin" "$@"
