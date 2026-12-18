@@ -1,0 +1,368 @@
+package tui
+
+import (
+	"strings"
+	"unicode"
+
+	"github.com/gdamore/tcell/v2"
+	d "github.com/tedilabs/terrafin/internal/daemon"
+)
+
+var commands = []string{projects, workspaces, runs, sessions}
+
+type input struct {
+	prefix                    rune
+	value, previous, original string
+	matches                   []string
+	choice                    int
+}
+
+func matches(value string) []string {
+	var result []string
+	for _, cmd := range commands {
+		if strings.HasPrefix(cmd, strings.ToLower(value)) {
+			result = append(result, cmd)
+		}
+	}
+	return result
+}
+func (m *model) edit(e *tcell.EventKey) {
+	i := m.input
+	switch e.Key() {
+	case tcell.KeyEsc, tcell.KeyCtrlC:
+		if i.prefix == '/' {
+			m.filter = i.previous
+			m.cursor[m.view] = i.original
+			if m.view == runs {
+				m.readLog()
+			}
+		}
+		m.input = nil
+		return
+	case tcell.KeyEnter:
+		if i.prefix == ':' {
+			choices := matches(i.value)
+			if len(choices) != 1 {
+				return
+			}
+			m.switchTo(choices[0])
+		}
+		m.input = nil
+		return
+	case tcell.KeyTab, tcell.KeyBacktab:
+		if i.prefix != ':' {
+			return
+		}
+		if i.matches == nil {
+			i.matches = matches(i.value)
+			i.choice = -1
+		}
+		n := len(i.matches)
+		if n == 0 {
+			return
+		}
+		if e.Key() == tcell.KeyBacktab {
+			i.choice = (max(0, i.choice) + n - 1) % n
+		} else {
+			i.choice = (i.choice + 1) % n
+		}
+		i.value = i.matches[i.choice]
+		return
+	case tcell.KeyCtrlU:
+		i.value = ""
+	case tcell.KeyBackspace, tcell.KeyBackspace2:
+		chars := []rune(i.value)
+		if len(chars) > 0 {
+			i.value = string(chars[:len(chars)-1])
+		}
+	case tcell.KeyRune:
+		if unicode.IsPrint(e.Rune()) {
+			i.value += string(e.Rune())
+		}
+	default:
+		return
+	}
+	i.matches = nil
+	if i.prefix == '/' {
+		m.filter = i.value
+		m.scroll = 0
+		if m.view == runs {
+			m.readLog()
+		}
+	}
+}
+func (m *model) switchTo(view string) {
+	if m.picker {
+		return
+	}
+	if m.history != "" {
+		if view != runs {
+			m.visit("")
+		}
+		return
+	}
+	if view == workspaces {
+		if p, ok := m.current(m.focus == explorer); ok && p.project.Path != "" && (m.view == projects || m.focus == explorer) {
+			if m.root != p.project.Path {
+				delete(m.cursor, workspaces)
+			}
+			m.root = p.project.Path
+			m.cursor[projects] = m.root
+			m.cursor["tree"] = p.project.Path
+			if p.kind == workspaces {
+				m.cursor[workspaces] = p.target.Workspace
+				m.cursor["tree"] = p.id
+			}
+		}
+		if m.root == "" && len(m.snap.Session.Catalog.Projects) > 0 {
+			m.root = m.snap.Session.Catalog.Projects[0].Path
+		}
+	}
+	m.view = view
+	m.filter = ""
+	m.focus = list
+	m.scroll = 0
+	m.follow = true
+	if view == workspaces {
+		m.expanded[m.root] = true
+		if _, loaded := m.snap.Session.Workspaces[m.root]; !loaded && !m.snap.ReadOnly {
+			m.load(m.root)
+		}
+	}
+	m.refresh()
+}
+
+func (m *model) visit(id string) {
+	m.boot = true
+	m.send(d.Request{Op: d.Snapshot, Session: id}, func(res d.Response, err error) {
+		m.boot = false
+		if err != nil {
+			m.warn(err)
+			return
+		}
+		m.history = id
+		m.snap = res.Snapshot
+		m.filter = ""
+		m.focus = list
+		m.view = runs
+		if id == "" {
+			m.view = sessions
+		}
+		m.refresh()
+	})
+}
+
+func (m *model) open(r row) {
+	switch r.kind {
+	case projects:
+		if m.root != r.project.Path {
+			delete(m.cursor, workspaces)
+		}
+		m.root = r.project.Path
+		m.cursor[projects] = m.root
+		m.cursor["tree"] = m.root
+		m.switchTo(workspaces)
+	case workspaces:
+		if m.focus == explorer {
+			m.root = r.project.Path
+			m.cursor[workspaces] = r.target.Workspace
+			m.switchTo(workspaces)
+		} else {
+			m.focus = preview
+		}
+	case runs:
+		m.focus = preview
+	case sessions:
+		if m.picker {
+			m.begin(d.Request{Op: d.Attach, Session: r.id})
+		} else if r.id == m.snap.Session.ID {
+			m.switchTo(runs)
+		} else {
+			m.visit(r.id)
+		}
+	}
+}
+
+func (m *model) setFocus(next pane) {
+	if next == explorer && (m.picker || m.history != "" || m.view == sessions) {
+		next = list
+	}
+	if next == preview && m.h < 15 {
+		next = list
+	}
+	m.focus = next
+	m.scroll = 0
+	m.follow = true
+}
+func (m *model) escape() {
+	switch {
+	case m.help:
+		m.help = false
+	case m.focus != list:
+		m.setFocus(list)
+	case m.filter != "":
+		m.filter = ""
+	case m.picker:
+		m.quit = true
+	case m.history != "":
+		m.visit("")
+	case m.view == workspaces && m.snap.Session.All:
+		m.switchTo(projects)
+	case m.view != projects && m.view != workspaces:
+		if m.root != "" {
+			m.switchTo(workspaces)
+		} else {
+			m.switchTo(projects)
+		}
+	}
+}
+
+func (m *model) key(e *tcell.EventKey) {
+	k, ch := e.Key(), e.Rune()
+	if m.paste && (m.input == nil || k != tcell.KeyRune) {
+		return
+	}
+	if m.input != nil {
+		m.edit(e)
+		return
+	}
+	if k == tcell.KeyCtrlC {
+		m.quit = true
+		return
+	}
+	if m.boot {
+		if k == tcell.KeyRune && ch == 'q' {
+			m.quit = true
+		}
+		return
+	}
+	m.banner = ""
+	switch {
+	case k == tcell.KeyEscape:
+		m.escape()
+		return
+	case k == tcell.KeyRune && ch == '?':
+		m.help = !m.help
+		m.helpPos = 0
+		return
+	case k == tcell.KeyRune && ch == 'q':
+		if m.help {
+			m.escape()
+		} else {
+			m.quit = true
+		}
+		return
+	case k == tcell.KeyUp || k == tcell.KeyRune && ch == 'k':
+		m.move(-1)
+		return
+	case k == tcell.KeyDown || k == tcell.KeyRune && ch == 'j':
+		m.move(1)
+		return
+	case k == tcell.KeyPgUp:
+		m.move(-max(1, m.page))
+		return
+	case k == tcell.KeyPgDn:
+		m.move(max(1, m.page))
+		return
+	case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
+		m.move(-1 << 24)
+		return
+	case k == tcell.KeyEnd || k == tcell.KeyRune && ch == 'G':
+		m.move(1 << 24)
+		return
+	}
+	if m.help {
+		return
+	}
+	switch k {
+	case tcell.KeyTab, tcell.KeyBacktab:
+		panes := []pane{list}
+		if m.h >= 15 {
+			panes = append(panes, preview)
+		}
+		if !m.picker && m.history == "" && m.view != sessions {
+			panes = append(panes, explorer)
+		}
+		for n, p := range panes {
+			if m.focus != p {
+				continue
+			}
+			delta := 1
+			if k == tcell.KeyBacktab {
+				delta = len(panes) - 1
+			}
+			m.setFocus(panes[(n+delta)%len(panes)])
+			return
+		}
+	case tcell.KeyEnter:
+		if r, ok := m.current(m.focus == explorer); ok {
+			m.open(r)
+		}
+	case tcell.KeyCtrlR:
+		m.rescan()
+	case tcell.KeyCtrlW:
+		if r, ok := m.current(m.focus == explorer); ok && r.project.Path != "" {
+			m.load(r.project.Path)
+		} else {
+			m.load(m.root)
+		}
+	case tcell.KeyRight:
+		m.expand(true)
+	case tcell.KeyLeft:
+		m.expand(false)
+	case tcell.KeyRune:
+		switch ch {
+		case '1', '2', '3':
+			m.setFocus(pane(ch - '0'))
+		case 'h':
+			m.expand(false)
+		case 'l':
+			m.expand(true)
+		case ':':
+			if !m.picker {
+				m.input = &input{prefix: ch}
+			}
+		case '/':
+			m.setFocus(list)
+			m.input = &input{prefix: ch, previous: m.filter, value: m.filter, original: m.cursor[m.view]}
+		}
+	}
+}
+
+func (m *model) expand(open bool) {
+	if m.focus != explorer {
+		if open {
+			if r, ok := m.current(false); ok {
+				m.open(r)
+			}
+		} else {
+			m.escape()
+		}
+		return
+	}
+	r, ok := m.current(true)
+	if !ok {
+		return
+	}
+	root := r.project.Path
+	if r.kind == workspaces {
+		if open {
+			m.open(r)
+		} else {
+			m.cursor["tree"] = root
+		}
+		return
+	}
+	if open && m.expanded[root] {
+		if ws := m.snap.Session.Workspaces[root]; len(ws) > 0 {
+			m.cursor["tree"] = root + "\x00" + ws[0].Workspace
+		}
+		return
+	}
+	m.expanded[root] = open
+	if open {
+		if _, ok := m.snap.Session.Workspaces[root]; !ok && !m.snap.ReadOnly {
+			m.load(root)
+		}
+	}
+}

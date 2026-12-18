@@ -1,0 +1,197 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
+	d "github.com/tedilabs/terrafin/internal/daemon"
+	"github.com/tedilabs/terrafin/internal/project"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+func sample() *model {
+	m := newModel()
+	m.boot = false
+	m.w, m.h = 124, 34
+	m.root = "/infra/network"
+	m.expanded[m.root] = true
+	m.view = workspaces
+	s := &m.snap.Session
+	s.ID = "abcd1234dead"
+	s.Catalog = project.Catalog{Root: "/infra", Projects: []project.Project{{Path: m.root, Name: "network", Kind: "local"}, {Path: "/infra/서울", Name: "서울", Kind: "s3"}}}
+	s.Workspaces = map[string][]tf.Target{}
+	for _, ws := range []string{"default", "dev", "prod", "stage"} {
+		key := m.root + "/" + ws + "/terraform.tfstate"
+		s.Workspaces[m.root] = append(s.Workspaces[m.root], tf.Target{Root: m.root, Key: key, Workspace: ws, Location: key, Backend: "local"})
+	}
+	m.send = func(r d.Request, reply func(d.Response, error)) {
+		switch r.Op {
+		case d.Snapshot:
+			reply(d.Response{Snapshot: m.snap}, nil)
+		case d.Events, d.Recent:
+			reply(d.Response{}, nil)
+		default:
+			panic("unexpected request: " + string(r.Op))
+		}
+	}
+	return m
+}
+
+func press(m *model, key tcell.Key) { m.key(tcell.NewEventKey(key, 0, 0)) }
+func typeText(m *model, s string) {
+	for _, r := range s {
+		m.key(tcell.NewEventKey(tcell.KeyRune, r, 0))
+	}
+}
+
+func render(t *testing.T, m *model, w, h int) string {
+	t.Helper()
+	s := tcell.NewSimulationScreen("UTF-8")
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fini()
+	s.SetSize(w, h)
+	m.draw(s)
+	cells, _, _ := s.GetContents()
+	var out strings.Builder
+	for y := range h {
+		for x := 0; x < w; x++ {
+			str := string(cells[y*w+x].Runes)
+			if str == "" {
+				str = " "
+			}
+			out.WriteString(str)
+			if width(str) > 1 {
+				x++
+			}
+		}
+		out.WriteByte('\n')
+	}
+	return out.String()
+}
+
+func TestResponsiveLayout(t *testing.T) {
+	m := sample()
+	for _, size := range [][2]int{{130, 38}, {100, 20}, {80, 24}, {60, 14}, {38, 9}, {16, 5}, {1, 1}} {
+		w, h := size[0], size[1]
+		view := render(t, m, w, h)
+		if w < 38 {
+			continue
+		}
+		if strings.Contains(view, "╭─ 1 Explorer") != (w >= 100) || strings.Contains(view, "3 Workspace") != (h >= 15) || !strings.Contains(view, "default") || !strings.Contains(view, "idle") {
+			t.Fatal(view)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if width(line) > w {
+				t.Fatal(line)
+			}
+		}
+	}
+	typeText(m, "1")
+	if got := render(t, m, 80, 24); !strings.Contains(got, "서울") || strings.Contains(got, "2 Workspaces") {
+		t.Fatal(got)
+	}
+}
+
+func TestCommandsFiltersAndPaste(t *testing.T) {
+	m := sample()
+	typeText(m, ":ru")
+	press(m, tcell.KeyTab)
+	if m.input.value != runs {
+		t.Fatal(m.input)
+	}
+	press(m, tcell.KeyEnter)
+	if m.view != runs {
+		t.Fatal(m.view)
+	}
+	typeText(m, ":wo")
+	press(m, tcell.KeyEnter)
+	typeText(m, "/dev")
+	press(m, tcell.KeyEnter)
+	if m.view != workspaces || len(m.rows(false)) != 1 {
+		t.Fatal(m.view, m.filter)
+	}
+	press(m, tcell.KeyEsc)
+	m.paste = true
+	typeText(m, "dqu/")
+	press(m, tcell.KeyEnter)
+	if m.quit || m.input != nil || m.focus != list {
+		t.Fatal("paste executed a command")
+	}
+	m.paste = false
+	typeText(m, "/d")
+	if got := m.rows(false); len(got) != 3 {
+		t.Errorf("/d matched status text, got %d rows", len(got))
+	}
+}
+
+func TestFollowAndStableSelection(t *testing.T) {
+	m := sample()
+	m.view = runs
+	for i := 0; i < 2; i++ {
+		m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: i + 1, Job: tf.Job{Target: m.snap.Session.Workspaces[m.root][i]}, Action: tf.Plan, Status: core.Running, Started: time.Now()})
+	}
+	render(t, m, 80, 24)
+	m.readLog()
+	for range 25 {
+		m.events = append(m.events, core.Event{Time: time.Now(), Line: "new"})
+	}
+	typeText(m, "3")
+	render(t, m, 80, 24)
+	press(m, tcell.KeyUp)
+	m.events = append(m.events, core.Event{Time: time.Now(), Line: "after"})
+	m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: 3, Action: tf.Plan, Status: core.Queued})
+	got := render(t, m, 80, 24)
+	if !strings.Contains(got, "1 new · G follow") || m.cursor[runs] != "2" {
+		t.Fatal(got)
+	}
+	typeText(m, "G")
+	if !m.follow {
+		t.Fatal("follow paused")
+	}
+}
+
+func TestWidthAndControl(t *testing.T) {
+	for _, s := range []string{"hello", "프로덕션/서울", "e\u0301", "🇰🇷", "a/b/👩‍💻/dev"} {
+		for n := 0; n < width(s); n++ {
+			if width(clip(s, n)) > n || width(tail(s, n)) > n {
+				t.Fatal(n, s, clip(s, n), tail(s, n))
+			}
+		}
+	}
+	if strings.ContainsAny(safe("\x1b\x07\u202e"), "\x1b\x07\u202e") {
+		t.Fatal("unsafe terminal text")
+	}
+}
+func TestFocusedProjectWinsAndFiltersCancel(t *testing.T) {
+	m := sample()
+	m.snap.Session.Workspaces["/infra/서울"] = nil
+	m.cursor[workspaces] = "prod"
+	typeText(m, "/stage")
+	render(t, m, 80, 22)
+	press(m, tcell.KeyEsc)
+	if m.cursor[workspaces] != "prod" {
+		t.Errorf("target moved after Escape: %s", m.cursor[workspaces])
+	}
+	m.view = projects
+	m.cursor[projects] = "/infra/서울"
+	typeText(m, ":workspaces")
+	press(m, tcell.KeyEnter)
+	if m.root != "/infra/서울" {
+		t.Errorf("wrong target %s", m.root)
+	}
+}
+
+func TestHelpCanScrollPastShortPreview(t *testing.T) {
+	m := sample()
+	typeText(m, "?")
+	render(t, m, 64, 16)
+	typeText(m, "G")
+	if got := render(t, m, 64, 16); !strings.Contains(got, "--resume") {
+		t.Fatal("cannot reach last page")
+	}
+}
