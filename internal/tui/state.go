@@ -164,6 +164,13 @@ func (m *model) observeState() {
 		t := r.Job.Target
 		switch r.Job.Action {
 		case tf.Move, tf.Forget:
+			from := r.Job.Addresses[0]
+			receipt := "Forgot " + from
+			if r.Job.Action == tf.Move {
+				receipt = "Moved " + from + " → " + r.Job.Destination
+				m.cursor[stateView] = r.Job.Destination
+			}
+			m.notice(fmt.Sprintf("%s · run #%d", receipt, r.ID))
 			m.startState(tf.Job{Target: t, Action: tf.State})
 		case tf.Delete:
 			m.root = t.Root

@@ -136,12 +136,13 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 			return
 		}
 		p.focused = !p.focused
+		p.offset = 0
 	case k == tcell.KeyEnter:
 		if !p.focused {
 			m.inspectPlan(p, item)
 			return
 		}
-		var choices, _ = m.choices(c)
+		choices, _ := m.choices(c)
 		if len(choices) == 0 {
 			return
 		}
@@ -154,6 +155,8 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 			}
 		}
 		m.dispatch(d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: choices}}, nil)
+	case p.focused:
+		p.scroll(e)
 	case k == tcell.KeyRune && ch == ' ':
 		p.focused = false
 		m.include(p, item)
@@ -185,6 +188,10 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	st := teal
 	if deletions > 0 {
 		st = red
+	}
+	if p.focused {
+		m.drawApproval(c, p, st)
+		return
 	}
 	title := fmt.Sprintf("%s  ·  %d targets  ·  %d included", p.title, len(state.items), len(choices))
 	c.box(0, 1, c.w, c.h-2, title, st)
@@ -255,8 +262,13 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	chosen := &state.items[state.cursor]
 	y := c.h - 9
 	c.rule(2, y, c.w-4, border)
-	c.put(3, y+1, c.w-6, m.label(chosen.job.Target), bright)
-	text := chosen.job.Target.Location
+	t := chosen.job.Target
+	target := m.label(t)
+	if t.ServerName != "" && t.ServerName != t.Workspace {
+		target += " → " + t.ServerName
+	}
+	c.put(3, y+1, c.w-6, tail(target, c.w-6), bright)
+	text := location(t)
 	if chosen.job.Target.VarFile != "" {
 		text = chosen.job.Target.VarFile + "  ·  " + text
 	}
@@ -266,25 +278,89 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	if r := m.snap.Session.Run(chosen.id); r != nil && r.Status != core.Pending && r.Result != "" {
 		text = r.Result
 	}
-	c.put(3, y+2, c.w-6, text, muted)
+	c.put(3, y+2, c.w-6, tail(text, c.w-6), muted)
 	if deletions > 0 {
 		c.put(3, y+4, c.w-6, fmt.Sprintf("%d deletions selected", deletions), red.Bold(true))
 	}
-	btn := fmt.Sprintf("[ Apply %d ]", len(choices))
-	style := st
-	if len(choices) == 0 {
-		style = muted
+	hint := "Inspect a plan to begin"
+	if chosen.seen {
+		hint = "Space to include this plan"
 	}
-	if p.focused {
-		style = st.Bold(true).Reverse(true)
+	if len(choices) > 0 {
+		hint = fmt.Sprintf("[ Review %d ]", len(choices))
 	}
-	c.put(c.w-width(btn)-3, c.h-4, width(btn), btn, style)
+	c.put(c.w-width(hint)-3, c.h-4, width(hint), hint, st)
 	switch {
 	case p.error != "":
 		c.put(1, c.h-1, c.w-2, p.error, red)
-	case p.focused:
-		c.keys(1, c.h-1, c.w-2, "Enter", "Apply selected", "Tab", "Return", "Esc", "Cancel")
+	case len(choices) > 0:
+		c.keys(1, c.h-1, c.w-2, "Enter", "Inspect", "Space", "Toggle", "Tab", "Review selection", "Esc", "Close")
 	default:
-		c.keys(1, c.h-1, c.w-2, "Enter", "Inspect", "Space", "Include", "Tab", "Apply", "Esc", "Close")
+		c.keys(1, c.h-1, c.w-2, "Enter", "Inspect", "Space", "Include", "Esc", "Close")
 	}
+}
+
+func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style) {
+	var total tf.Counts
+	var lines []string
+	count := 0
+	lastRoot := ""
+	for _, item := range p.review.items {
+		if !item.included {
+			continue
+		}
+		count++
+		t := item.job.Target
+		if lastRoot != t.Root {
+			lastRoot = t.Root
+			lines = append(lines, wrap(t.Root+"  ·  "+t.Backend, c.w-6)...)
+		}
+		label := fmt.Sprintf("  #%d   %s", item.id, m.label(t))
+		if t.ServerName != "" && t.ServerName != t.Workspace {
+			label += " → " + t.ServerName
+		}
+		if m.ready(&item) {
+			n := m.snap.Session.Run(item.id).Counts
+			total.Add += n.Add
+			total.Change += n.Change
+			total.Remove += n.Remove
+			total.Import += n.Import
+			label += "   " + n.String()
+		} else {
+			label += "   unavailable"
+		}
+		if t.VarFile != "" {
+			label += "   " + t.VarFile
+		}
+		lines = append(lines, wrap(label, c.w-6)...)
+		lines = append(lines, wrap("       "+location(t), c.w-6)...)
+		for _, address := range item.job.Addresses {
+			lines = append(lines, wrap("       "+address, c.w-6)...)
+		}
+	}
+	c.box(0, 1, c.w, c.h-2, "Confirm apply  /  "+string(p.review.items[0].job.Action), st)
+	c.put(3, 3, c.w-6, fmt.Sprintf("%d selected   ·   %s", count, total.String()), st.Bold(true))
+	c.rule(3, 4, c.w-6, border)
+	p.page = c.h - 10
+	p.limit = max(0, len(lines)-p.page)
+	p.offset = min(p.limit, p.offset)
+	for i, line := range lines[p.offset:] {
+		if i >= p.page {
+			break
+		}
+		style := muted
+		if strings.HasPrefix(line, "  #") {
+			style = bright
+		}
+		c.put(3, i+5, c.w-6, line, style)
+	}
+	if p.limit > 0 {
+		c.put(3, c.h-2, 24, fmt.Sprintf(" %d–%d of %d ", p.offset+1, p.offset+p.page, len(lines)), muted)
+	}
+	btn := fmt.Sprintf("[ Apply %d ]", count)
+	if total.Remove > 0 {
+		c.put(3, c.h-4, c.w-width(btn)-7, fmt.Sprintf("%d deletions selected", total.Remove), red.Bold(true))
+	}
+	c.put(c.w-width(btn)-3, c.h-4, width(btn), btn, st.Bold(true).Reverse(true))
+	c.keys(1, c.h-1, c.w-2, "Enter", "Apply selected", "Tab", "Return", "Esc", "Cancel", "↑↓", "Scroll")
 }

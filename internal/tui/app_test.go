@@ -91,6 +91,7 @@ func TestResponsiveLayout(t *testing.T) {
 			}
 		}
 	}
+	render(t, m, 80, 24)
 	typeText(m, "1")
 	if got := render(t, m, 80, 24); !strings.Contains(got, "서울") || strings.Contains(got, "2 Workspaces") {
 		t.Fatal(got)

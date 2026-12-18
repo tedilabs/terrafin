@@ -118,6 +118,14 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 		p.inspect()
 	case k == tcell.KeyRune && ch == 'q':
 		m.dialog = p.parent
+	default:
+		p.scroll(e)
+	}
+}
+
+func (p *dialog) scroll(e *tcell.EventKey) {
+	k, ch := e.Key(), e.Rune()
+	switch {
 	case k == tcell.KeyDown || k == tcell.KeyRune && ch == 'j':
 		p.offset++
 	case k == tcell.KeyUp || k == tcell.KeyRune && ch == 'k':

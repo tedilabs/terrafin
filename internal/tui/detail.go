@@ -2,7 +2,7 @@ package tui
 
 import (
 	"fmt"
-	"path/filepath"
+
 	"strings"
 	"time"
 
@@ -39,11 +39,9 @@ func (m *model) body(r row) (string, string) {
 		return "Project", strings.Join(lines, "\n")
 	case workspaces:
 		t := r.target
-		location := t.Location
-		if m.focus != preview && t.Backend == "local" {
-			if rel, err := filepath.Rel(t.Root, t.Location); err == nil && filepath.IsLocal(rel) {
-				location = rel
-			}
+		location := location(t)
+		if m.focus == preview {
+			location = t.Location
 		}
 		lines := []string{"Target       " + m.label(t), "Backend      " + t.Backend, "State        " + location}
 		if m.focus == preview {
