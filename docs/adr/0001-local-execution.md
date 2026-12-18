@@ -42,8 +42,13 @@ separately. Show ambiguous mappings and prevent duplicate runs.
    implementations recognize `TF_FORCE_LOCAL_BACKEND=1`. This is internal
    behavior. Permit execution only for tested combinations, setting the
    variable on child processes only. Otherwise offer diagnostics.
-4. Use local credentials and inputs. Do not assume that workspace variables
-   or variable sets are injected. Disable deletion for fixed-name mappings.
+4. Read [CLI credentials](https://developer.hashicorp.com/terraform/cli/config/config-file)
+   from host-specific `TF_TOKEN_*` variables, a literal `credentials` block
+   in `~/.terraformrc` or the JSON file created by `terraform login`.
+   `TF_CLI_CONFIG_FILE` selects an explicit configuration. Discovery does
+   not execute credential helpers. Replan after changing CLI configuration.
+5. Supply variables locally. Workspace variables and variable sets are not
+   injected by Terrafin. Disable deletion for fixed-name mappings.
 
 ## Alternatives and consequences
 

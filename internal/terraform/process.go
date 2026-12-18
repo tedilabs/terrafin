@@ -49,6 +49,11 @@ func (r Runner) environment(ws, dir string, hosted bool) []string {
 			continue
 		}
 		switch name {
+		case "TF_CLI_CONFIG_FILE":
+			if r.get(name) != "" {
+				env = append(env, name+"="+r.cliFiles()[0])
+			}
+			continue
 		case "TF_WORKSPACE", "TF_DATA_DIR", "TF_INPUT", "TF_IN_AUTOMATION", "TF_FORCE_LOCAL_BACKEND", "TF_REATTACH_PROVIDERS", "TFE_RUN_ID", "PWD":
 			continue
 		}
@@ -67,7 +72,7 @@ func (r Runner) environment(ws, dir string, hosted bool) []string {
 	return env
 }
 
-func (r Runner) fingerprint() string {
+func (r Runner) fingerprint(hosted bool) string {
 	var vars []string
 	for _, s := range r.environment("", "", false) {
 		k, _, _ := strings.Cut(s, "=")
@@ -76,6 +81,13 @@ func (r Runner) fingerprint() string {
 			continue
 		}
 		vars = append(vars, s)
+	}
+	for i, file := range r.cliFiles() {
+		if i == 0 || hosted {
+			if hash, err := digest(file); err == nil {
+				vars = append(vars, "config:"+file+"="+hash)
+			}
+		}
 	}
 	slices.Sort(vars)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(vars, "\x00"))))

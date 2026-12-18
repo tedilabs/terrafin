@@ -120,7 +120,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		return result, err
 	}
 	log("Terraform " + version + " · " + t.Backend + " · " + t.Workspace)
-	v := &Review{Job: j, work: w, envHash: r.fingerprint(), version: version}
+	v := &Review{Job: j, work: w, envHash: r.fingerprint(t.Hosted()), version: version}
 	if t.Hosted() {
 		if j.Action == Unlock {
 			return r.prepareHostedUnlock(ctx, v)
@@ -221,7 +221,7 @@ func (r Runner) Commit(ctx context.Context, v *Review, challenge string, log Log
 	if !time.Now().Before(v.Expires) {
 		return out, errors.New("review expired. Plan again")
 	}
-	if r.fingerprint() != v.envHash {
+	if r.fingerprint(t.Hosted()) != v.envHash {
 		return out, errors.New("execution environment changed. Plan again")
 	}
 	if err = r.verify(ctx, t, w); err != nil {

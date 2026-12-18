@@ -156,7 +156,7 @@ func hostedFixture(t *testing.T, mode, selector string) (Runner, string, *fakeCl
 }
 credentials "example.invalid" { token="mock" }
 `, srv.URL))
-	r.Env = append(r.Env, "TF_TOKEN_example_invalid=mock", "TF_CLI_CONFIG_FILE="+cfg)
+	r.Env = append(r.Env, "TF_CLI_CONFIG_FILE="+cfg)
 	if mode == "remote" {
 		mode = `backend "remote"`
 	}
@@ -282,5 +282,49 @@ func TestHostedPaginationAndPermissions(t *testing.T) {
 	}
 	if _, err = r.Prepare(t.Context(), Job{Target: targets[0], Action: Delete}, func(string) {}); err == nil || !strings.Contains(err.Error(), "read-state") {
 		t.Fatal(err)
+	}
+}
+func TestCredentialsFromTerminal(t *testing.T) {
+	home := t.TempDir()
+	r := Runner{Env: []string{"HOME=" + home}}
+	const host = "test-tfe.example.com"
+	write(t, home, ".terraformrc", `credentials "test-tfe.example.com" { token = "native" }`)
+	if r.token(host) != "native" {
+		t.Error("failed to load native configuration")
+	}
+	write(t, home, "custom.tfrc", `credentials "test-tfe.example.com" { token = "override" }
+credentials "other.example.com" { token = "other" }`)
+	r.Env = append(r.Env, "TF_CLI_CONFIG_FILE="+filepath.Join(home, "custom.tfrc"))
+	if r.token(host) != "override" || r.token("absent.example.com") != "" {
+		t.Error("incorrect host or config selection")
+	}
+	r.Env = append(r.Env, "TF_TOKEN_test-tfe_example_com=first", "TF_TOKEN_test__tfe_example_com=second")
+	if r.token(host) != "second" {
+		t.Error("wrong environment override")
+	}
+	login := Runner{Env: []string{"HOME=" + home}}
+	write(t, home, ".terraform.d/credentials.tfrc.json", `{"credentials":{"app.terraform.io":{"token":"logged-in"}}}`)
+	if login.token("app.terraform.io") != "logged-in" {
+		t.Error("login storage not found")
+	}
+}
+
+func TestHostedCredentialChangeRequiresNewReview(t *testing.T) {
+	r, root, s := hostedFixture(t, "cloud", `tags=["network"]`)
+	s.Lock()
+	s.owner = "holder"
+	s.Unlock()
+	targets, err := r.List(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := Job{Target: targets[0], Action: Unlock, Destination: "example/network-dev"}
+	out, err := r.Prepare(t.Context(), j, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, r.Data, "test.tfrc", "credentials \"example.invalid\" { token=\"new-value\" }\n")
+	if _, err = r.Commit(t.Context(), out.Review, out.Review.Challenge, func(string) {}); err == nil {
+		t.Fatal("configuration changed after review")
 	}
 }
