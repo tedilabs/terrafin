@@ -107,7 +107,9 @@ func tail(s string, n int) string {
 	return "…" + rest
 }
 
-func wrap(s string, n int) []string {
+func wrap(s string, n int) []string { return wrapText(s, n, false) }
+
+func wrapText(s string, n int, words bool) []string {
 	var out []string
 	if n < 2 {
 		return nil
@@ -116,6 +118,11 @@ func wrap(s string, n int) []string {
 		line = safe(strings.ReplaceAll(line, "\t", "  "))
 		for {
 			part, rest := cut(line, n)
+			if words && rest != "" {
+				if i := strings.LastIndexByte(part, ' '); i > 0 && !strings.HasPrefix(rest, " ") {
+					part, rest = part[:i], line[i+1:]
+				}
+			}
 			out = append(out, part)
 			if rest == "" || part == "" {
 				break
@@ -164,6 +171,9 @@ func (c canvas) box(x, y, w, h int, title string, st tcell.Style) {
 		c.rule(x+1, y+row, w-2, st)
 		c.put(x+w-1, y+row, 1, right, st)
 	}
+	if st == border {
+		st = muted
+	}
 	c.put(x+2, y, w-4, " "+title+" ", st.Bold(true))
 }
 func (c canvas) keys(x, y, n int, pairs ...string) {
@@ -175,5 +185,29 @@ func (c canvas) keys(x, y, n int, pairs ...string) {
 		}
 		x = c.put(x, y, right-x, key, teal.Bold(true))
 		x = c.put(x, y, right-x, " "+label, base) + 2
+	}
+}
+
+// Preserve the signed counts in monochrome. In color, emphasize nonzero
+// changes so the rows that need attention stand out in a batch.
+func (c canvas) changes(x, y, n int, value string, bg tcell.Color) {
+	end := x + n
+	for part := range strings.SplitSeq(value, "  ") {
+		st := muted
+		switch {
+		case part == "—" || part == "+0" || part == "~0" || part == "-0":
+		case strings.HasPrefix(part, "-"), strings.HasPrefix(part, "forget"):
+			st = red.Bold(true)
+		case strings.HasPrefix(part, "~"):
+			st = amber
+		case strings.HasPrefix(part, "import"):
+			st = sky
+		default:
+			st = green
+		}
+		x = c.put(x, y, end-x, part, st.Background(bg)) + 2
+		if x >= end {
+			return
+		}
 	}
 }

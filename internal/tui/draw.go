@@ -34,6 +34,15 @@ func (m *model) draw(s tcell.Screen) {
 		c.put(2, c.h/2, c.w-4, "Opening session…", teal)
 		return
 	}
+	if m.focus == preview && c.h < 15 {
+		r, _ := m.current(false)
+		m.details(c, 0, 1, c.w, c.h-2, r)
+		if m.help {
+			m.helpPanel(c)
+		}
+		m.footer(c)
+		return
+	}
 	drawer := m.focus == explorer && c.w < 100
 	tree := !m.picker && m.history == "" && m.view != sessions
 	split := 0
@@ -46,6 +55,9 @@ func (m *model) draw(s tcell.Screen) {
 	mid := c.h - 2
 	if c.h >= 15 {
 		mid = 4 + (c.h-6)*45/100
+		if m.focus == preview {
+			mid = 4 + (c.h-6)/4
+		}
 	}
 	if split > 0 {
 		st := border
@@ -153,7 +165,7 @@ func (m *model) header(c canvas) {
 		badge(fmt.Sprintf("%d failed", failed), red)
 	}
 	if review > 0 {
-		badge(fmt.Sprintf("%d review", review), amber)
+		badge(fmt.Sprintf("%d in review", review), amber)
 	}
 	if active > 0 {
 		badge(fmt.Sprintf("%d active", active), teal)
@@ -162,7 +174,12 @@ func (m *model) header(c canvas) {
 		if m.scan {
 			badge("Rescanning…", teal)
 		} else {
-			badge(fmt.Sprintf("%d runs", len(s.Runs)), muted)
+			n := len(s.Runs)
+			label := fmt.Sprintf("%d runs", n)
+			if n == 1 {
+				label = "1 run"
+			}
+			badge(label, muted)
 		}
 	}
 	id := shortID(s.ID)
@@ -197,7 +214,7 @@ func (m *model) tree(c canvas, w int) {
 			marker = "  ▾ "
 		}
 		if r.kind == workspaces {
-			marker = "    · "
+			marker = "    " + workspaceMarker(r.status) + " "
 			st = muted
 		}
 		if m.loading[r.project.Path] && r.kind == projects {
@@ -216,11 +233,31 @@ func (m *model) tree(c canvas, w int) {
 			c.fill(1, y, w-1, st)
 		}
 		n := width(marker)
-		c.put(1, y, n, marker, st)
+		markStyle := st
+		if r.kind == workspaces {
+			_, bg, _ := st.Decompose()
+			markStyle = color(r.status).Background(bg)
+		}
+		c.put(1, y, n, marker, markStyle)
 		c.put(1+n, y, w-2-n, tail(r.name, w-2-n), st)
 	}
 	if len(rows) == 0 {
 		c.put(2, 3, w-3, "No projects", muted)
+	}
+}
+
+func workspaceMarker(status string) string {
+	switch status {
+	case "check", "blocked", "interrupted", "failed":
+		return "!"
+	case "review":
+		return "○"
+	case "queued", "canceling", "running":
+		return "●"
+	case "clean", "succeeded":
+		return "✓"
+	default:
+		return "·"
 	}
 }
 
@@ -385,9 +422,9 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			case "RUN", "SESSION":
 				st = sky
 			case "CHANGES":
-				if r.run != nil && r.run.Counts.RemovesBindings() {
-					st = red
-				}
+				c.changes(pos, ty, col.size-1, value, bg)
+				pos += col.size
+				continue
 			case "ACTION":
 				if value == "destroy" {
 					st = red

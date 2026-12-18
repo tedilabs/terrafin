@@ -284,3 +284,61 @@ func TestConditionalPollKeepsStreamingActiveRuns(t *testing.T) {
 		t.Fatal("late response undid a completed run")
 	}
 }
+func TestCompactTerminalCanReadLogs(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 1)
+	m.view = runs
+	m.readLog()
+	m.events = []core.Event{{Line: "readable event"}}
+	render(t, m, 60, 12)
+	typeText(m, "3")
+	view := render(t, m, 60, 12)
+	if !strings.Contains(view, "readable event") || !strings.Contains(view, "3 Log") {
+		t.Fatal("log focus unavailable on a short terminal")
+	}
+	press(m, tcell.KeyEsc)
+	view = render(t, m, 60, 12)
+	if !strings.Contains(view, "2 Runs") || strings.Contains(view, "readable event") {
+		t.Fatal("Escape did not restore runs")
+	}
+}
+
+func TestWorkspaceCommandFromRunUsesThatTarget(t *testing.T) {
+	m := sample()
+	other := "/infra/서울"
+	ws := tf.Target{Root: other, Workspace: "qa", Backend: "s3", Key: "bucket/qa"}
+	m.snap.Session.Workspaces[other] = []tf.Target{{Root: other, Workspace: "default", Key: "bucket/default"}, ws}
+	m.snap.Session.Runs = []core.Run{{ID: 1, Job: tf.Job{Target: ws}, Status: core.Succeeded}}
+	m.view = runs
+	typeText(m, ":wo")
+	press(m, tcell.KeyEnter)
+	current, ok := m.current(false)
+	if !ok || current.target != ws || m.root != other {
+		t.Fatalf("wrong target %s %s", m.root, current.name)
+	}
+}
+func TestLogWrapKeepsShortAddressesTogether(t *testing.T) {
+	m := sample()
+	m.view = runs
+	addPlans(m, tf.Plan, 1)
+	m.readLog()
+	const address = `terraform_data.replica["east"]`
+	m.events = []core.Event{{Line: "apply complete  " + address}}
+	m.setFocus(preview)
+	view := render(t, m, 60, 12)
+	if !strings.Contains(view, address) {
+		t.Fatal("short address split over two lines")
+	}
+}
+
+func TestPreviewDoesNotRunHiddenActions(t *testing.T) {
+	m := sample()
+	m.setFocus(preview)
+	render(t, m, 60, 12)
+	called := false
+	m.send = func(d.Request, func(d.Response, error)) { called = true }
+	press(m, tcell.KeyEnter)
+	if called || m.focus != list {
+		t.Fatal("preview Enter should return to the visible list")
+	}
+}

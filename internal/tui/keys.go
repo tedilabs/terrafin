@@ -110,16 +110,24 @@ func (m *model) switchTo(view string) {
 		return
 	}
 	if view == workspaces {
-		if p, ok := m.current(m.focus == explorer); ok && p.project.Path != "" && (m.view == projects || m.focus == explorer) {
-			if m.root != p.project.Path {
+		if p, ok := m.current(m.focus == explorer); ok && (m.view == projects || m.view == runs || m.focus == explorer) {
+			root := p.project.Path
+			if p.kind == runs {
+				root = p.target.Root
+				if _, found := m.snap.Session.Project(root); !found {
+					m.notice("The project is no longer in this session. Rescan with Ctrl+R")
+					return
+				}
+			}
+			if m.root != root {
 				delete(m.cursor, workspaces)
 			}
-			m.root = p.project.Path
-			m.cursor[projects] = m.root
-			m.cursor["tree"] = p.project.Path
-			if p.kind == workspaces {
+			m.root = root
+			m.cursor[projects] = root
+			m.cursor["tree"] = root
+			if p.target.Workspace != "" {
 				m.cursor[workspaces] = p.target.Workspace
-				m.cursor["tree"] = p.id
+				m.cursor["tree"] = root + "\x00" + p.target.Workspace
 			}
 		}
 		if m.root == "" && len(m.snap.Session.Catalog.Projects) > 0 {
@@ -214,9 +222,6 @@ func (m *model) open(r row) {
 
 func (m *model) setFocus(next pane) {
 	if next == explorer && (m.picker || m.history != "" || m.view == sessions) {
-		next = list
-	}
-	if next == preview && m.h < 15 {
 		next = list
 	}
 	if next != m.focus {
@@ -337,10 +342,7 @@ func (m *model) key(e *tcell.EventKey) {
 	}
 	switch k {
 	case tcell.KeyTab, tcell.KeyBacktab:
-		panes := []pane{list}
-		if m.h >= 15 {
-			panes = append(panes, preview)
-		}
+		panes := []pane{list, preview}
 		if !m.picker && m.history == "" && m.view != sessions {
 			panes = append(panes, explorer)
 		}
@@ -356,6 +358,10 @@ func (m *model) key(e *tcell.EventKey) {
 			return
 		}
 	case tcell.KeyEnter:
+		if m.focus == preview {
+			m.setFocus(list)
+			return
+		}
 		if r, ok := m.current(m.focus == explorer); ok {
 			m.open(r)
 		}

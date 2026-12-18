@@ -114,8 +114,10 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 		lines = wrap(content, w-6)
 	}
 	c.box(x, y, w, h, "3 "+title, st)
-	c.put(x, y, 1, "├", st)
-	c.put(x+w-1, y, 1, "┤", st)
+	if y > 1 {
+		c.put(x, y, 1, "├", st)
+		c.put(x+w-1, y, 1, "┤", st)
+	}
 	m.limit = max(0, len(lines)-(h-2))
 	if r.kind == runs && m.follow {
 		m.scroll = m.limit
@@ -291,6 +293,7 @@ Browse
   h/l  ←→        Collapse or expand
   g/G  PgUp/Dn   Jump, page or resume log follow
   Enter          Open the focused item
+  Tree markers   ● active   ○ review   ✓ done   ! check
   Ctrl+R / W     Rescan projects / reload workspaces
 
 Find

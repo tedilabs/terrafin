@@ -115,7 +115,7 @@ func TestTerminalWorkflow(t *testing.T) {
 	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, bin, "-a")
 	show("", "gateway")
 	show("p", "All 3 workspaces")
-	show("Tab Enter", "3 review")
+	show("Tab Enter", "3 in review")
 	show("a", "0 included")
 	show("j Enter", "dev.tfvars")
 	show("Space", "1 included")
