@@ -34,7 +34,17 @@ func (r Runner) stage(ctx context.Context, root string, c project.Config) (work,
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return work{}, err
 	}
-	dir, err := os.MkdirTemp(parent, "run-")
+	var dir string
+	var err error
+	if r.Slot != "" {
+		if !project.ValidName(r.Slot) {
+			return work{}, errors.New("invalid run directory")
+		}
+		dir = filepath.Join(parent, r.Slot)
+		err = os.Mkdir(dir, 0700)
+	} else {
+		dir, err = os.MkdirTemp(parent, "run-")
+	}
 	if err != nil {
 		return work{}, err
 	}

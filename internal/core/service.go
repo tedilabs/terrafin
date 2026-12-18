@@ -1,0 +1,355 @@
+package core
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/tedilabs/terrafin/internal/config"
+	"github.com/tedilabs/terrafin/internal/project"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+type executor interface {
+	List(context.Context, string) ([]tf.Target, error)
+	Prepare(context.Context, tf.Job, tf.Log) (tf.Outcome, error)
+	Commit(context.Context, *tf.Review, string, tf.Log) (tf.Outcome, error)
+}
+type key struct {
+	session string
+	run     int
+}
+
+func (k key) slot() string { return fmt.Sprintf("%s-%d", k.session, k.run) }
+
+type Core struct {
+	mu           sync.Mutex
+	dir          string
+	history      *history
+	sessions     map[string]*Session
+	clients      map[*Client]bool
+	tasks        []*task
+	reviews      map[key]*tf.Review
+	resources    map[key][]tf.Resource
+	makeExecutor func([]string, time.Duration, string) executor
+	failure      error
+}
+
+type Client struct {
+	core     *Core
+	env      []string
+	session  *Session
+	readOnly bool
+	seen     map[int]bool
+	// Reject older network responses after a newer rescan or lookup.
+	scan    uint64
+	loading map[string]uint64
+}
+
+func Open(dir string) (*Core, error) {
+	h, err := openHistory(dir)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := h.load()
+	if err != nil {
+		h.Close()
+		return nil, err
+	}
+	c := &Core{dir: dir, history: h, sessions: sessions, clients: map[*Client]bool{}, reviews: map[key]*tf.Review{}, resources: map[key][]tf.Resource{}}
+	c.makeExecutor = func(env []string, timeout time.Duration, slot string) executor {
+		return tf.Runner{Data: dir, Slot: slot, Env: env, Timeout: timeout}
+	}
+	c.restore()
+	c.Tick(time.Now())
+	if c.failure != nil {
+		h.Close()
+		return nil, c.failure
+	}
+	return c, nil
+}
+
+func (c *Core) Connect(env []string) *Client {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	client := &Client{core: c, env: slices.Clone(env), seen: map[int]bool{}, loading: map[string]uint64{}}
+	c.clients[client] = true
+	return client
+}
+
+func (a *Client) Close() {
+	c := a.core
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.clients, a)
+	a.env = nil
+	if a.session != nil && !a.readOnly {
+		a.session.Updated = time.Now()
+		c.save(a.session, nil)
+	}
+	if a.session != nil {
+		c.forgetResources(a.session)
+	}
+	a.session = nil
+}
+
+func (c *Core) Idle() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.clients) == 0 && len(c.tasks) == 0 && len(c.reviews) == 0
+}
+
+func (c *Core) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.tasks) != 0 {
+		return errors.New("cannot stop during a run")
+	}
+	for _, v := range c.reviews {
+		v.Discard()
+	}
+	return c.history.Close()
+}
+
+func (c *Core) fail(err error) error {
+	if err != nil && c.failure == nil {
+		c.failure = fmt.Errorf("history incomplete. New runs disabled: %w", err)
+	}
+	return c.failure
+}
+
+func (c *Core) save(s *Session, runs []Run, events ...Event) error {
+	return c.fail(c.history.save(s, runs, events...))
+}
+
+func (a *Client) Start(ctx context.Context, root, warning string, all bool, settings config.Settings) error {
+	if !filepath.IsAbs(root) || settings.MaxParallel < 1 || settings.LockTimeout <= 0 || settings.RetentionDays < 1 {
+		return errors.New("invalid session options")
+	}
+	canonical, err := filepath.EvalSymlinks(root)
+	if err != nil || canonical != root {
+		return errors.New("project root unavailable")
+	}
+	catalog, err := project.Scan(ctx, root, all)
+	if err != nil {
+		return err
+	}
+	catalog.Warning = warning
+	c := a.core
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.clients[a] || a.session != nil {
+		return errors.New("client is already attached or closed")
+	}
+	if c.failure != nil {
+		return c.failure
+	}
+	var id [12]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return err
+	}
+	now := time.Now()
+	nav := Navigation{View: "projects"}
+	if !all {
+		nav = Navigation{View: "workspaces", Project: root}
+	}
+	s := &Session{ID: hex.EncodeToString(id[:]), Created: now, Updated: now, Catalog: catalog, All: all, Settings: settings, Navigation: nav, Workspaces: map[string][]tf.Target{}}
+	if err = c.save(s, nil); err != nil {
+		return err
+	}
+	c.sessions[s.ID] = s
+	a.session = s
+	return nil
+}
+
+func (a *Client) Attach(id string) error {
+	c := a.core
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.clients[a] || a.session != nil {
+		return errors.New("client is already attached or closed")
+	}
+	s, ok := c.sessions[id]
+	if !ok {
+		return errors.New("session no longer exists")
+	}
+	for other := range c.clients {
+		if other.session == s && !other.readOnly {
+			a.readOnly = true
+			break
+		}
+	}
+	a.session = s
+	return nil
+}
+
+type Summary struct {
+	ID, Root                          string
+	Created, Updated                  time.Time
+	Runs, Active, Pending, Unresolved int
+	Controlled                        bool
+}
+
+func (a *Client) Recent() []Summary {
+	c := a.core
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []Summary
+	for _, s := range c.sessions {
+		row := Summary{ID: s.ID, Root: s.Catalog.Root, Created: s.Created, Updated: s.Updated, Runs: len(s.Runs)}
+		for cl := range c.clients {
+			if cl.session == s && !cl.readOnly {
+				row.Controlled = true
+			}
+		}
+		for _, r := range s.Runs {
+			if r.Status.Active() {
+				row.Active++
+			}
+			if r.Status == Pending {
+				row.Pending++
+			}
+			if r.Unresolved {
+				row.Unresolved++
+			}
+		}
+		out = append(out, row)
+	}
+	slices.SortFunc(out, func(a, b Summary) int { return b.Updated.Compare(a.Updated) })
+	return out
+}
+
+type Snapshot struct {
+	Session  Session
+	ReadOnly bool
+	Warning  string
+}
+
+// A session ID different from the attached one gives history-only access.
+func (a *Client) Snapshot(id string) (Snapshot, error) {
+	c := a.core
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := a.session
+	if id != "" {
+		s = c.sessions[id]
+	}
+	if s == nil {
+		return Snapshot{}, errors.New("session unavailable")
+	}
+	snap := Snapshot{Session: *s, ReadOnly: a.readOnly || s != a.session}
+	if c.failure != nil {
+		snap.Warning = c.failure.Error()
+	}
+	// Targets and address slices are immutable once published.
+	snap.Session.Workspaces = maps.Clone(s.Workspaces)
+	snap.Session.Runs = slices.Clone(s.Runs)
+	return snap, nil
+}
+
+func (a *Client) Events(session string, run int, after int64) ([]Event, error) {
+	c := a.core
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if session == "" && a.session != nil {
+		session = a.session.ID
+	}
+	return c.history.events(session, run, after)
+}
+
+func (a *Client) control() error {
+	if a.session == nil {
+		return errors.New("attach a session first")
+	}
+	if a.readOnly {
+		return errors.New("another terminal controls this session")
+	}
+	return a.core.failure
+}
+
+func (a *Client) Navigate(n Navigation) error {
+	c := a.core
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := a.control(); err != nil {
+		return err
+	}
+	a.session.Navigation = n
+	a.session.Updated = time.Now()
+	return c.save(a.session, nil)
+}
+
+func (a *Client) Rescan(ctx context.Context) error {
+	c := a.core
+	c.mu.Lock()
+	if err := a.control(); err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	s := a.session
+	a.scan++
+	seq := a.scan
+	root := s.Catalog.Root
+	c.mu.Unlock()
+	catalog, err := project.Scan(ctx, root, s.All)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a.session != s || seq != a.scan {
+		return errors.New("rescan superseded")
+	}
+	s.Catalog = catalog
+	s.Workspaces = map[string][]tf.Target{}
+	s.Updated = time.Now()
+	return c.save(s, nil)
+}
+
+func (s *Session) Project(root string) (project.Project, bool) {
+	for _, p := range s.Catalog.Projects {
+		if p.Path == root {
+			return p, true
+		}
+	}
+	return project.Project{}, false
+}
+
+func (a *Client) Load(ctx context.Context, root string) error {
+	c := a.core
+	c.mu.Lock()
+	if err := a.control(); err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	s := a.session
+	p, found := s.Project(root)
+	if !found || p.Problem != "" {
+		c.mu.Unlock()
+		return errors.New("unavailable project. Rescan with Ctrl+R")
+	}
+	a.loading[root]++
+	generation, seq := a.scan, a.loading[root]
+	runner := c.makeExecutor(a.env, s.Settings.LockTimeout, "")
+	c.mu.Unlock()
+	targets, err := runner.List(ctx, root)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a.session != s || generation != a.scan || seq != a.loading[root] {
+		return errors.New("lookup superseded")
+	}
+	if err != nil {
+		delete(s.Workspaces, root)
+	} else {
+		s.Workspaces[root] = targets
+	}
+	s.Updated = time.Now()
+	return errors.Join(err, c.save(s, nil))
+}

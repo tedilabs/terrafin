@@ -23,13 +23,24 @@ type Catalog struct {
 }
 
 func Discover(ctx context.Context, cwd string, all bool) (Catalog, error) {
-	root, err := filepath.Abs(cwd)
+	root, warning, err := Scope(ctx, cwd, all)
 	if err != nil {
 		return Catalog{}, err
 	}
+	c, err := Scan(ctx, root, all)
+	c.Warning = warning
+	return c, err
+}
+
+// Scope resolves the submitting terminal's Git worktree before contacting the core.
+func Scope(ctx context.Context, cwd string, all bool) (string, string, error) {
+	root, err := filepath.Abs(cwd)
+	if err != nil {
+		return "", "", err
+	}
 	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
-		return Catalog{}, err
+		return "", "", err
 	}
 	var warning string
 	if all {
@@ -46,9 +57,7 @@ func Discover(ctx context.Context, cwd string, all bool) (Catalog, error) {
 			}
 		}
 	}
-	c, err := Scan(ctx, root, all)
-	c.Warning = warning
-	return c, err
+	return root, warning, nil
 }
 
 // Scan is read-only. A rescan keeps the original session root.
