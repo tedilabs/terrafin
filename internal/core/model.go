@@ -53,7 +53,8 @@ type Run struct {
 	Counts                             tf.Counts
 	Result, Backup, Recovery           string
 	Unresolved, Commit                 bool
-	ReloadInputs                       bool `json:",omitempty"`
+	ReloadInputs                       bool   `json:",omitempty"`
+	LockID                             string `json:",omitempty"`
 }
 
 func (s *Session) Run(id int) *Run {

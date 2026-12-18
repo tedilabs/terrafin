@@ -152,3 +152,44 @@ func TestInvalidatedStateReviewClosesPrompt(t *testing.T) {
 		t.Fatal("stale confirmation still visible")
 	}
 }
+
+func TestReviewReportedLockFromFailedRun(t *testing.T) {
+	m := sample()
+	m.view = runs
+	target := &m.snap.Session.Workspaces[m.root][1]
+	target.Backend, target.Location = "s3", "s3://bucket/env:/dev/state"
+	const id = "12345678-1234-1234-1234-123456789abc"
+	run := core.Run{ID: 1, Job: tf.Job{Target: *target, Action: tf.Plan}, Status: core.Failed, LockID: id}
+	m.snap.Session.Runs = []core.Run{run}
+	if view := render(t, m, 80, 24); !strings.Contains(view, "U Review lock") {
+		t.Fatal("no recovery path on the failed run")
+	}
+	var sent []d.Request
+	m.send = func(req d.Request, _ func(d.Response, error)) { sent = append(sent, req) }
+	typeText(m, "U")
+	view := render(t, m, 80, 24)
+	for _, want := range []string{"run #1", id, target.Location} {
+		if !strings.Contains(view, want) {
+			t.Error("missing recovery context", want)
+		}
+	}
+	press(m, tcell.KeyEnter)
+	if len(sent) != 0 {
+		t.Fatal("pressing Enter began recovery")
+	}
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if len(sent) != 1 || sent[0].Op != d.Submit || len(sent[0].Batch.Jobs) != 1 {
+		t.Fatal("expected one preview request")
+	}
+	j := sent[0].Batch.Jobs[0]
+	if j.Action != tf.Unlock || j.Target != *target || j.Destination != id {
+		t.Fatal("wrong lock target")
+	}
+	m.dialog = nil
+	target.Location = "s3://new-bucket/test"
+	typeText(m, "U")
+	if m.dialog != nil || len(sent) != 1 {
+		t.Fatal("old lock offered for a changed target")
+	}
+}

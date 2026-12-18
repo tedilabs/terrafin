@@ -126,7 +126,16 @@ func (r Runner) capture(ctx context.Context, w work, ws string, args ...string) 
 	return out, nil
 }
 
-var lockID = regexp.MustCompile(`(?mi)^\s*ID:\s+([a-z0-9-]+)\s*$`)
+// Only a Terraform lock diagnostic may offer a nonce for a recovery preview.
+type LockError struct {
+	Op, ID string
+}
+
+func (e *LockError) Error() string {
+	return fmt.Sprintf("%s: state lock unavailable. Verify the owner · lock ID %s", e.Op, e.ID)
+}
+
+var lockID = regexp.MustCompile(`(?mi)^\s*Lock Info:\s*\n\s*ID:\s+([a-z0-9-]+)\s*$`)
 
 func diagnostic(op, msg string) error {
 	lower := strings.ToLower(msg)
@@ -141,7 +150,7 @@ func diagnostic(op, msg string) error {
 		{"sensitive", "check sensitive values or output declarations"},
 		{"does not match the existing lock", "lock changed. Inspect the lock again"},
 		{"does not match existing lock", "lock changed. Inspect the lock again"},
-		{"state lock", "state lock unavailable. Verify the owner before using U"},
+		{"state lock", "state lock unavailable. Verify the owner before retrying"},
 		{"stale", "saved plan is stale. Plan again"},
 		{"does not exist", "workspace or object no longer exists"},
 		{"no value for required variable", "missing input. Check workspace .tfvars or TF_VAR_*"},
@@ -157,11 +166,12 @@ func diagnostic(op, msg string) error {
 		{"failed to save state", "state upload failed. Inspect recovery files"},
 	} {
 		if strings.Contains(lower, pair[0]) {
-			reason := pair[1]
-			if match := lockID.FindStringSubmatch(msg); pair[0] == "state lock" && match != nil && remoteID.MatchString(match[1]) {
-				reason += " · lock ID " + match[1]
+			if pair[0] == "state lock" && strings.Contains(lower, "error acquiring the state lock") {
+				if match := lockID.FindStringSubmatch(msg); match != nil && remoteID.MatchString(match[1]) {
+					return &LockError{Op: op, ID: match[1]}
+				}
 			}
-			return fmt.Errorf("%s: %s", op, reason)
+			return fmt.Errorf("%s: %s", op, pair[1])
 		}
 	}
 	return fmt.Errorf("%s failed. Check configuration, permissions and Terraform version", op)

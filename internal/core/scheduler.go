@@ -119,9 +119,11 @@ func (c *Core) drainOnFailure() {
 }
 
 func (c *Core) execute(ctx context.Context, t *task) {
+	var lastLine string
 	log := func(line string) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		lastLine = line
 		_ = c.fail(insertEvent(c.history, t.session, Event{Run: t.run, Time: time.Now(), Line: line}))
 	}
 	var out tf.Outcome
@@ -154,6 +156,10 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		r.Status = Failed
 		r.Unresolved = errors.Is(err, tf.ErrUnlockUncertain)
 		r.ReloadInputs = errors.Is(err, tf.ErrWorkspaceFileChanged)
+		var conflict *tf.LockError
+		if r.Job.Target.Backend == "s3" && r.Job.Action != tf.Unlock && errors.As(err, &conflict) {
+			r.LockID = conflict.ID
+		}
 		r.Result = err.Error()
 	case out.Review != nil:
 		if r.Status == Canceling {
@@ -192,7 +198,12 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		}
 	}
 	r.noteCleanup(out.CleanupErr)
-	_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
+	// Streaming diagnostics may already have recorded the final error.
+	if r.Result == lastLine {
+		_ = c.save(s, []Run{*r})
+	} else {
+		_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
+	}
 	i := slices.Index(c.tasks, t)
 	c.tasks = slices.Delete(c.tasks, i, i+1)
 	c.schedule()

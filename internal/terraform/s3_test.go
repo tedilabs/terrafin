@@ -3,6 +3,7 @@ package terraform
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -274,7 +275,8 @@ func TestRemoteLockDiagnostics(t *testing.T) {
 	}
 	var logs []string
 	_, err = r.Prepare(t.Context(), Job{Action: Plan, Target: targets[1]}, func(line string) { logs = append(logs, line) })
-	if err == nil || !strings.Contains(err.Error(), lock) || !strings.Contains(err.Error(), "owner") {
+	var conflict *LockError
+	if !errors.As(err, &conflict) || conflict.ID != lock || !strings.Contains(err.Error(), lock) || !strings.Contains(err.Error(), "owner") {
 		t.Fatal(err, logs)
 	}
 	s.Lock()

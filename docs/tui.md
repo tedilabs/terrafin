@@ -138,7 +138,10 @@ alone is insufficient evidence.
 1. On **Workspaces**, highlight one remote target and press `U`. Check the
    full location. For S3, enter the exact lock UUID from Terraform's lock
    error. For HCP Terraform or TFE, enter `organization/workspace` using
-   the full server name. Press `Tab` and `Enter` to prepare the check.
+   the full server name. Alternatively, if a failed S3 run offers
+   `U Review lock`, use it to bring its reported UUID into this prompt.
+   The previous failure records what held the lock then. Verify the
+   current lock independently. Press `Tab` and `Enter` to prepare the check.
 2. Read the confirmation. S3 checks the supplied nonce through Terraform at
    unlock time. If both an S3 lockfile and a DynamoDB table are shown,
    confirm **both** have the same ID before proceeding. If they disagree,
