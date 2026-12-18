@@ -196,3 +196,22 @@ func TestHelpCanScrollPastShortPreview(t *testing.T) {
 		t.Fatal("cannot reach last page")
 	}
 }
+func TestProjectPreviewAndShortcuts(t *testing.T) {
+	m := sample()
+	m.view = projects
+	m.snap.Session.Catalog.Projects[0].Preview = []string{"default", "dev", "prod", "stage"}
+	delete(m.snap.Session.Workspaces, m.root)
+	for _, w := range []int{80, 118} {
+		view := render(t, m, w, 24)
+		for _, want := range []string{"network · 4 workspaces", "default  ·  dev  ·  prod  ·  stage", "Enter Browse", "p Plan all 4"} {
+			if !strings.Contains(view, want) {
+				t.Errorf("missing %q at %d", want, w)
+			}
+		}
+	}
+	typeText(m, "j")
+	view := render(t, m, 80, 24)
+	if strings.Contains(view, "Plan all 4") || !strings.Contains(view, "Enter Browse") {
+		t.Fatal("local count followed the cursor to a remote project")
+	}
+}

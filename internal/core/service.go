@@ -352,6 +352,14 @@ func (a *Client) Load(ctx context.Context, root string) error {
 	if a.session != s || generation != a.scan || seq != a.loading[root] {
 		return errors.New("lookup superseded")
 	}
+	for i, p := range s.Catalog.Projects {
+		if p.Path == root && p.Preview != nil {
+			// Earlier snapshots may still be on their way to another terminal.
+			s.Catalog.Projects = slices.Clone(s.Catalog.Projects)
+			s.Catalog.Projects[i].Preview = nil
+			break
+		}
+	}
 	if err != nil {
 		delete(s.Workspaces, root)
 	} else {
