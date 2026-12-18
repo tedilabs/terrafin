@@ -54,7 +54,10 @@ func (r Runner) environment(ws, dir string, hosted bool) []string {
 		}
 		env = append(env, s)
 	}
-	env = append(env, "TF_INPUT=0", "TF_IN_AUTOMATION=1", "TF_DATA_DIR="+filepath.Join(dir, "data"))
+	env = append(env, "TF_INPUT=0", "TF_IN_AUTOMATION=1")
+	if dir != "" {
+		env = append(env, "TF_DATA_DIR="+filepath.Join(dir, "data"))
+	}
 	if ws != "" {
 		env = append(env, "TF_WORKSPACE="+ws)
 	}
@@ -115,6 +118,13 @@ var lockID = regexp.MustCompile(`(?mi)^\s*ID:\s+([a-z0-9-]+)\s*$`)
 
 func diagnostic(op, msg string) error {
 	for _, pair := range [][2]string{
+		{"unsupported argument", "unsupported argument in configuration"},
+		{"unsupported attribute", "object has no such attribute"},
+		{"undeclared", "reference to an undeclared input or resource"},
+		{"invalid index", "invalid collection index"},
+		{"missing required argument", "missing required argument"},
+		{"invalid function argument", "invalid function argument"},
+		{"cycle:", "dependency cycle"},
 		{"sensitive", "check sensitive values or output declarations"},
 		{"state lock", "state lock unavailable. Verify the owner before using U"},
 		{"does not match the existing lock", "lock changed. Inspect the lock again"},
@@ -151,12 +161,14 @@ type event struct {
 		Action   string
 	}
 	Hook       struct{ Resource struct{ Addr string } }
-	Diagnostic struct {
-		Severity, Summary, Detail string
-		Range                     *struct {
-			Filename string
-			Start    struct{ Line int }
-		}
+	Diagnostic message
+}
+
+type message struct {
+	Severity, Summary, Detail string
+	Range                     *struct {
+		Filename string
+		Start    struct{ Line int }
 	}
 }
 

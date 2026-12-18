@@ -182,7 +182,7 @@ func (r Runner) names(ctx context.Context, w work) ([]string, error) {
 // Terraform's shared plugin cache is not safe for concurrent installation.
 var installing = make(chan struct{}, 1)
 
-func (r Runner) init(ctx context.Context, w work, ws string) error {
+func (r Runner) install(ctx context.Context, w work, ws string, args ...string) error {
 	if r.get("TF_PLUGIN_CACHE_DIR") != "" || r.get("TF_CLI_CONFIG_FILE") != "" || hasCLIConfig(r.get("HOME")) {
 		select {
 		case installing <- struct{}{}:
@@ -191,13 +191,17 @@ func (r Runner) init(ctx context.Context, w work, ws string) error {
 			return ctx.Err()
 		}
 	}
-	args := []string{"init", "-no-color", "-input=false", "-lockfile=readonly"}
+	_, err := r.capture(ctx, w, ws, append([]string{"init", "-no-color", "-input=false"}, args...)...)
+	return err
+}
+
+func (r Runner) init(ctx context.Context, w work, ws string) error {
+	args := []string{"-lockfile=readonly"}
 	if w.conf.Kind == "local" {
 		file, dir := w.conf.LocalPaths(w.root)
 		args = append(args, "-backend-config=path="+file, "-backend-config=workspace_dir="+dir)
 	}
-	_, err := r.capture(ctx, w, ws, args...)
-	return err
+	return r.install(ctx, w, ws, args...)
 }
 
 func (r Runner) verify(ctx context.Context, t Target, w work) error {

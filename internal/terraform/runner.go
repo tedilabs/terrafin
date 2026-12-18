@@ -86,6 +86,9 @@ func (r Runner) version(ctx context.Context, w work) (string, error) {
 
 func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, err error) {
 	t := j.Target
+	if j.Action.Project() {
+		return result, r.maintain(ctx, j, log)
+	}
 	if t.Problem != "" {
 		return result, errors.New(t.Problem)
 	}
