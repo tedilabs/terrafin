@@ -10,3 +10,6 @@
 
 - [제품 설계](docs/design.md)에서 `terrafin`, `--all`, `--resume`의 동작과 설정 방법을 확인하세요.
 - [터미널 화면과 조작](docs/tui.md)에서 탐색, 일괄 승인, 로그와 state 관리 흐름을 살펴보세요.
+- [실행 구조와 복구](docs/architecture.md)에서 병렬 실행과 백그라운드 세션의 동작을 확인하세요.
+- [아키텍처 결정 기록](docs/adr/README.md)에서 결정의 근거와 채택 상태를 볼 수 있습니다.
+- [설계 검증](docs/verification.md)에서 Terraform CLI 실험 결과와 구현 후 통과 기준을 구분해 정리했습니다.
