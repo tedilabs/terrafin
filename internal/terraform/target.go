@@ -18,6 +18,7 @@ import (
 
 type Runner struct {
 	Data      string
+	Slot      string
 	Env       []string
 	Timeout   time.Duration
 	transport http.RoundTripper

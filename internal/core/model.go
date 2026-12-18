@@ -52,7 +52,7 @@ type Run struct {
 	Submitted, Started, Ended, Expires time.Time
 	Counts                             tf.Counts
 	Result, Backup, Recovery           string
-	Unresolved                         bool
+	Unresolved, Commit                 bool
 }
 
 func (s *Session) Run(id int) *Run {

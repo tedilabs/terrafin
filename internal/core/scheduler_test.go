@@ -1,0 +1,326 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tedilabs/terrafin/internal/config"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+type probe struct {
+	env   string
+	calls chan step
+}
+type step struct {
+	job    tf.Job
+	commit bool
+	env    string
+	done   chan error
+}
+
+func targets(root string) []tf.Target {
+	var ts []tf.Target
+	for _, ws := range []string{"dev", "prod", "qa"} {
+		ts = append(ts, tf.Target{Root: root, Workspace: ws, Key: "bucket/" + ws, Location: "bucket/" + ws, Backend: "s3"})
+	}
+	return ts
+}
+func (p probe) List(ctx context.Context, root string) ([]tf.Target, error) { return targets(root), nil }
+func (p probe) Prepare(ctx context.Context, j tf.Job, log tf.Log) (tf.Outcome, error) {
+	return p.step(ctx, j, false, log)
+}
+func (p probe) Commit(ctx context.Context, v *tf.Review, challenge string, log tf.Log) (tf.Outcome, error) {
+	return p.step(ctx, v.Job, true, log)
+}
+func (p probe) step(ctx context.Context, j tf.Job, commit bool, log tf.Log) (tf.Outcome, error) {
+	log("started probe")
+	x := step{job: j, commit: commit, env: p.env, done: make(chan error, 1)}
+	p.calls <- x
+	select {
+	case <-ctx.Done():
+		return tf.Outcome{}, ctx.Err()
+	case err := <-x.done:
+		if err != nil || commit || j.Action.Project() {
+			return tf.Outcome{}, err
+		}
+		if j.Action == tf.State {
+			return tf.Outcome{Resources: []tf.Resource{{Address: "x.y", Details: "SECRET"}}}, nil
+		}
+		v := &tf.Review{Job: j, Body: "PRIVATE", Expires: time.Now().Add(time.Hour)}
+		if j.Action == tf.Unlock || j.Action == tf.Destroy {
+			v.Challenge = "challenge"
+		}
+		return tf.Outcome{Review: v}, nil
+	}
+}
+
+type rig struct {
+	*testing.T
+	*Core
+	calls chan step
+	root  string
+}
+
+func setup(t *testing.T) *rig {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err = os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "backend.tf"), []byte("terraform {\n backend \"s3\" {}\n}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Open(filepath.Join(base, "history"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	calls := make(chan step, 20)
+	c.makeExecutor = func(env []string, d time.Duration, slot string) executor { return probe{env: env[0], calls: calls} }
+	return &rig{t, c, calls, root}
+}
+func (z *rig) client(env string, max int) *Client {
+	z.Helper()
+	a := z.Connect([]string{env})
+	if err := a.Start(z.Context(), z.root, "", false, config.Settings{MaxParallel: max, LockTimeout: time.Second, RetentionDays: 30}); err != nil {
+		z.Fatal(err)
+	}
+	if err := a.Load(z.Context(), z.root); err != nil {
+		z.Fatal(err)
+	}
+	return a
+}
+func (z *rig) job(i int, action tf.Action) tf.Job {
+	j := tf.Job{Target: targets(z.root)[i], Action: action}
+	if action == tf.Unlock {
+		j.Destination = "manual-id"
+	}
+	return j
+}
+func (z *rig) next() step {
+	z.Helper()
+	select {
+	case st := <-z.calls:
+		return st
+	case <-time.After(3 * time.Second):
+		z.Fatal("expected a scheduled job")
+		return step{}
+	}
+}
+func (z *rig) wait(a *Client, id int, status Status) Run {
+	z.Helper()
+	until := time.Now().Add(3 * time.Second)
+	for {
+		snap, err := a.Snapshot("")
+		if err != nil {
+			z.Fatal(err)
+		}
+		r := snap.Session.Run(id)
+		if r != nil && r.Status == status {
+			return *r
+		}
+		if time.Now().After(until) {
+			z.Fatalf("wanted %s, got %+v", status, r)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+func (z *rig) send(a *Client, request string, jobs ...tf.Job) []int {
+	z.Helper()
+	ids, err := a.Submit(Batch{Request: request, Jobs: jobs, Confirmed: true})
+	if err != nil {
+		z.Fatal(err)
+	}
+	return ids
+}
+
+func TestIndependentQueuesAndReconnect(t *testing.T) {
+	z := setup(t)
+	a, b := z.client("ONE", 2), z.client("TWO", 2)
+	p, q, r := z.job(0, tf.Plan), z.job(1, tf.Plan), z.job(2, tf.Plan)
+	got := z.send(a, "request", p, q, r)
+	if !slices.Equal(got, z.send(a, "request", p, q, r)) || len(got) != 3 {
+		t.Fatal(got)
+	}
+	first, second := z.next(), z.next()
+	if first.job.Target.Key == second.job.Target.Key || first.env != "ONE" || second.env != "ONE" {
+		t.Fatal(first, second)
+	}
+	z.send(b, "second", p)
+	z.wait(a, 3, Queued)
+	z.wait(b, 1, Queued)
+	if _, err := b.Submit(Batch{Request: "unlock", Jobs: []tf.Job{z.job(0, tf.Unlock)}}); err == nil {
+		t.Fatal("queued an unsafe unlock")
+	}
+	snap, _ := a.Snapshot("")
+	viewer := z.Connect([]string{"VIEWER"})
+	if err := viewer.Attach(snap.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := viewer.Cancel(1); err == nil {
+		t.Fatal("read-only cancellation")
+	}
+	a.Close()
+	if first.job.Target.Key != p.Target.Key {
+		first, second = second, first
+	}
+	first.done <- nil
+	third, fourth := z.next(), z.next()
+	if third.env == "TWO" {
+		third, fourth = fourth, third
+	}
+	if third.env != "ONE" || third.job.Target.Key != r.Target.Key || fourth.env != "TWO" || fourth.job.Target.Key != p.Target.Key {
+		t.Fatal(third, fourth)
+	}
+	second.done <- nil
+	third.done <- nil
+	fourth.done <- nil
+	a = z.Connect([]string{"RESUMED"})
+	if err := a.Attach(snap.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range got {
+		z.wait(a, i, Pending)
+	}
+	z.wait(b, 1, Pending)
+	approval := Approval{Request: "go", Confirmed: true, Items: []Choice{{ID: 1}, {ID: 2}}}
+	if _, err := a.Approve(approval); err == nil {
+		t.Fatal("approved without inspection")
+	}
+	for _, i := range got[:2] {
+		if _, err := a.Inspect(i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids, err := a.Approve(approval)
+	if err != nil || !slices.Equal(ids, []int{4, 5}) {
+		t.Fatal(ids, err)
+	}
+	if again, err := a.Approve(approval); err != nil || !slices.Equal(again, ids) {
+		t.Fatal(again, err)
+	}
+	approval.Request = "replay"
+	if _, err = a.Approve(approval); err == nil {
+		t.Fatal("review replayed")
+	}
+	for range 2 {
+		now := z.next()
+		if !now.commit || now.env != "RESUMED" {
+			t.Fatal(now)
+		}
+		now.done <- nil
+	}
+	z.wait(b, 1, Stale)
+	z.wait(a, 4, Succeeded)
+	z.wait(a, 5, Succeeded)
+	events, err := viewer.Events("", 1, 0)
+	if err != nil || len(events) < 3 {
+		t.Fatal(events, err)
+	}
+}
+
+func TestCancellationExclusionAndInvalidRequests(t *testing.T) {
+	z := setup(t)
+	a := z.client("ONE", 1)
+	p, q := z.job(0, tf.Plan), z.job(1, tf.Plan)
+	for _, b := range []Batch{
+		{Request: "duplicate", Jobs: []tf.Job{p, p}, Confirmed: true},
+		{Request: "invalid", Jobs: []tf.Job{{Action: tf.Apply, Target: p.Target}}},
+		{Request: "outside", Jobs: []tf.Job{{Action: tf.Format, Target: tf.Target{Root: "/"}}}, Confirmed: true},
+		{Request: "unconfirmed", Jobs: []tf.Job{p, q}},
+		{Request: "stale", Jobs: []tf.Job{{Action: tf.Plan, Target: tf.Target{Root: z.root, Key: p.Target.Key, Workspace: "other"}}}},
+		{Request: "bulk", Jobs: []tf.Job{z.job(0, tf.Unlock), z.job(1, tf.Unlock)}, Confirmed: true},
+	} {
+		if _, err := a.Submit(b); err == nil {
+			t.Fatal(b)
+		}
+	}
+	z.send(a, "start", p, q)
+	z.next()
+	if err := a.Cancel(2); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Cancel(1); err != nil {
+		t.Fatal(err)
+	}
+	z.wait(a, 1, Canceled)
+	z.wait(a, 2, Canceled)
+	if len(z.calls) > 0 {
+		t.Fatal("queued job ran")
+	}
+	z.send(a, "prepare", z.job(0, tf.Unlock))
+	z.next().done <- nil
+	z.wait(a, 3, Pending)
+	if _, err := a.Inspect(3); err != nil {
+		t.Fatal(err)
+	}
+	confirm := Approval{Request: "confirm", Confirmed: true, Items: []Choice{{ID: 3, Challenge: "challenge"}}}
+	if _, err := a.Approve(confirm); err == nil {
+		t.Fatal("missing writer check")
+	}
+	confirm.Items[0].WriterStopped = true
+	b := z.client("OTHER", 2)
+	z.send(b, "other", p)
+	st := z.next()
+	if _, err := a.Approve(confirm); err == nil {
+		t.Fatal("concurrent unlock")
+	}
+	st.done <- errors.New("locked")
+	z.wait(b, 1, Failed)
+	if _, err := a.Approve(confirm); err != nil {
+		t.Fatal(err)
+	}
+	z.next().done <- nil
+	z.wait(a, 4, Succeeded)
+}
+func TestExpiryAndPrivacy(t *testing.T) {
+	z := setup(t)
+	a := z.client("ENV_SECRET", 1)
+	z.send(a, "read", z.job(0, tf.State))
+	z.next().done <- nil
+	z.wait(a, 1, Succeeded)
+	d, err := a.Inspect(1)
+	if err != nil || len(d.Resources) != 1 {
+		t.Fatal(d, err)
+	}
+	z.send(a, "plan", z.job(0, tf.Plan))
+	z.next().done <- nil
+	z.wait(a, 2, Pending)
+	z.Tick(time.Now().Add(31 * 24 * time.Hour))
+	z.wait(a, 2, Expired)
+	a.Close()
+	if !z.Idle() {
+		t.Fatal("idle core should be reclaimable")
+	}
+	if len(z.resources) > 0 {
+		t.Fatal("resource cache survived detach")
+	}
+	for _, file := range []string{"terrafin.db", "terrafin.db-wal"} {
+		b, err := os.ReadFile(filepath.Join(z.dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "SECRET") || strings.Contains(string(b), "PRIVATE") {
+			t.Fatal("sensitive data on disk")
+		}
+	}
+	z.Tick(time.Now().Add(31 * 24 * time.Hour))
+	if len(z.sessions) != 0 {
+		t.Fatal("retention failed")
+	}
+}
