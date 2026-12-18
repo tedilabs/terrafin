@@ -152,6 +152,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		}
 	case err != nil:
 		r.Status = Failed
+		r.ReloadInputs = errors.Is(err, tf.ErrWorkspaceFileChanged)
 		r.Result = err.Error()
 	case out.Review != nil:
 		if r.Status == Canceling {

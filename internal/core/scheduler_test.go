@@ -403,3 +403,13 @@ func TestWorkspacePreviewIsAdvisoryAndImmutable(t *testing.T) {
 		t.Fatal("lookup mutated a published snapshot")
 	}
 }
+
+func TestChangedWorkspaceFileNeedsReload(t *testing.T) {
+	z := setup(t)
+	a := z.client("dev", 1)
+	z.send(a, "stale", z.job(0, tf.Plan))
+	z.next().done <- tf.ErrWorkspaceFileChanged
+	if !z.wait(a, 1, Failed).ReloadInputs {
+		t.Fatal("missing input reload hint")
+	}
+}

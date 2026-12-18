@@ -433,6 +433,10 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 		})
 		m.dialog.challenge = fmt.Sprintf("checked %d", r.ID)
 	case 'r':
+		if r.ReloadInputs {
+			m.reloadRun()
+			return true
+		}
 		if r.Unresolved {
 			m.notice("Use ! to check recovery first")
 			return true

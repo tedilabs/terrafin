@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/tedilabs/terrafin/internal/core"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
 func (m *model) workspaceCount(r row) int {
@@ -66,9 +67,11 @@ func (m *model) body(r row) (string, string) {
 		if m.focus == preview {
 			lines = append(lines, "Directory    "+r.project.Path)
 		}
-		if t.VarFile != "" {
-			lines = append(lines, "Variables    "+t.VarFile)
+		variables := t.VarFile
+		if variables == "" {
+			variables = "No workspace file"
 		}
+		lines = append(lines, "Variables    "+variables)
 		if t.Current {
 			lines = append(lines, "Selection    Current Terraform workspace")
 		}
@@ -79,7 +82,11 @@ func (m *model) body(r row) (string, string) {
 			lines = append(lines, "Blocked      "+t.Problem)
 		}
 		if r.run != nil {
-			lines = append(lines, "", fmt.Sprintf("Run #%d       %s · %s", r.run.ID, r.run.Action, r.run.Result))
+			result := r.run.Result
+			if r.run.ReloadInputs && t.VarFile != r.run.Job.Target.VarFile {
+				result = "Inputs reloaded · verify before planning"
+			}
+			lines = append(lines, "", fmt.Sprintf("Run #%d       %s · %s", r.run.ID, r.run.Action, result))
 		}
 		return "Workspace  /  " + t.Workspace, strings.Join(lines, "\n")
 	case stateView:
@@ -111,7 +118,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 	} else {
 		var content string
 		title, content = m.body(r)
-		lines = wrap(content, w-6)
+		lines = wrapText(content, w-6, r.kind == workspaces)
 	}
 	c.box(x, y, w, h, "3 "+title, st)
 	if y > 1 {
@@ -204,6 +211,10 @@ func (m *model) footer(c canvas) {
 		}
 		return
 	}
+	if m.view == sessions {
+		c.keys(1, y, c.w-2, "Enter", "History", "/", "Filter", ":", "Views", "3", "Details", "?", "Keys", "q", "Detach")
+		return
+	}
 	action := "Open"
 	if m.focus == explorer {
 		c.keys(1, y, c.w-2, "Enter", "Browse", "←→", "Expand", "Esc", "List", "?", "Keys", "q", "Detach")
@@ -231,8 +242,14 @@ func (m *model) footer(c canvas) {
 				pairs = append(pairs, "Enter", "Inspect", "a", review, "c", "Discard")
 			case r.run.Status.Active():
 				pairs = append(pairs, "c", "Cancel")
+			case r.run.ReloadInputs:
+				pairs = append(pairs, "Ctrl+W", "Reload inputs")
 			case r.run.Status == core.Failed || r.run.Status == core.Canceled:
-				pairs = append(pairs, "r", "Retry")
+				if r.run.Job.Action == tf.Unlock {
+					pairs = append(pairs, "Ctrl+W", "Workspaces")
+				} else {
+					pairs = append(pairs, "r", "Retry")
+				}
 			}
 			if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" {
 				n := 0
