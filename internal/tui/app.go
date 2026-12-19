@@ -69,6 +69,8 @@ type model struct {
 	page             int
 
 	jumpRun          int
+	timeline         bool
+	runGroup         int
 	runList          runList
 	workspaceRuns    map[string]*core.Run
 	logID, logFilter string
@@ -195,6 +197,7 @@ func (m *model) begin(req d.Request) {
 			m.boot = false
 			nav := m.snap.Session.Navigation
 			m.view, m.root = nav.View, nav.Project
+			m.timeline, m.runGroup = nav.Timeline, nav.RunGroup
 			m.cursor[workspaces] = nav.Workspace
 			if nav.Run > 0 {
 				m.cursor[runs] = strconv.Itoa(nav.Run)
@@ -218,7 +221,7 @@ func (m *model) navigation() core.Navigation {
 	if view == stateView {
 		view = workspaces
 	}
-	return core.Navigation{View: view, Project: m.root, Workspace: m.cursor[workspaces], Run: id}
+	return core.Navigation{View: view, Project: m.root, Workspace: m.cursor[workspaces], Run: id, Timeline: m.timeline, RunGroup: m.runGroup}
 }
 
 func (m *model) setSnapshot(s core.Snapshot) {
@@ -260,6 +263,9 @@ func (m *model) refresh() {
 		}
 		m.setSnapshot(out.Snapshot)
 		if m.jumpRun > 0 && m.snap.Session.Run(m.jumpRun) != nil {
+			if m.timeline && m.runGroup != 0 {
+				m.runGroup = m.snap.Session.Run(m.jumpRun).Group
+			}
 			m.cursor[runs] = strconv.Itoa(m.jumpRun)
 			m.jumpRun = 0
 		}

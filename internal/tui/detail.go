@@ -214,7 +214,11 @@ func (m *model) footer(c canvas) {
 		return
 	}
 	if m.history != "" {
-		c.keys(1, y, c.w-2, "Esc", "Sessions", "3", "Log", "/", "Filter", "q", "Detach")
+		if m.timeline {
+			c.keys(1, y, c.w-2, "t", "Table", "[ ]", "Group", "*", "Scope", "3", "Log", "/", "Filter", "q", "Detach")
+		} else {
+			c.keys(1, y, c.w-2, "Esc", "Sessions", "t", "Timeline", "3", "Log", "/", "Filter", "q", "Detach")
+		}
 		return
 	}
 	if m.focus == preview {
@@ -235,7 +239,14 @@ func (m *model) footer(c canvas) {
 		return
 	}
 	if m.view == runs {
-		pairs := []string{"3", "Log"}
+		pairs := []string{"t", "Timeline", "3", "Log"}
+		if m.timeline {
+			scope := "Session"
+			if m.runGroup == 0 {
+				scope = "Group"
+			}
+			pairs = []string{"t", "Table", "[ ]", "Group", "*", scope, "3", "Log"}
+		}
 		if r, ok := m.current(false); ok && !m.snap.ReadOnly {
 			switch {
 			case r.run.Unresolved:
@@ -314,6 +325,8 @@ func (m *model) helpPanel(c canvas) {
   Space  Ctrl+A  Select row / select visible
   i  u  f  v     Init / upgrade / format / validate
   a  c  r  !     Runs · review / cancel / retry / check
+  t              Runs · toggle table and timeline
+  [  ]  *        Timeline · previous / next group / session
   U              Runs · review the reported S3 lock
   3  /           Focus log, then filter entries
   s  X  U        Inspect state / delete empty / unlock

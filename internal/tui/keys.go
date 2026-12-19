@@ -161,6 +161,7 @@ func (m *model) visit(id string) {
 			return
 		}
 		m.history = id
+		m.timeline, m.runGroup = false, 0
 		m.setSnapshot(res.Snapshot)
 		m.filter = ""
 		m.focus = list
@@ -243,6 +244,8 @@ func (m *model) escape() {
 		m.setFocus(list)
 	case m.filter != "":
 		m.filter = ""
+	case m.view == runs && m.timeline:
+		m.timelineKey('t')
 	case m.picker:
 		m.quit = true
 	case m.history != "":
@@ -348,6 +351,9 @@ func (m *model) key(e *tcell.EventKey) {
 		return
 	}
 	if m.help {
+		return
+	}
+	if k == tcell.KeyRune && m.view == runs && m.focus != explorer && m.timelineKey(ch) {
 		return
 	}
 	if m.action(e) {
