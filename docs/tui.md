@@ -55,7 +55,12 @@ workspace. The cursor chooses the target for a Terrafin action.
   completed reads. Narrow terminals keep the count and result visible.
 
 Local inventories use the original state path and file metadata to avoid
-reopening unchanged state. Terrafin reads up to 64 MiB per state for this
+reopening unchanged state. HCP Terraform and TFE checks use the host and
+workspace ID. They compare the current state version ID, serial and available
+lineage or checksums. A credentials helper lookup is shared within one
+project load. A server denying state access leaves the count unknown.
+
+Terrafin reads up to 64 MiB per state for this
 index. An unsupported or unreadable state leaves the count unknown. An
 explicit `s` still requests a full state view. See the
 [cache design and privacy limits](adr/0007-state-cache.md).

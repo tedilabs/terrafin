@@ -69,7 +69,11 @@ func Open(dir string) (*Core, error) {
 	}
 	c := &Core{dir: dir, history: h, sessions: sessions, clients: map[*Client]bool{}, reviews: map[key]*tf.Review{}, resources: map[key][]tf.Resource{}}
 	c.makeExecutor = func(env []string, timeout time.Duration, slot string) executor {
-		return tf.Runner{Data: dir, Slot: slot, Env: env, Timeout: timeout}
+		r := tf.Runner{Data: dir, Slot: slot, Env: env, Timeout: timeout}
+		if slot == "" {
+			return &tf.Discovery{Runner: r}
+		}
+		return r
 	}
 	c.restore()
 	c.Tick(time.Now())
