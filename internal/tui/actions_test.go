@@ -260,7 +260,8 @@ func TestReviewKeysFollowTheInspectedSelection(t *testing.T) {
 	}
 	typeText(m, "a")
 	wide := render(t, m, 118, 29)
-	if !strings.Contains(wide, "INPUTS") || !strings.Contains(strings.Split(wide, "\n")[4], "dev.tfvars") {
+	table := strings.SplitN(wide, "│›", 2)
+	if len(table) != 2 || !strings.Contains(table[0], "INPUTS") || !strings.Contains(strings.Split(table[1], "\n")[0], "dev.tfvars") {
 		t.Error("review table hides the inputs")
 	}
 	if strings.Contains(wide, "Space Include") {
@@ -273,7 +274,7 @@ func TestReviewKeysFollowTheInspectedSelection(t *testing.T) {
 	typeText(m, " ")
 	for _, w := range []int{80, 118} {
 		view := render(t, m, w, 24)
-		if !strings.Contains(view, "Space Exclude") || !strings.Contains(view, "1 included") || !strings.Contains(strings.Split(view, "\n")[1], "+2  ~3  -0") {
+		if !strings.Contains(view, "Space Exclude") || !strings.Contains(view, "1 included  ·  +2  ~3  -0") {
 			t.Errorf("missing selection summary or action at %d columns", w)
 		}
 	}
