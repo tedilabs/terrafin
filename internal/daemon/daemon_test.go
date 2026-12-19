@@ -114,7 +114,16 @@ resource "terraform_data" "node" {
 	}
 	call(t, a, Request{Op: Start, Root: root, Settings: config.Settings{MaxParallel: 2, LockTimeout: time.Second, RetentionDays: 30}})
 	call(t, a, Request{Op: Load, Root: root})
-	initial := call(t, a, Request{Op: Snapshot}).Snapshot
+	// Load returns before background checks finish. Their completion is a
+	// real revision change, so wait for the empty default state before polling.
+	var initial core.Snapshot
+	until(t, func() bool {
+		initial = call(t, a, Request{Op: Snapshot}).Snapshot
+		return initial.Inventory[root]["default"].Ready
+	})
+	if !initial.Inventory[root]["default"].Empty {
+		t.Fatal("new project should have no state")
+	}
 	if !initial.SupportsInventory {
 		t.Fatal("current daemon did not advertise workspace inventories")
 	}

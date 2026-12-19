@@ -18,17 +18,22 @@ make demo
 ```
 
 The three sample projects use Terraform's built-in `terraform_data` resource.
-The demo creates its own temporary home, local state and session history
-under `/tmp`. You can complete this exercise without cloud credentials.
+The demo creates its own home, local state and session history under
+`/tmp`. On a fresh start it applies the local example to three workspaces
+inside the sandbox. No cloud credentials are needed.
 
-1. Press `p` on `api`. Check all four workspace names, then press `Tab` and
-   `Enter` to start the plans.
-2. When the four plans are ready, press `a`. Highlight `dev`, press `Enter` to
+1. Press `Enter` on `api`. The four workspaces manage 0, 1, 2 and 1
+   instances. Press `Ctrl+W` to check again. Populated rows now show `cached`.
+2. Press `Esc` and `p` on `api`. Check all four workspace names, then press
+   `Tab` and `Enter` to start the plans. Use `t` to switch between the table
+   and the run timeline.
+3. When the four plans are ready, press `a`. Highlight `dev`, press `Enter` to
    inspect the plan, then `Space` to include it. Repeat for `stage`.
-3. Press `Tab`. Check that only `api/dev` and `api/stage` appear, with three
-   additions in total. Press `Enter` to apply them.
-4. Press `q` to detach. Use the printed `make demo DEMO=…` command to return
-   to the same sandbox. Running `make demo` alone starts a fresh one.
+4. Press `Tab`. Check that only `api/dev` and `api/stage` appear, with one
+   update and one addition in total. Press `Enter` to apply them. After both
+   succeed, press `Ctrl+W` to see five managed instances.
+5. Press `q` to detach. Use the printed `make demo DEMO=…` command to return
+   to the same sandbox. Resuming preserves the state you created.
 
 ## Work with a real project
 
