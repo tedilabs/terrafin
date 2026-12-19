@@ -160,8 +160,11 @@ A review can instead end as `stale`, `expired` or `canceled`.
 | `recovery/backup-*/before.tfstate` | State before a move or forget, plus a CLI backup where applicable | Retained separately from session history |
 | `recovery/upload-*/errored.tfstate` | State rescued after a failed upload | Retained until the operator verifies recovery and removes the file |
 
-The state directory is owner-only (`0700`). The database and rescued state
-are `0600`. Executable inputs retain owner execute permission in the copy.
+The state directory requires owner-only access (`0700`). An
+[inherited setgid bit](https://man7.org/linux/man-pages/man2/mkdir.2.html)
+on the directory is allowed. Group and other access remain forbidden.
+The databases and rescued state are `0600`. Executable inputs retain
+owner execute permission in the copy.
 [Plans and state](https://developer.hashicorp.com/terraform/language/manage-sensitive-data)
 can contain cleartext secrets. Expire invalid plans and check for interrupted
 work and recovery files before cleaning temporary directories on restart.

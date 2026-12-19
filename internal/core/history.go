@@ -33,7 +33,13 @@ func checkOwner(path string, want os.FileMode) error {
 		return err
 	}
 	st := f.Sys().(*syscall.Stat_t)
-	if int(st.Uid) != os.Geteuid() || f.Mode() != want || f.Mode().IsRegular() && st.Nlink != 1 {
+	mode := f.Mode()
+	if mode.IsDir() {
+		// A setgid parent can pass group ownership to new directories.
+		// The inherited bit does not grant group access.
+		mode &^= os.ModeSetgid
+	}
+	if int(st.Uid) != os.Geteuid() || mode != want || mode.IsRegular() && st.Nlink != 1 {
 		return fmt.Errorf("unsafe ownership, file type or permissions on %s (require %04o)", path, want.Perm())
 	}
 	return nil
