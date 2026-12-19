@@ -68,7 +68,10 @@ run once per project. A retry preserves the old run and creates a new one.
 New terminals create independent sessions even in the same directory.
 Changing views keeps the same session ID. Closing the terminal detaches the
 UI while submitted work continues. Review pauses until a user approves.
-A clean detach remembers the current view, project, workspace and run.
+A clean detach remembers the current view, project, workspace, run and
+timeline scope. The run table and timeline share a selection and filter
+while switching views. Moving between groups follows the same workspace
+when the next group contains it.
 State details reopen at the workspace list. Resuming restores the original
 paths and logs. A missing directory leaves history accessible. One terminal
 can submit work per session. Other attached terminals can follow along

@@ -46,6 +46,8 @@ wait for 30 idle seconds and reopen Terrafin with `--resume`.
 
 ## Read the workspace list
 
+![The Workspaces view separates current state from run results. Stage manages two instances at serial 3 and its last apply succeeded.](images/workspaces.png)
+
 Opening a project starts up to four background checks at once. The list
 stays usable. These checks never create runs. `*` marks Terraform's current
 workspace. The cursor `›` chooses the target unless you have marked rows
@@ -121,8 +123,9 @@ can modify `.terraform`, `.terraform.lock.hcl` or source files.
 2. Check **This plan** for the focused row and **Selection** for the
    combined impact of the checked plans. The selection calls out deletions
    and forgotten bindings. Exclude any plans that have become unavailable
-   before continuing. Highlight a plan and press `Enter`. Read the saved plan, including outputs,
-   replacements and warnings. Scroll with arrows, `PgUp/PgDn` or `g/G`.
+   before continuing. Highlight a plan and press `Enter`. Read the saved
+   plan, including outputs, replacements and warnings. Scroll with arrows,
+   `PgUp/PgDn` or `g/G`.
    A plan can change only outputs even when it shows `+0 ~0 -0`.
 3. Press `Space` in the plan to include it, or `Esc` to go back without
    including it. `Space` on an inspected row toggles inclusion. Each destroy
@@ -136,7 +139,9 @@ can modify `.terraform`, `.terraform.lock.hcl` or source files.
 
 ## Runs
 
-In the [demo screenshot](images/runs.png), plan `#4` belongs to group `G1`.
+![The dev and stage applies succeeded. Default and prod still have plans in review. The stage log is visible below the table.](images/runs.png)
+
+In the demo above, plan `#4` belongs to group `G1`.
 The apply in `G5` has its own ID `#6` and its log header says `apply #4`.
 The other two plans in `review` have no apply yet.
 
@@ -145,6 +150,12 @@ group. Rows stay in submission order as work finishes. Each row shares the
 same time axis. Dots show queue time, a solid line shows execution and a
 triangle marks a running job. `Peak` is the largest number executing at
 once among the visible rows. A review stops the clock when the plan ends.
+
+![Parallel applies on a shared clock with two active workers. The selected stage run waited for default to finish.](images/timeline.png)
+
+In this six-workspace example, `stage` waited 5.1 seconds for a slot.
+The solid segments for `stage` and `test-blue` overlap. Both are running.
+Confirming `c` here would send a cancellation request only to run `#10`.
 
 | Key | Timeline action |
 | --- | --- |

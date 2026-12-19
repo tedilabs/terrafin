@@ -22,13 +22,16 @@ resources and loopback services with test credentials. Go may download module
 dependencies before the tests start.
 
 `make smoke` builds the executable and drives it through a private tmux socket.
-It starts inside a nested Git directory at 80×24, plans all three workspaces,
-inspects and includes one plan, then verifies the selected and untouched
-state paths. It detaches, resumes at 118×29, checks the parent plan and log
+It starts inside a nested Git directory at 80×24, checks the empty inventory
+and plans all three workspaces. It inspects and includes one plan, then
+verifies the selected and untouched state paths. It detaches, resumes at
+118×29, checks the parent plan and log
 filter and discards both remaining plan reviews. It then opens the selected
-workspace, previews a state removal and verifies that discarding it leaves
-the exact state file intact. Finally it waits for daemon shutdown. Allow
-about a minute. If a run fails with a live daemon, inspect the temporary path
+workspace, verifies a warm count, follows the workspace into the explorer
+and inspects its state without a desktop key store. It verifies that
+discarding a removal preview leaves the exact state file intact.
+Finally it waits for daemon shutdown. Allow about a minute.
+If a run fails with a live daemon, inspect the temporary path
 in the failure message before removing any files.
 
 ### Optional provider check
@@ -72,7 +75,10 @@ guest used Terraform CLI 1.16.3 in isolated test environments.
 | Area | Evidence |
 | --- | --- |
 | Startup | CLI process tests covered help, version, invalid arguments and missing terminals without creating session files. Discovery tests covered Git roots with a `.git` file, non-Git scope, nested roots, JSON and symlinks. |
-| Parallel runs | In `make demo`, the latest start preceded the earliest finish for four plans and again for four applies. A separate session included only `dev` and `stage`. Only those two state files appeared. |
+| Parallel runs | Four plans overlapped, followed by four overlapping applies in an isolated run. In the seeded demo only `dev` and `stage` were approved. The count rose from four to five. Only the two selected state files changed. Resuming the sandbox left all state files byte-for-byte unchanged. |
+| Timeline | Six local workspaces used `terraform_data` and short local sleeps with two workers. A live capture showed three completed, two running, one queued and a peak of two. All six finished. Resume restored `stage` apply #10. Group navigation followed `stage` to plan #4 and back. |
+| Inventory | Local state with the same serial and different file identity triggered a fresh read. A real CLI session checked eleven workspaces with eighteen managed instances. An older daemon showed upgrade guidance until idle exit. The new client resumed with counts. |
+| Encrypted details | A test key store and real local state exercised cold, warm, locked, unlocked, changed-context and same-serial replacement reads. A denied read asked for the key once. Tests checked the SQLite files for sentinel values and rejected swapped or damaged ciphertext. |
 | External provider | A manual four-workspace run installed Random 3.9.1 through `i`. All four plans and all four applies overlapped. None of the four generated passwords or hashes occurred in the captured terminal output, history database or write-ahead log. |
 | Review | A refresh-only output change had zero resource changes. A `removed` block with `destroy = false` produced a separate `forget 1` and required confirmation. Changed inputs, changed approvals and malformed summaries were rejected. |
 | State | Address move, forget and deletion of an empty workspace were exercised with real local state. Before-images stayed private. Inspection preserved large numbers and masked nested sensitive attributes. |
@@ -91,10 +97,32 @@ binaries built with `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c`.
 Each test ran from its package directory. The registry check ran separately
 on macOS because the guest had no external network.
 
-All seven packages passed as an unprivileged user. The 92 top-level tests
-included the S3 and hosted backend fixtures and `TestTerminalWorkflow`.
+All seven packages passed as an unprivileged user. The 130 passing top-level
+tests included the S3 and hosted backend fixtures and `TestTerminalWorkflow`.
 The latter used tmux 3.8a to drive the packaged executable through the
 same selective apply, resume and state preview checks as `make smoke`.
+The credential helper tests covered a broken pipe after the 64 KiB output
+limit. Directory checks accepted inherited setgid on a private directory
+and rejected group access.
+
+### Linux Secret Service
+
+Separate offline guests ran GNOME Keyring on a private D-Bus session under
+a disposable account. A local project had two `terraform_data` instances,
+one with sensitive input. Listing both instances left the key table empty.
+The first `s` showed `encrypted locally`. Reopening the view showed
+`verified cache`, even after the daemon exited and restarted. Appending a
+newline to the state file kept the serial unchanged. A fresh inspection
+increased the encryption count from one to two and retained one detail row.
+Neither input marker appeared in the SQLite files or their journals.
+
+Locking the collection in a guest without a graphical prompt changed the
+next inspection to `memory only`. The key ID and encryption count stayed
+unchanged. Removing the exact test key in a separate guest also left the
+view usable without creating a replacement. After the daemon exited, we
+removed just the disposable inventory and its SQLite sidecars. Listing
+workspaces still created no key. Inspecting state generated a new ID,
+encrypted the details and served a verified hit on the next inspection.
 
 ### Remote backend tests
 
@@ -105,6 +133,7 @@ preflight, the test transport routes the API to the fixture as well.
 | --- | --- |
 | S3 with native lockfiles | Parallel plans and applies wrote separate workspace keys. Listing did not create state. Stale workspaces and changed lock nonces were rejected. Unlock left unrelated locks intact. |
 | Terminal unlock | Through the packaged binary at 80×24, missing acknowledgement, a wrong target phrase and a changed ID issued no DELETE requests. Confirming the new ID deleted only the dev lock. A failed prod run offered its own nonce for review. Discarding that review left prod locked. |
+| S3 inventory | A loopback server observed three state body downloads on the first load, zero on the second and one after a same-serial change to dev. Tests covered paginated workspace listing, conditional reads and ambiguous permissions. |
 | S3 with DynamoDB | Terraform released a matching table lock and also a matching pair with native S3 locking. Mismatched IDs left the changed lock intact but could release its counterpart. Terrafin marked a failed dual unlock for reconciliation. The state and an unrelated lock were unchanged. |
 | Rejected S3 uploads | Independent failed writes produced separate private `errored.tfstate` files. If moving a file failed, its original directory survived. |
 | HCP Terraform and Terraform Enterprise | Cloud tags, remote prefixes and both fixed-name forms resolved their expected targets. The service received no remote run requests. Checks exercised pagination, permissions, Local mode, identity, changed credentials, lock holder and state version. |
@@ -112,6 +141,9 @@ preflight, the test transport routes the API to the fixture as well.
 
 ## Outstanding release checks
 
+- Verify macOS Keychain consent, denial, locking and rotation with a
+  disposable account. Check interactive Linux desktop prompts as well.
+  The regular Go suite uses a test key store.
 - Verify native execution on Linux amd64 and macOS amd64. These two
   archives have only been cross-compiled and inspected.
 - Run the backend matrix against disposable live AWS and hosted Terraform

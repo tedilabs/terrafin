@@ -4,7 +4,11 @@ Run Terraform across workspaces from one terminal. Plan a whole project,
 compare the changes, then apply just the workspaces you choose in parallel.
 Close the terminal and come back to the same runs with `terrafin --resume`.
 
-![The terrafin Runs view shows successful dev and stage applies, two plans still in review and the log of the stage apply.](docs/images/runs.png)
+![Six local applies share a timeline. Three finished, two are running and one is waiting. Stage is selected with its log below.](docs/images/timeline.png)
+
+Press `t` in [Runs](docs/tui.md#runs) to see what is running together.
+The dotted section shows time in the queue. A solid line marks execution.
+In this local test, the concurrency limit was two.
 
 Named after the terrapin. Written in Go for macOS and Linux.
 
@@ -35,6 +39,8 @@ inside the sandbox. No cloud credentials are needed.
 5. Press `q` to detach. Use the printed `make demo DEMO=…` command to return
    to the same sandbox. Resuming preserves the state you created.
 
+![The api project after applying dev and stage. Five instances are managed across four workspaces. The default and prod plans are still in review.](docs/images/workspaces.png)
+
 ## Work with a real project
 
 From the checkout, build the binary and add it to this shell's PATH.
@@ -56,6 +62,15 @@ Change to a trusted Terraform directory and choose a scope.
 Press `?` for shortcuts, `:` for views, `/` to filter, `1` for the explorer
 and `3` for details. In `:runs`, use `/review` to find plans waiting for you.
 See the [terminal guide](docs/tui.md) for approvals, cancellation and recovery.
+
+Opening a project checks each loaded workspace in the background.
+[Managed counts and state revisions](docs/tui.md#read-the-workspace-list)
+are cached locally alongside addresses, resource types and identity metadata.
+These fields are plaintext. Inspecting state with `s` can save masked
+attributes encrypted with a key held in macOS Keychain or Linux Secret
+Service. If the key store is unavailable, details stay in memory.
+Read the [cache design and limits](docs/adr/0007-state-cache.md) before
+using sensitive workspaces.
 
 Terrafin runs the Terraform CLI on your machine. Opening a workspace list
 can contact a backend. Even a plan can execute provider code with access
