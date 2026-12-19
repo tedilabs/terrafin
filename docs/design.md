@@ -109,6 +109,14 @@ Changes to its contents after submission invalidate the original input digest.
 - Support address inspection, moves, removal from state and deletion of empty
   workspaces. Keep these separate from [destroying infrastructure](tui.md#state).
 
+## Workspace inventory
+
+Show the managed resource count and state serial alongside each loaded
+workspace. A pending or unavailable count must look different from a verified
+zero. Keep state freshness separate from the latest run result. Reuse
+[validated state metadata](adr/0007-state-cache.md) across sessions and
+request the OS key only when inspecting resource details.
+
 ## Configuration
 
 **Explicit flags override environment variables, which override YAML and

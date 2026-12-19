@@ -10,6 +10,7 @@
 | [0004](0004-remote-unlock.md) | Treat remote unlock as an explicit recovery operation | Accepted |
 | [0005](0005-saved-plan-review.md) | Approve individual saved plans once | Accepted |
 | [0006](0006-credentials-helpers.md) | Resolve hosted credentials with the terminal's Terraform helper | Accepted |
+| [0007](0007-state-cache.md) | Cache workspace inventories and encrypt resource details with an OS-managed key | Accepted |
 
 Accepted records define agreed constraints. Proposed records describe choices
 to validate during development. Implementation status belongs in the release
