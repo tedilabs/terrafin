@@ -226,6 +226,9 @@ func (m *model) setFocus(next pane) {
 		next = list
 	}
 	if next != m.focus {
+		if next == explorer {
+			m.followTarget()
+		}
 		m.marked = nil
 	}
 	m.focus = next

@@ -132,7 +132,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 	} else {
 		var content string
 		title, content = m.body(r)
-		lines = wrapText(content, w-6, r.kind == workspaces)
+		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects)
 	}
 	c.box(x, y, w, h, "3 "+title, st)
 	if y > 1 {
@@ -158,6 +158,11 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 			c.put(x+13, py, w-16, line[10:], style)
 		} else {
 			c.put(x+3, py, w-6, line, style)
+			if r.kind == projects || r.kind == workspaces {
+				if label, _, ok := strings.Cut(line, "  "); ok && width(label) <= 12 {
+					c.put(x+3, py, 12, label, muted)
+				}
+			}
 		}
 	}
 	if m.limit > 0 {
@@ -173,7 +178,7 @@ func (m *model) footer(c canvas) {
 		c.fill(0, y, c.w, base.Background(surface))
 		x := c.put(1, y, 1, string(in.prefix), teal.Bold(true).Background(surface))
 		x = c.put(x, y, c.w-4, tail(in.value, c.w-4), bright.Background(surface))
-		c.ShowCursor(x, y)
+		c.ShowCursor(x, y+c.top)
 		if in.prefix == ':' {
 			options := matches(in.value)
 			if in.matches != nil {
@@ -221,21 +226,31 @@ func (m *model) footer(c canvas) {
 		}
 		return
 	}
+	keys := func(pairs ...string) {
+		if c.top == 0 {
+			pairs = append(pairs, "?", "Keys", "q", "Detach")
+		}
+		c.keys(1, y, c.w-2, pairs...)
+	}
 	if m.focus == preview {
 		if m.view == runs {
-			c.keys(1, y, c.w-2, "↑↓", "Scroll", "G", "Follow", "/", "Find", "Esc", "List", "?", "Keys", "q", "Detach")
+			keys("↑↓", "Scroll", "G", "Follow", "/", "Find", "Esc", "List")
 		} else {
-			c.keys(1, y, c.w-2, "↑↓", "Scroll", "Esc", "List", "?", "Keys", "q", "Detach")
+			keys("↑↓", "Scroll", "Esc", "List")
 		}
 		return
 	}
 	if m.view == sessions {
-		c.keys(1, y, c.w-2, "Enter", "History", "/", "Filter", ":", "Views", "3", "Details", "?", "Keys", "q", "Detach")
+		if c.top == 0 {
+			keys("Enter", "History", "/", "Filter", ":", "Views", "3", "Details")
+		} else {
+			keys("Enter", "History", "3", "Details", "Esc", "Back")
+		}
 		return
 	}
 	action := "Open"
 	if m.focus == explorer {
-		c.keys(1, y, c.w-2, "Enter", "Browse", "←→", "Expand", "Esc", "List", "?", "Keys", "q", "Detach")
+		keys("Enter", "Browse", "←→", "Expand", "Esc", "List")
 		return
 	}
 	if m.view == runs {
@@ -290,14 +305,25 @@ func (m *model) footer(c canvas) {
 				}
 			}
 		}
-		c.keys(1, y, c.w-2, append(pairs, ":", "Views", "/", "Filter", "?", "Keys", "q", "Detach", "1", "Explorer")...)
+		if c.top == 0 {
+			pairs = append(pairs, ":", "Views", "/", "Filter")
+		}
+		keys(pairs...)
 		return
 	}
 	if m.view == stateView {
-		c.keys(1, y, c.w-2, "Enter", "Inspect", "m", "Move", "D", "Forget", "p", "Target", "R", "Replace", "?", "Keys", "Esc", "Back", "s", "Reload")
+		keys("Enter", "Inspect", "m", "Move", "D", "Forget", "p", "Target", "R", "Replace", "Esc", "Back", "s", "Reload")
 		return
 	}
 	if !m.snap.ReadOnly && (m.view == projects || m.view == workspaces) {
+		if n := len(m.marked); n > 0 {
+			scope := fmt.Sprint(n)
+			if m.view == projects {
+				scope = countLabel(n, "project")
+			}
+			keys("p", "Plan "+scope, "a", fmt.Sprintf("Review %d", n), "Esc", "Clear", "Space", "Toggle", "Ctrl+A", "All visible", "P", "Destroy plans")
+			return
+		}
 		action = "State"
 		plan := "Plan"
 		if m.view == projects {
@@ -309,7 +335,11 @@ func (m *model) footer(c canvas) {
 				}
 			}
 		}
-		c.keys(1, y, c.w-2, "Enter", action, "p", plan, "a", "Review", ":", "Views", "/", "Filter", "?", "Keys", "q", "Detach", "1", "Explorer", "d", "Destroy", "r", "Refresh")
+		pairs := []string{"Enter", action, "Space", "Select", "p", plan, "a", "Review", "Ctrl+W", "Reload"}
+		if c.top == 0 || c.w < 91 {
+			pairs = append(pairs, "1", "Explorer")
+		}
+		keys(append(pairs, "Ctrl+A", "All visible", "d", "Destroy", "r", "Refresh")...)
 		return
 	}
 	c.keys(1, y, c.w-2, ":", "Views", "/", "Filter", "Enter", action, "?", "Keys", "q", "Detach", "1", "Explorer", "Tab", "Focus", "^R", "Rescan", "^W", "Reload")

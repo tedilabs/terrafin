@@ -4,8 +4,9 @@
 
 Terrafin borrows panel navigation from [lazygit](https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md)
 and commands and filters from [k9s](https://k9scli.io/topics/commands/).
-The header shows the root and short session ID. The footer lists shortcuts
-for the focused panel. Press `?` for more.
+The header shows the root and short session ID. At 64×19 and above,
+the four view commands stay visible while you browse. The footer lists
+shortcuts for the focused panel. Press `?` for more.
 
 ## Navigate
 
@@ -30,8 +31,11 @@ for the focused panel. Press `?` for more.
   the run's project and reloads its workspace list. After changing projects
   on disk, reload before starting more work.
 
-At 80×24 the explorer opens as a drawer. At less than 15 rows, press `3`
-to give the log the main panel. Navigation needs 38×9. Review needs at
+The explorer opens as a drawer on narrow screens, in Projects, in a
+single project's workspace list and on the run timeline. It follows the
+focused target. Press `1` then `h` from a workspace to select its parent
+project. At less than 15 rows, press `3` to give the log the main panel.
+Navigation needs 38×9. Review needs at
 least 48×14 and may ask for more rows to show a long confirmation.
 Set `NO_COLOR=1` to rely on text and symbols alone.
 
@@ -39,7 +43,9 @@ Set `NO_COLOR=1` to rely on text and symbols alone.
 
 Opening a project starts up to four background checks at once. The list
 stays usable. These checks never create runs. `*` marks Terraform's current
-workspace. The cursor chooses the target for a Terrafin action.
+workspace. The cursor `›` chooses the target unless you have marked rows
+with `Space` or `Ctrl+A`. In that case only `[x]` rows are selected.
+Check the count in the title before starting a batch.
 
 - **Managed** counts current managed resource instances, including modules,
   `count` and `for_each`. It excludes data sources and deposed instances.

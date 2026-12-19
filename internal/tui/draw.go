@@ -34,6 +34,11 @@ func (m *model) draw(s tcell.Screen) {
 		c.put(2, c.h/2, c.w-4, "Opening session…", teal)
 		return
 	}
+	if c.h >= 19 && c.w >= 64 && !m.picker && m.history == "" {
+		m.viewBar(c)
+		c.top++
+		c.h--
+	}
 	if m.focus == preview && c.h < 15 {
 		r, _ := m.current(false)
 		m.details(c, 0, 1, c.w, c.h-2, r)
@@ -44,10 +49,11 @@ func (m *model) draw(s tcell.Screen) {
 		return
 	}
 	timeline := m.view == runs && m.timeline
-	drawer := m.focus == explorer && (c.w < 100 || timeline)
+	compact := c.w < 100 || timeline || m.view == projects || m.view == workspaces && len(m.snap.Session.Catalog.Projects) == 1
+	drawer := m.focus == explorer && compact
 	tree := !m.picker && m.history == "" && m.view != sessions
 	split := 0
-	if tree && c.w >= 100 && !timeline {
+	if tree && !compact {
 		split = min(34, max(25, c.w*23/100))
 	}
 	if drawer {
@@ -70,17 +76,20 @@ func (m *model) draw(s tcell.Screen) {
 	}
 	if !drawer {
 		rows := m.rows(false)
-		if m.view == workspaces && m.focus != preview && c.h >= 15 {
-			mid = min(c.h-9, max(mid, len(rows)+3))
-		}
-		if timeline && c.h >= 15 && m.focus != preview {
-			mid = min(c.h-8, max(mid, len(rows)+5))
+		if m.focus != preview && c.h >= 15 && m.view != stateView {
+			mid = min(c.h-8, max(6, len(rows)+3))
+			if timeline {
+				mid = min(c.h-8, max(8, len(rows)+5))
+			}
 		}
 		idx := m.index(rows, false)
 		if len(rows) > 0 {
 			m.cursor[m.view] = rows[idx].id
 		}
 		title := "2 " + titles[m.view]
+		if len(m.marked) > 0 {
+			title += fmt.Sprintf(" · %d selected", len(m.marked))
+		}
 		if m.picker {
 			title = "Resume a session"
 		}
@@ -111,9 +120,6 @@ func (m *model) draw(s tcell.Screen) {
 			} else {
 				title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
 			}
-		}
-		if len(m.marked) > 0 {
-			title += fmt.Sprintf(" · %d selected", len(m.marked))
 		}
 		st := border
 		if m.focus == list {
@@ -153,6 +159,31 @@ func countLabel(n int, noun string) string {
 		noun += "s"
 	}
 	return fmt.Sprintf("%d %s", n, noun)
+}
+
+func (m *model) viewBar(c canvas) {
+	x := 1
+	for _, view := range commands {
+		label := " :" + view + " "
+		st := muted
+		if view == m.view || view == workspaces && m.view == stateView {
+			label = "[:" + view + "]"
+			st = teal.Bold(true).Background(surface)
+		}
+		x = c.put(x, 1, width(label), label, st) + 1
+	}
+	links := []string{"?", "Keys", "q", "Detach"}
+	if c.w >= 76 {
+		links = append([]string{"/", "Filter"}, links...)
+	}
+	if c.w >= 91 && m.view != sessions {
+		links = append([]string{"1", "Explorer"}, links...)
+	}
+	length := 0
+	for i := 0; i < len(links); i += 2 {
+		length += width(links[i]+links[i+1]) + 3
+	}
+	c.keys(max(x, c.w-length), 1, length, links...)
 }
 
 func (m *model) header(c canvas) {
@@ -224,7 +255,28 @@ func (m *model) header(c canvas) {
 func window(index, count, height int) int {
 	return max(0, min(count-height, index-height/2))
 }
+
+func (m *model) followTarget() {
+	r, ok := m.current(false)
+	if !ok {
+		return
+	}
+	root := r.target.Root
+	if r.kind == projects {
+		root = r.project.Path
+	}
+	if root != "" {
+		m.cursor["tree"] = root
+		if r.target.Workspace != "" && m.expanded[root] {
+			m.cursor["tree"] += "\x00" + r.target.Workspace
+		}
+	}
+}
+
 func (m *model) tree(c canvas, w int) {
+	if m.focus != explorer {
+		m.followTarget()
+	}
 	rows := m.rows(true)
 	idx := m.index(rows, true)
 	if len(rows) > 0 {
@@ -269,7 +321,16 @@ func (m *model) tree(c canvas, w int) {
 			markStyle = color(r.status).Background(bg)
 		}
 		c.put(1, y, n, marker, markStyle)
-		c.put(1+n, y, w-2-n, tail(r.name, w-2-n), st)
+		labelW := w - 2 - n
+		if r.kind == workspaces && r.inventory.Ready {
+			count := strconv.Itoa(r.inventory.Managed)
+			if width(r.name)+width(count)+2 <= labelW {
+				_, bg, _ := st.Decompose()
+				c.put(w-width(count)-1, y, width(count), count, muted.Background(bg))
+				labelW -= width(count) + 1
+			}
+		}
+		c.put(1+n, y, labelW, tail(r.name, labelW), st)
 	}
 	if len(rows) == 0 {
 		c.put(2, 3, w-3, "No projects", muted)
@@ -386,8 +447,12 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 		m.page = h
 	}
 	start := window(idx, len(rows), h)
-	cols := m.columns(w, rows)
-	pos := x + 3
+	offset := 3
+	if len(m.marked) > 0 {
+		offset += 4
+	}
+	cols := m.columns(w-offset+3, rows)
+	pos := x + offset
 	for _, col := range cols {
 		c.put(pos, y-1, col.size-1, col.title, muted.Bold(true))
 		pos += col.size
@@ -413,10 +478,14 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			c.fill(x, ty, w, base.Background(bg))
 			c.put(x+1, ty, 1, "›", teal.Background(bg).Bold(true))
 		}
-		if m.marked[r.id] {
-			c.put(x, ty, 1, "+", teal.Bold(true).Background(bg))
+		if len(m.marked) > 0 {
+			if m.marked[r.id] {
+				c.put(x+3, ty, 3, "[x]", teal.Bold(true).Background(bg))
+			} else {
+				c.put(x+3, ty, 3, "[ ]", muted.Background(bg))
+			}
 		}
-		pos = x + 3
+		pos = x + offset
 		for _, col := range cols {
 			value := col.format(r)
 			st := base
