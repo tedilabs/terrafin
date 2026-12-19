@@ -41,4 +41,19 @@ if ! demo_exec terraform version -json >/dev/null; then
     exit 1
 fi
 trap 'printf "\nResume this demo with make demo DEMO=%s\n" "$demo"' EXIT
+if [ -z "${DEMO:-}" ]; then
+    # Seed only the fresh, private copy of the built-in terraform_data project.
+    # Reopening an existing sandbox must preserve the user's changes.
+    echo "Preparing local demo state for api/dev, api/stage and api/prod…"
+    demo_exec env TF_DATA_DIR="$demo/setup" terraform -chdir=api init -input=false >/dev/null
+    seed_api() {
+        workspace=$1
+        shift
+        demo_exec env TF_DATA_DIR="$demo/setup" TF_WORKSPACE="$workspace" \
+            terraform -chdir=api apply -input=false -auto-approve "$@" >/dev/null
+    }
+    seed_api dev -var-file=dev.tfvars -var=service=api-v1
+    seed_api stage
+    seed_api prod -var-file=stage.tfvars
+fi
 demo_exec "$bin" "$@"
