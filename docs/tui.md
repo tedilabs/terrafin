@@ -54,6 +54,10 @@ workspace. The cursor `›` chooses the target unless you have marked rows
 with `Space` or `Ctrl+A`. In that case only `[x]` rows are selected.
 Check the count in the title before starting a batch.
 
+For a `remote` backend with the prefix `network-`, the explorer and table
+show `prod` for `network-prod`. Filter with either name. Check the backend
+location or action confirmation for the full server name.
+
 - **Managed** counts current managed resource instances, including modules,
   `count` and `for_each`. It excludes data sources and deposed instances.
   The title totals the verified rows. In Projects, `≥12` means at least 12

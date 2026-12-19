@@ -87,15 +87,18 @@ Terraform and providers run on this computer for every supported backend.
 | [S3](https://developer.hashicorp.com/terraform/language/backend/s3) | Explicit bucket and key, native `use_lockfile` or configured DynamoDB locking |
 | [HCP Terraform or Terraform Enterprise](https://developer.hashicorp.com/terraform/cloud-docs/workspaces/settings) | Verified Local execution mode, `cloud` or `remote` configuration, Terraform CLI 1.16.3 |
 
-Hosted workspaces display both names when they differ, for example
-`prod → network-prod`. Supply [credentials](adr/0006-credentials-helpers.md)
+For a `remote` backend with `workspaces.prefix = "network-"`, the explorer
+and workspace list show `prod`. The full name `network-prod` remains
+searchable and appears in the backend location and action confirmations.
+Fixed-name mappings stay explicit, for example `default → network-prod`.
+Supply [credentials](adr/0006-credentials-helpers.md)
 and inputs locally. Remote, Agent, inaccessible and unknown modes cannot
 run. The UI explains exclusions before confirmation. Terrafin leaves the
 server's execution mode unchanged.
 
 The CLI still loads its normal variable files and `TF_VAR_*` inputs.
 Terrafin passes `<CLI-workspace>.tfvars` explicitly if present. In the
-example above the additional file is `prod.tfvars`. For a fixed-name
+prefix example the additional file is `prod.tfvars`. For a fixed-name
 `remote` backend the CLI name is `default`. If a workspace file appears
 or disappears after loading the list, reload with `Ctrl+W` before planning.
 Changes to its contents after submission invalidate the original input digest.

@@ -97,6 +97,36 @@ func TestOnlyFocusedPanelPointsAtAnActionTarget(t *testing.T) {
 	}
 }
 
+func TestPrefixedWorkspaceLabels(t *testing.T) {
+	m := sample()
+	dev := tf.Target{Root: m.root, Backend: "remote", Workspace: "dev", ServerName: "asdf-dev", Key: "tfe:example.invalid/ws-dev", Current: true}
+	prod := tf.Target{Root: m.root, Backend: "remote", Workspace: "prod", ServerName: "asdf-prod", Key: "tfe:example.invalid/ws-prod"}
+	m.snap.Session.Workspaces[m.root] = []tf.Target{dev, prod}
+	for _, w := range []int{80, 124} {
+		view := render(t, m, w, 24)
+		if strings.Contains(view, "asdf-") || !strings.Contains(view, "dev *") || !strings.Contains(view, "prod") {
+			t.Fatal(view)
+		}
+	}
+	if r := m.rows(true)[1]; r.name != "dev" || r.id != m.root+"\x00dev" {
+		t.Fatalf("unexpected explorer row %q (%q)", r.name, r.id)
+	}
+	for _, query := range []string{"prod", "ASDF-prod"} {
+		m.filter = query
+		rows := m.rows(false)
+		if len(rows) != 1 || rows[0].target != prod || rows[0].name != "prod" {
+			t.Fatalf("filter %q lost the server target", query)
+		}
+	}
+	if !strings.Contains(m.target(tf.Job{Target: prod}), "prod → asdf-prod") {
+		t.Fatal("confirmation lost the full server name")
+	}
+	prod.Workspace = "default"
+	if got := m.workspaceRow(m.snap.Session.Catalog.Projects[0], prod).name; got != "default → asdf-prod" {
+		t.Fatalf("fixed-name mapping hidden: %s", got)
+	}
+}
+
 func TestFilteredSelectionKeepsProjectAndScope(t *testing.T) {
 	m := sample()
 	typeText(m, "/dev")
