@@ -73,6 +73,9 @@ func Open(dir string) (*Core, error) {
 		if slot == "" {
 			return &tf.Discovery{Runner: r}
 		}
+		if c.inventory != nil && c.inventory.keys != nil {
+			r.Details = c.inventory
+		}
 		return r
 	}
 	c.restore()

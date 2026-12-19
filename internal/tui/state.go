@@ -16,6 +16,7 @@ type stateTable struct {
 	target    tf.Target
 	run       int
 	resources []tf.Resource
+	cache     string
 	stale     bool
 }
 
@@ -213,7 +214,7 @@ func (m *model) inspectState(r *core.Run) {
 		if j.Action == tf.State {
 			m.root = t.Root
 			m.cursor[workspaces] = t.Workspace
-			m.state = stateTable{target: t, run: r.ID, resources: out.Details.Resources}
+			m.state = stateTable{target: t, run: r.ID, resources: out.Details.Resources, cache: r.StateCache}
 			m.switchTo(stateView)
 			return
 		}

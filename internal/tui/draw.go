@@ -91,6 +91,9 @@ func (m *model) draw(s tcell.Screen) {
 			title += "  /  history"
 		}
 		title += fmt.Sprintf(" · %d", len(rows))
+		if m.view == stateView && !m.state.stale && m.state.cache != "" {
+			title += " · " + m.state.cache
+		}
 		if m.view == workspaces && m.filter == "" {
 			title += inventoryTotal(rows)
 		}

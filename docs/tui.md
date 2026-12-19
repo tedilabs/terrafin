@@ -146,6 +146,20 @@ Select one workspace and press `s`. Press `Enter` on an instance for details.
 Terraform-marked sensitive attributes are masked. Values that providers do
 not mark sensitive may be visible. Treat the terminal as private.
 
+The title and run result identify how the view was obtained.
+
+| Label | Meaning |
+| --- | --- |
+| `encrypted locally` | Read through Terraform and saved the masked detail view using a new or existing OS-managed key |
+| `verified cache` | Rechecked backend access and version, then authenticated the cached view against the project inputs, Terraform version and environment |
+| `memory only` | Live view without a persisted copy. Check the desktop key store or backend support. Expected with the demo or an isolated home |
+
+The first live inspection may prompt for macOS Keychain or Linux Secret
+Service. Denying access keeps the view in memory. A locked key store does
+not block workspace counts, plans or state edits. Terraform credential
+helpers such as tfvault remain separate. For key loss or rotation see
+[ADR 0007](adr/0007-state-cache.md#failure-loss-and-rotation).
+
 | Key | Action | What to check |
 | --- | --- | --- |
 | `m` | Move a single binding | Enter the new address in the same state and inspect the dry run |

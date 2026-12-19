@@ -51,6 +51,7 @@ type Run struct {
 	Status                             Status
 	Submitted, Started, Ended, Expires time.Time
 	Counts                             tf.Counts
+	StateCache                         string `json:",omitempty"`
 	Result, Backup, Recovery           string
 	Unresolved, Commit                 bool
 	ReloadInputs                       bool   `json:",omitempty"`

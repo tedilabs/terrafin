@@ -36,6 +36,13 @@ type Resource struct {
 	Address, Details string
 }
 
+// DetailCache only sees the display projection after sensitive values have
+// been masked. It is never consulted for a state edit or a plan.
+type DetailCache interface {
+	ReadDetails(context.Context, StateSource, string) ([]Resource, bool)
+	StoreDetails(context.Context, StateSource, string, []Resource) bool
+}
+
 type moduleState struct {
 	Resources []struct {
 		Address   string

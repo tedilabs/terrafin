@@ -185,6 +185,10 @@ func (c *Core) execute(ctx context.Context, t *task) {
 			if len(out.Resources) != 1 {
 				r.Result += "s"
 			}
+			r.StateCache = out.StateCache
+			if out.StateCache != "" {
+				r.Result += " · " + out.StateCache
+			}
 		}
 		if t.review != nil && t.job.Action == tf.Delete {
 			for _, session := range c.sessions {
@@ -202,7 +206,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 			}
 		}
 	}
-	if t.review != nil && t.job.Action != tf.Unlock {
+	if t.review != nil && t.job.Action != tf.Unlock || t.job.Action == tf.State && err == nil && out.StateCache != "verified cache" {
 		c.recheckInventory(t.job.Target.Key)
 	}
 	r.noteCleanup(out.CleanupErr)
