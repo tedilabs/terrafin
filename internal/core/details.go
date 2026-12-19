@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -34,25 +35,28 @@ func (e detailEntry) aad(id string, src tf.StateSource, binding string) []byte {
 	return b
 }
 
-func (db *inventoryDB) ReadDetails(ctx context.Context, src tf.StateSource, binding string) ([]tf.Resource, bool) {
+func (db *inventoryDB) ReadDetails(ctx context.Context, src tf.StateSource, binding string) ([]tf.Resource, error) {
 	e, ok := db.entry(ctx, src)
 	if !ok || len(e.payload) == 0 {
-		return nil, false
+		return nil, nil
 	}
 	key := db.key(ctx, false)
-	if key.aead == nil || len(e.payload) < key.aead.Overhead() {
-		return nil, false
+	if key.aead == nil {
+		return nil, errors.New("cache key unavailable")
+	}
+	if len(e.payload) < key.aead.Overhead() {
+		return nil, nil
 	}
 	plaintext, err := key.aead.Open(nil, nil, e.payload, e.aad(key.id, src, binding))
 	if err != nil {
-		return nil, false
+		return nil, nil
 	}
 	defer clear(plaintext)
 	var rows []tf.Resource
-	if json.Unmarshal(plaintext, &rows) != nil {
-		return nil, false
+	if json.Unmarshal(plaintext, &rows) != nil || len(rows) == 0 {
+		return nil, nil
 	}
-	return rows, true
+	return rows, nil
 }
 
 func (db *inventoryDB) StoreDetails(ctx context.Context, src tf.StateSource, binding string, rows []tf.Resource) bool {

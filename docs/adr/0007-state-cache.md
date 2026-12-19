@@ -76,7 +76,10 @@ to approve changes, decide emptiness for deletion or release a lock.
    context as authenticated data. Reject a swapped, corrupt or outdated
    payload. Reserve each encryption in SQLite and stop before 2³² uses.
    Keep the unlocked key scoped to one operation. A 15-second timeout
-   bounds each unlock. At most one OS request is outstanding.
+   bounds each unlock. At most one OS request is outstanding. A denied or
+   timed-out read suppresses a second prompt to store the live result.
+   Retry on the next explicit inspection. Roll back a new item if its
+   creation finishes after the requesting inspection was canceled.
 4. Obtain display values from `terraform show -json` only on demand. Mask
    provider-marked sensitive fields before encryption. Save the result only
    when the backend revision is stable across the read. A verified hit can

@@ -109,12 +109,12 @@ func (db *inventoryDB) loadKey(ctx context.Context, create bool) detailKey {
 	} else if err != nil || len(id) != 64 {
 		return detailKey{}
 	}
-	if _, err = hex.DecodeString(id); err != nil {
+	if _, err = hex.DecodeString(id); err != nil || ctx.Err() != nil {
 		return detailKey{}
 	}
 	// Never generate a replacement for an existing ID, even on ErrNotFound.
 	value, err := db.keys.get(keyService, id)
-	if err != nil {
+	if err != nil || ctx.Err() != nil {
 		return detailKey{}
 	}
 	raw, err := base64.StdEncoding.DecodeString(value)
@@ -123,7 +123,7 @@ func (db *inventoryDB) loadKey(ctx context.Context, create bool) detailKey {
 		return detailKey{}
 	}
 	if fresh {
-		if _, err = db.Exec("INSERT INTO cache_key(slot,id) VALUES(1,?)", id); err != nil {
+		if _, err = db.ExecContext(ctx, "INSERT INTO cache_key(slot,id) VALUES(1,?)", id); err != nil {
 			return detailKey{}
 		}
 		fresh = false

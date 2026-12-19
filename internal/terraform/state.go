@@ -39,7 +39,8 @@ type Resource struct {
 // DetailCache only sees the display projection after sensitive values have
 // been masked. It is never consulted for a state edit or a plan.
 type DetailCache interface {
-	ReadDetails(context.Context, StateSource, string) ([]Resource, bool)
+	// A miss returns nil, nil. An error skips storage for this inspection.
+	ReadDetails(context.Context, StateSource, string) ([]Resource, error)
 	StoreDetails(context.Context, StateSource, string, []Resource) bool
 }
 
