@@ -70,6 +70,22 @@ func TestCommitAndResume(t *testing.T) {
 	}
 }
 
+func TestPrivateStateDirectoryWithInheritedGroup(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, os.ModeSetgid|0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrivateDir(dir); err != nil {
+		t.Fatalf("owner-only directory rejected: %v", err)
+	}
+	if err := os.Chmod(dir, os.ModeSetgid|0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrivateDir(dir); err == nil {
+		t.Fatal("group-readable directory accepted")
+	}
+}
+
 func TestUnsafeStorage(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0755); err != nil {
