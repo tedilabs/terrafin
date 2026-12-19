@@ -21,7 +21,9 @@ func sample() *model {
 	m.expanded[m.root] = true
 	m.view = workspaces
 	m.snap.SupportsInventory = true
+	m.snap.SupportsLiveLimit = true
 	s := &m.snap.Session
+	s.Settings.MaxParallel = 10
 	s.ID = "abcd1234dead"
 	s.Catalog = project.Catalog{Root: "/infra", Projects: []project.Project{{Path: m.root, Name: "network", Kind: "local"}, {Path: "/infra/서울", Name: "서울", Kind: "s3"}}}
 	s.Workspaces = map[string][]tf.Target{}
@@ -129,6 +131,89 @@ func TestCommandsFiltersAndPaste(t *testing.T) {
 	typeText(m, "/d")
 	if got := m.rows(false); len(got) != 3 {
 		t.Errorf("/d matched status text, got %d rows", len(got))
+	}
+}
+
+func TestParallelCommand(t *testing.T) {
+	m := sample()
+	m.view = runs
+	for _, timeline := range []bool{false, true} {
+		m.timeline = timeline
+		if view := render(t, m, 80, 24); !strings.Contains(view, ":parallel 10") {
+			t.Fatal(view)
+		}
+	}
+	typeText(m, ":pa")
+	press(m, tcell.KeyTab)
+	if m.input == nil || m.input.value != "parallel " || !strings.Contains(render(t, m, 80, 24), "Current 10") {
+		t.Fatal("limit editor did not show the current value")
+	}
+	typeText(m, "12")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "queued runs") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, ":parallel")
+	press(m, tcell.KeyEnter)
+	typeText(m, "0")
+	press(m, tcell.KeyEnter)
+	if m.input == nil || !strings.Contains(render(t, m, 80, 24), "positive integer") {
+		t.Fatal("invalid limit was not explained")
+	}
+	press(m, tcell.KeyEsc)
+	send := m.send
+	var limit int
+	m.send = func(r d.Request, accept func(d.Response, error)) {
+		if r.Op == d.SetLimit {
+			limit = r.Settings.MaxParallel
+			accept(d.Response{}, nil)
+			return
+		}
+		send(r, accept)
+	}
+	m.filter = "prod"
+	typeText(m, ":parallel 6")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "running jobs") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEnter)
+	if limit != 6 || m.input != nil || m.view != runs || !m.timeline || m.filter != "prod" {
+		t.Fatal("changing the run limit lost the current view")
+	}
+	typeText(m, ":p")
+	press(m, tcell.KeyEnter)
+	if m.view != projects {
+		t.Fatal("lost the :p shortcut")
+	}
+}
+
+func TestParallelCommandRequiresControl(t *testing.T) {
+	m := sample()
+	m.snap.ReadOnly = true
+	typeText(m, ":parallel 2")
+	press(m, tcell.KeyEnter)
+	if !strings.Contains(m.banner, "Read only") {
+		t.Fatal(m.banner)
+	}
+	m.snap.ReadOnly = false
+	m.snap.SupportsLiveLimit = false
+	typeText(m, ":parallel 2")
+	press(m, tcell.KeyEnter)
+	if !strings.Contains(m.banner, "daemon") {
+		t.Fatal(m.banner)
+	}
+}
+
+func TestRunsHeaderSeparatesExecutingFromQueued(t *testing.T) {
+	m := parallelSample()
+	r := m.snap.Session.Runs[0]
+	r.ID, r.Status = 6, core.Failed
+	m.snap.Session.Runs = append(m.snap.Session.Runs, r)
+	header, _, _ := strings.Cut(render(t, m, 80, 24), "\n")
+	for _, label := range []string{"2 running", "1 queued", "1 failed", ":parallel 10"} {
+		if !strings.Contains(header, label) {
+			t.Fatal(header)
+		}
 	}
 }
 

@@ -153,7 +153,9 @@ The other two plans in `review` have no apply yet.
 group. Rows stay in submission order as work finishes. Each row shares the
 same time axis. Dots show queue time, a solid line shows execution and a
 triangle marks a running job. `Peak` is the largest number executing at
-once among the visible rows. A review stops the clock when the plan ends.
+once across all runs matching the group and filter. When some rows are
+off screen, the legend shows the visible range, such as `1–10 of 13`.
+A review stops the clock when the plan ends.
 
 ![Parallel applies on a shared clock with two active workers. The selected stage run waited for default to finish.](images/timeline.png)
 
@@ -189,6 +191,25 @@ on a single run in either view.
   to a controlled session is read-only. Detach and reattach after the first
   controller leaves. Use `:sessions` to browse other histories without
   transferring control.
+
+### Change the run limit
+
+The `:runs` header shows the limit for the entire session. New sessions
+default to 10. Type `:parallel` and press `Enter` to see the current value,
+or type `:pa` and press `Tab`. Enter a positive integer and press `Enter`
+to save it. `Esc` cancels the edit.
+
+- Raising the limit can immediately start eligible queued runs, including
+  approved applies. Plan review and state locks still apply.
+- Lowering the limit leaves running jobs alone. For example, after
+  `:parallel 2` the next job waits until fewer than two are running.
+
+Only the controlling terminal can change this setting. It survives
+`terrafin --resume`, even if the session predates the new default.
+Other sessions and your [configuration file](design.md#configuration)
+stay unchanged. If an older daemon is connected, finish outstanding runs
+and reviews, detach all clients with `q` and allow about 30 seconds for
+the idle daemon to exit before resuming.
 
 ## State
 

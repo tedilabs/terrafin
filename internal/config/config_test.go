@@ -12,7 +12,7 @@ func TestOptions(t *testing.T) {
 	home := t.TempDir()
 	empty := func(string) (string, bool) { return "", false }
 	o, err := Parse(nil, home, empty)
-	if err != nil || o.All || o.Resume || o.Settings != (Settings{4, 30 * time.Second, 30}) {
+	if err != nil || o.All || o.Resume || o.Settings != (Settings{10, 30 * time.Second, 30}) {
 		t.Fatal(o, err)
 	}
 	file := filepath.Join(home, ".config", "terrafin", "config.yaml")

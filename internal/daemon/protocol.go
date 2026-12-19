@@ -24,6 +24,7 @@ const (
 	Snapshot Operation = "snapshot"
 	Events   Operation = "events"
 	Navigate Operation = "navigate"
+	SetLimit Operation = "set-max-parallel"
 	Rescan   Operation = "rescan"
 	Load     Operation = "load"
 	Submit   Operation = "submit"
@@ -110,6 +111,8 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 		out.Events, err = a.Events(r.Session, r.Run, r.After)
 	case Navigate:
 		err = a.Navigate(r.Navigation)
+	case SetLimit:
+		err = a.SetMaxParallel(r.Settings.MaxParallel)
 	case Rescan:
 		err = a.Rescan(h.ctx)
 	case Load:

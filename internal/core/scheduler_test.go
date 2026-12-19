@@ -151,6 +151,67 @@ func (z *rig) send(a *Client, request string, jobs ...tf.Job) []int {
 	return ids
 }
 
+func TestChangeParallelLimitWithQueuedRuns(t *testing.T) {
+	z := setup(t)
+	a := z.client("ONE", 1)
+	z.send(a, "batch", z.job(0, tf.Plan), z.job(1, tf.Plan), z.job(2, tf.Plan))
+	first := z.next()
+	before, _ := a.Snapshot("")
+	viewer := z.Connect([]string{"VIEWER"})
+	if err := viewer.Attach(before.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if viewer.SetMaxParallel(3) == nil || a.SetMaxParallel(0) == nil || a.SetMaxParallel(-1) == nil {
+		t.Fatal("accepted read-only or invalid limit")
+	}
+	z.wait(a, 2, Queued)
+	if err := a.SetMaxParallel(2); err != nil {
+		t.Fatal(err)
+	}
+	second := z.next()
+	after, err := viewer.SnapshotSince("", before.Revision)
+	if err != nil || after.Unchanged || after.Session.Settings.MaxParallel != 2 {
+		t.Fatal("limit not visible to viewer", err)
+	}
+	z.wait(a, 3, Queued)
+	if err := a.SetMaxParallel(1); err != nil {
+		t.Fatal(err)
+	}
+	first.done <- nil
+	z.wait(a, 1, Pending)
+	z.wait(a, 2, Running)
+	z.wait(a, 3, Queued)
+	second.done <- nil
+	z.next().done <- nil
+	z.wait(a, 3, Pending)
+	if err := a.SetMaxParallel(7); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := z.history.load()
+	if err != nil || stored[before.Session.ID] == nil || stored[before.Session.ID].Settings.MaxParallel != 7 {
+		t.Fatal("session limit was not saved", err)
+	}
+}
+
+func TestLimitChangeRequiresHistory(t *testing.T) {
+	z := setup(t)
+	a := z.client("ONE", 1)
+	z.send(a, "batch", z.job(0, tf.Plan), z.job(1, tf.Plan))
+	first := z.next()
+	if _, err := z.history.Exec("PRAGMA query_only=ON"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetMaxParallel(2); err == nil {
+		t.Fatal("accepted an unsaved limit")
+	}
+	first.done <- errors.New("worker stopped")
+	z.wait(a, 1, Failed)
+	snap, err := a.Snapshot("")
+	if err != nil || snap.Session.Settings.MaxParallel != 1 || snap.Session.Run(2).Status != Canceled || len(z.calls) != 0 {
+		t.Fatal("published the new limit or dispatched queued work after a failed save", err)
+	}
+}
+
 func TestIndependentQueuesAndReconnect(t *testing.T) {
 	z := setup(t)
 	a, b := z.client("ONE", 2), z.client("TWO", 2)
@@ -164,6 +225,9 @@ func TestIndependentQueuesAndReconnect(t *testing.T) {
 		t.Fatal(first, second)
 	}
 	z.send(b, "second", p)
+	if err := b.SetMaxParallel(10); err != nil {
+		t.Fatal(err)
+	}
 	z.wait(a, 3, Queued)
 	z.wait(b, 1, Queued)
 	if _, err := b.Submit(t.Context(), Batch{Request: "unlock", Jobs: []tf.Job{z.job(0, tf.Unlock)}}); err == nil {

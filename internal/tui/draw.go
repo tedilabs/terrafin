@@ -172,7 +172,7 @@ func countLabel(n int, noun string) string {
 
 func (m *model) viewBar(c canvas) {
 	x := 1
-	for _, view := range commands {
+	for _, view := range views {
 		label := ":" + view
 		st := muted
 		if view == m.view || view == workspaces && m.view == stateView {
@@ -207,10 +207,12 @@ func (m *model) header(c canvas) {
 	if s.ID == "" {
 		return
 	}
-	var active, review, failed int
+	var active, queued, review, failed int
 	for i := range s.Runs {
 		r := &s.Runs[i]
 		switch {
+		case r.Status == core.Queued:
+			queued++
 		case r.Status.Active():
 			active++
 		case r.Status == core.Pending:
@@ -219,10 +221,11 @@ func (m *model) header(c canvas) {
 			failed++
 		}
 	}
+	id := shortID(s.ID)
 	right := c.w - 2
 	badge := func(label string, style tcell.Style) {
 		start := right - width(label) + 1
-		if start <= x+15 {
+		if start < x+len(id)+2 {
 			return
 		}
 		c.put(start, 0, width(label), label, style)
@@ -237,17 +240,27 @@ func (m *model) header(c canvas) {
 	if !m.snap.SupportsInventory {
 		badge("OLD DAEMON", amber.Bold(true))
 	}
+	if m.view == runs {
+		label := ":parallel "
+		if m.snap.ReadOnly || m.history != "" || !m.snap.SupportsLiveLimit {
+			label = "Limit "
+		}
+		badge(label+strconv.Itoa(s.Settings.MaxParallel), sky)
+	}
 	if m.view == runs && m.timeline {
 		badge("Session · "+countLabel(len(s.Runs), "run"), muted)
 	} else {
 		if failed > 0 {
 			badge(fmt.Sprintf("%d failed", failed), red)
 		}
-		if review > 0 {
-			badge(fmt.Sprintf("%d in review", review), amber)
+		if queued > 0 {
+			badge(fmt.Sprintf("%d queued", queued), amber)
 		}
 		if active > 0 {
-			badge(fmt.Sprintf("%d active", active), teal)
+			badge(fmt.Sprintf("%d running", active), teal)
+		}
+		if review > 0 {
+			badge(fmt.Sprintf("%d in review", review), amber)
 		}
 		if !m.snap.ReadOnly {
 			if m.scan {
@@ -265,7 +278,6 @@ func (m *model) header(c canvas) {
 			}
 		}
 	}
-	id := shortID(s.ID)
 	maxName := max(0, right-x-len(id)-3)
 	if maxName > 1 {
 		x = c.put(x, 0, maxName, filepath.Base(s.Catalog.Root), bright)

@@ -89,9 +89,14 @@ check `tfvault status` in the terminal where you run `terrafin`. Keep your
 existing profile. Approve any password manager prompt for your request,
 then use `Ctrl+W` to retry a failed lookup.
 
-A new session defaults to four concurrent runs, a 30-second lock timeout
-and 30 days of history. [Configure these settings](docs/design.md#configuration)
-in `~/.config/terrafin/config.yaml`, the environment or command-line flags.
+**A new session runs up to 10 jobs at once.** Start with `terrafin --max-parallel 6`
+or type [`:parallel 6`](docs/tui.md#change-the-run-limit) in a session to
+adjust the limit. The `:runs` header shows the current value. Each session
+remembers its limit when you resume it.
+
+The lock timeout defaults to 30 seconds and history to 30 days.
+[Configure defaults](docs/design.md#configuration) in
+`~/.config/terrafin/config.yaml`, the environment or command-line flags.
 
 **Release status** · Development builds. The [verification record](docs/verification.md)
 covers real local runs, remote backend fixtures and the checks still needed

@@ -153,6 +153,26 @@ func TestTimelineWidthsAndReadOnly(t *testing.T) {
 	}
 }
 
+func TestTimelineShowsVisibleRangeForLongGroups(t *testing.T) {
+	m := parallelSample()
+	for id := 6; id <= 14; id++ {
+		r := m.snap.Session.Runs[1]
+		r.ID = id
+		m.snap.Session.Runs = append(m.snap.Session.Runs, r)
+	}
+	typeText(m, "t")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "1–10 of 13") {
+		t.Fatal(v)
+	}
+	typeText(m, "G")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "4–13 of 13") {
+		t.Fatal(v)
+	}
+	if v := render(t, m, 118, 40); strings.Contains(v, " of 13") {
+		t.Fatal(v)
+	}
+}
+
 func TestTimelineEdgesAndGroupColumns(t *testing.T) {
 	m := parallelSample()
 	m.snap.Session.Runs[3].Job.Target.Workspace = "test-green"
