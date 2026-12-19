@@ -115,6 +115,9 @@ resource "terraform_data" "node" {
 	call(t, a, Request{Op: Start, Root: root, Settings: config.Settings{MaxParallel: 2, LockTimeout: time.Second, RetentionDays: 30}})
 	call(t, a, Request{Op: Load, Root: root})
 	initial := call(t, a, Request{Op: Snapshot}).Snapshot
+	if !initial.SupportsInventory {
+		t.Fatal("current daemon did not advertise workspace inventories")
+	}
 	s := initial.Session
 	known := Request{Op: Snapshot, Known: initial.Revision}
 	if same := call(t, a, known).Snapshot; !same.Unchanged || same.Session.ID != "" || initial.Revision.Session != s.ID {

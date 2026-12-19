@@ -19,6 +19,7 @@ type row struct {
 	run                    *core.Run
 	summary                core.Summary
 	inventory              core.InventoryStatus
+	legacy                 bool
 }
 
 func shortID(s string) string { return s[:min(len(s), 8)] }
@@ -92,7 +93,8 @@ func (m *model) workspaceRow(p project.Project, t tf.Target) row {
 	if t.ServerName != "" && t.ServerName != label {
 		label += " → " + t.ServerName
 	}
-	return row{id: t.Workspace, kind: workspaces, name: label, status: status, project: p, target: t, run: last, inventory: m.snap.Inventory[t.Root][t.Workspace]}
+	return row{id: t.Workspace, kind: workspaces, name: label, status: status, project: p, target: t, run: last,
+		inventory: m.snap.Inventory[t.Root][t.Workspace], legacy: !m.snap.SupportsInventory}
 }
 
 func (m *model) rows(tree bool) []row {

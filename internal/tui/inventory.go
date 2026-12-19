@@ -40,6 +40,8 @@ func inventoryLabel(r row) string {
 	switch {
 	case r.target.Problem != "":
 		return "blocked"
+	case r.legacy:
+		return "old daemon"
 	case r.run != nil && r.run.Commit && r.run.Status.Active():
 		return "busy"
 	case r.inventory.Problem != "":
@@ -59,7 +61,7 @@ func inventoryColor(label string) tcell.Style {
 	switch label {
 	case "error", "blocked":
 		return red
-	case "checking", "busy":
+	case "checking", "busy", "old daemon":
 		return amber
 	case "cached", "checked":
 		return green

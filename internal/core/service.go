@@ -267,13 +267,14 @@ type Revision struct {
 }
 
 type Snapshot struct {
-	Inventory  map[string]map[string]InventoryStatus
-	Revision   Revision
-	Unchanged  bool
-	StateReads []int
-	Session    Session
-	ReadOnly   bool
-	Warning    string
+	SupportsInventory bool
+	Inventory         map[string]map[string]InventoryStatus
+	Revision          Revision
+	Unchanged         bool
+	StateReads        []int
+	Session           Session
+	ReadOnly          bool
+	Warning           string
 }
 
 // A session ID different from the attached one gives history-only access.
@@ -296,7 +297,7 @@ func (a *Client) SnapshotSince(id string, known Revision) (Snapshot, error) {
 	if known == revision && c.failure == nil {
 		return Snapshot{Revision: revision, Unchanged: true}, nil
 	}
-	snap := Snapshot{Revision: revision, Session: *s, ReadOnly: a.readOnly || s != a.session}
+	snap := Snapshot{Revision: revision, Session: *s, ReadOnly: a.readOnly || s != a.session, SupportsInventory: true}
 	if s == a.session {
 		snap.Inventory = a.inventorySnapshot()
 	}

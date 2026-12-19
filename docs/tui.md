@@ -39,6 +39,11 @@ Navigation needs 38×9. Review needs at
 least 48×14 and may ask for more rows to show a long confirmation.
 Set `NO_COLOR=1` to rely on text and symbols alone.
 
+**OLD DAEMON** means another terminal started the background process
+before the inventory update. You can still review work and control runs.
+To enable counts, finish pending work and reviews, detach every terminal,
+wait for 30 idle seconds and reopen Terrafin with `--resume`.
+
 ## Read the workspace list
 
 Opening a project starts up to four background checks at once. The list

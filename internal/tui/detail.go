@@ -87,6 +87,8 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		switch {
 		case t.Problem != "":
 			lines = append(lines, field("Blocked", t.Problem))
+		case r.legacy:
+			lines = append(lines, field("Old daemon", "Finish runs and reviews, detach all terminals, wait 30s and reopen for counts."))
 		case r.inventory.Problem != "":
 			lines = append(lines, field("State", r.inventory.Problem+" · Ctrl+W to retry"))
 		case r.inventory.Ready:
