@@ -43,11 +43,12 @@ type canvas struct {
 	tcell.Screen
 	w, h  int
 	plain bool
+	top   int
 }
 
 func surfaceFor(s tcell.Screen) canvas {
 	w, h := s.Size()
-	return canvas{s, w, h, os.Getenv("NO_COLOR") != "" || s.Colors() == 0}
+	return canvas{Screen: s, w: w, h: h, plain: os.Getenv("NO_COLOR") != "" || s.Colors() == 0}
 }
 func (c canvas) style(st tcell.Style) tcell.Style {
 	if !c.plain {
@@ -139,7 +140,7 @@ func (c canvas) put(x, y, n int, text string, st tcell.Style) int {
 	}
 	s := clip(safe(text), min(n, c.w-x))
 	if s != "" {
-		c.PutStrStyled(x, y, s, c.style(st))
+		c.PutStrStyled(x, y+c.top, s, c.style(st))
 	}
 	return x + width(s)
 }

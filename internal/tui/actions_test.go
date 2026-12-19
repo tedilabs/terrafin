@@ -83,7 +83,8 @@ func TestProjectScopeAndSelection(t *testing.T) {
 	}
 	typeText(m, "/dev")
 	press(m, tcell.KeyEnter)
-	typeText(m, "1p")
+	// The explorer follows dev. Move to its parent for a project-wide plan.
+	typeText(m, "1hp")
 	if m.dialog == nil || !strings.Contains(m.dialog.body, "3 hidden") || !strings.Contains(m.dialog.body, "prod") {
 		t.Fatal(m.dialog)
 	}
@@ -238,7 +239,7 @@ func TestCompactBatchAndFilteredTarget(t *testing.T) {
 	m.state.target = m.snap.Session.Workspaces[m.root][2]
 	m.state.resources = []tf.Resource{{Address: "terraform_data.item"}}
 	typeText(m, "/item")
-	if view = render(t, m, 80, 24); !strings.Contains(strings.Split(view, "\n")[1], "network/prod") {
+	if view = render(t, m, 80, 24); !strings.Contains(view, "2 State  /  network/prod") {
 		t.Error("filter hid the workspace")
 	}
 }

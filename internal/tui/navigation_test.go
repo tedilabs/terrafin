@@ -1,0 +1,125 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+)
+
+func TestNavigationAndScopeStayVisible(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	for _, w := range []int{80, 118} {
+		m := sample()
+		m.snap.Session.Workspaces[m.root][2].Current = true
+		view := render(t, m, w, 24)
+		for _, text := range []string{":projects", ":workspaces", ":runs", ":sessions", "Space Select", "? Keys", "q Detach", "prod *"} {
+			if !strings.Contains(view, text) {
+				t.Fatalf("missing %q at %d\n%s", text, w, view)
+			}
+		}
+		typeText(m, " j j")
+		view = render(t, m, w, 24)
+		for _, text := range []string{"2 selected", "[x] default", "[x] dev", "[ ] prod *", "p Plan 2", "a Review 2", "Esc Clear"} {
+			if !strings.Contains(view, text) {
+				t.Fatalf("missing %q at %d\n%s", text, w, view)
+			}
+		}
+		if len(m.selection()) != 2 || m.cursor[workspaces] != "prod" {
+			t.Fatal("current, selected and focused targets were conflated")
+		}
+		press(m, tcell.KeyEsc)
+		m.notice("Testing a notice")
+		if v := render(t, m, w, 24); !strings.Contains(v, ":projects") || !strings.Contains(v, "Testing a notice") || strings.Contains(v, "[x]") {
+			t.Fatal(v)
+		}
+	}
+}
+
+func TestNavigationDoesNotClipKeys(t *testing.T) {
+	for _, w := range []int{64, 75, 76, 90, 91, 100} {
+		header := strings.Split(render(t, sample(), w, 24), "\n")[1]
+		if !strings.Contains(header, "q Detach") || strings.Contains(header, "…") {
+			t.Fatal(header)
+		}
+	}
+}
+
+func TestFilteredSelectionKeepsProjectAndScope(t *testing.T) {
+	m := sample()
+	typeText(m, "/dev")
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyCtrlA)
+	for _, w := range []int{80, 118} {
+		title := strings.Split(render(t, m, w, 24), "\n")[2]
+		for _, want := range []string{"1 selected", "network", "1/4", "/dev"} {
+			if !strings.Contains(title, want) {
+				t.Fatalf("missing %s in %s", want, title)
+			}
+		}
+	}
+	typeText(m, "1")
+	if m.cursor["tree"] != m.root+"\x00dev" {
+		t.Fatal("drawer opened on the wrong workspace")
+	}
+	m.switchTo(projects)
+	typeText(m, "j")
+	press(m, tcell.KeyCtrlA)
+	if view := render(t, m, 80, 24); !strings.Contains(view, "Plan 2 projects") {
+		t.Fatal(view)
+	}
+	typeText(m, "1")
+	if m.cursor["tree"] != m.snap.Session.Catalog.Projects[1].Path {
+		t.Fatal("drawer opened on the wrong project")
+	}
+}
+
+func TestExplorerFollowsTheFocusedTarget(t *testing.T) {
+	m := sample()
+	m.view = projects
+	m.snap.Session.Catalog.Projects[0].Preview = []string{"default", "dev", "prod", "stage", "blue", "green", "test-west", "test-east", "stage-eu"}
+	delete(m.snap.Session.Workspaces, m.root)
+	v := render(t, m, 118, 28)
+	if strings.Contains(v, "1 Explorer ─") || !strings.Contains(v, "1 Explorer") {
+		t.Fatal("duplicate project lists")
+	}
+	typeText(m, "1")
+	if got := render(t, m, 118, 28); !strings.Contains(got, "1 Explorer ─") {
+		t.Fatal("drawer not accessible")
+	}
+	m = sample()
+	m.cursor[workspaces] = "stage"
+	render(t, m, 118, 28)
+	if m.cursor["tree"] != m.root+"\x00stage" {
+		t.Fatal("tree ignored focused workspace")
+	}
+	m.snap.Session.Runs = []core.Run{{ID: 1, Job: tf.Job{Target: m.snap.Session.Workspaces[m.root][2]}, Status: core.Running}}
+	m.view = runs
+	render(t, m, 118, 28)
+	if m.cursor["tree"] != m.root+"\x00prod" {
+		t.Fatal("tree ignored run target")
+	}
+	typeText(m, "1k")
+	render(t, m, 118, 28)
+	if m.cursor["tree"] != m.root+"\x00dev" {
+		t.Fatal("moving the tree lost focus")
+	}
+}
+
+func TestWorkspaceRunIndexUpdatesWithNewSnapshot(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	j := m.snap.Session.Runs[1].Job
+	m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: 3, Status: core.Succeeded, Job: j, Action: tf.State})
+	if r := m.workspaceRun(j.Target.Key); r == nil || r.ID != 2 {
+		t.Fatal("read hid review")
+	}
+	next := m.snap
+	next.Session.Runs[1].Status = core.Used
+	m.setSnapshot(next)
+	if r := m.workspaceRun(j.Target.Key); r == nil || r.ID != 3 {
+		t.Fatal("outdated action")
+	}
+}

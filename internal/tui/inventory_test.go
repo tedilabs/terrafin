@@ -33,7 +33,7 @@ func TestInventoryReadableWithAndWithoutRuns(t *testing.T) {
 		t.Error("unnecessary empty run columns")
 	}
 	for i, values := range [][]string{{"default", "0", "—", "empty"}, {"dev", "2", "0", "checked"}, {"prod *", "235", "42", "cached"}, {"stage", "—", "—", "error"}} {
-		if got := strings.Fields(strings.Trim(strings.Split(view, "\n")[3+i], "│ ›")); strings.Join(got, " ") != strings.Join(values, " ") {
+		if got := strings.Fields(strings.Trim(strings.Split(view, "\n")[4+i], "│ ›")); strings.Join(got, " ") != strings.Join(values, " ") {
 			t.Errorf("wrong row %d %q", i, got)
 		}
 	}
