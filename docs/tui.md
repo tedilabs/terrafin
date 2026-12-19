@@ -203,8 +203,8 @@ The title and run result identify how the view was obtained.
 The first live inspection may prompt for macOS Keychain or Linux Secret
 Service. Denying access keeps the view in memory. A locked key store does
 not block workspace counts, plans or state edits. Terraform credential
-helpers such as tfvault remain separate. For key loss or rotation see
-[ADR 0007](adr/0007-state-cache.md#failure-loss-and-rotation).
+helpers such as tfvault remain separate. For permanent key loss or rotation,
+[record the key ID before resetting the cache](adr/0007-state-cache.md#reset-the-detail-cache).
 
 | Key | Action | What to check |
 | --- | --- | --- |
