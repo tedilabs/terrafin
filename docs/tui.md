@@ -60,6 +60,16 @@ workspace ID. They compare the current state version ID, serial and available
 lineage or checksums. A credentials helper lookup is shared within one
 project load. A server denying state access leaves the count unknown.
 
+S3 uses the endpoint and region, bucket and full object key. Each
+[`HeadObject`](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html)
+checks the ETag, version ID, size, modification time and available checksums.
+A changed object triggers a conditional download. Use AWS environment
+credentials, a shared profile or a simple `assume_role` with `role_arn` and
+optional `session_name`. Custom S3 endpoints require HTTPS except on loopback.
+Backend-specific access keys, external IDs, account restrictions and other
+unsupported settings leave automatic counts unavailable. Terraform still
+handles these projects' workspace listing and explicit state reads.
+
 Terrafin reads up to 64 MiB per state for this
 index. An unsupported or unreadable state leaves the count unknown. An
 explicit `s` still requests a full state view. See the

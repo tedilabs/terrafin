@@ -68,7 +68,12 @@ Resolve [CLI and server identities](adr/0001-local-execution.md), then derive
 Record the confirmed targets and preflight results before dispatch. Never
 add new workspaces to an existing group. Reject a changed or missing target.
 
-Local projects read workspace directories directly. S3 uses
+Local projects read workspace directories directly. For supported S3
+profiles the list uses [`ListObjectsV2`](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html)
+with Terraform's workspace prefix and exact state key. This avoids the
+default state download during initialization. The AWS SDK runs in a
+short-lived copy of Terrafin with the caller's environment. Before a run,
+or when discovery requires Terraform-specific credentials, use
 [`workspace list -json`](https://developer.hashicorp.com/terraform/cli/commands/workspace/list)
 after initialization without a selected `TF_WORKSPACE`. This avoids
 creating an empty state when a named workspace disappears. Hosted

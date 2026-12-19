@@ -10,6 +10,7 @@ import (
 	"github.com/tedilabs/terrafin/internal/config"
 	"github.com/tedilabs/terrafin/internal/daemon"
 	"github.com/tedilabs/terrafin/internal/project"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
 	"github.com/tedilabs/terrafin/internal/tui"
 	"golang.org/x/term"
 )
@@ -24,6 +25,9 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 1 && args[0] == tf.S3InventoryCommand {
+		return tf.RunS3Inventory(os.Stdin, os.Stdout)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
