@@ -60,7 +60,37 @@ func (m *model) body(r row) (string, string) {
 		if m.focus == preview {
 			location = t.Location
 		}
-		lines := []string{"Target       " + m.label(t), "Backend      " + t.Backend, "State        " + location}
+		var lines []string
+		if r.run != nil {
+			result := r.run.Result
+			if r.run.ReloadInputs && t.VarFile != r.run.Job.Target.VarFile {
+				result = "Inputs reloaded · verify before planning"
+			} else if r.run.Status == core.Pending {
+				result = "Review · " + counts(r.run)
+			} else if result == "" {
+				result = r.status
+			}
+			lines = append(lines, fmt.Sprintf("Run #%-7d %s · %s", r.run.ID, r.run.Action, result))
+		}
+		switch {
+		case t.Problem != "":
+			lines = append(lines, "Blocked      "+t.Problem)
+		case r.inventory.Problem != "":
+			lines = append(lines, "State        "+r.inventory.Problem+" · Ctrl+W to retry")
+		case r.inventory.Ready:
+			status := "No state yet"
+			if !r.inventory.Empty {
+				status = fmt.Sprintf("%d managed · serial %d", r.inventory.Managed, r.inventory.Serial)
+			}
+			if !r.inventory.Checked.IsZero() {
+				status += " · " + inventoryLabel(r) + " " + r.inventory.Checked.Local().Format("15:04:05")
+			}
+			lines = append(lines, "State        "+status)
+		}
+		if t.Current {
+			lines = append(lines, "Selection    * Current Terraform workspace")
+		}
+		lines = append(lines, "Backend      "+t.Backend+" · "+location)
 		if m.focus == preview {
 			lines = append(lines, "Directory    "+r.project.Path)
 		}
@@ -69,21 +99,8 @@ func (m *model) body(r row) (string, string) {
 			variables = "No workspace file"
 		}
 		lines = append(lines, "Variables    "+variables)
-		if t.Current {
-			lines = append(lines, "Selection    Current Terraform workspace")
-		}
 		if t.ServerID != "" {
 			lines = append(lines, "Server ID    "+t.ServerID)
-		}
-		if t.Problem != "" {
-			lines = append(lines, "Blocked      "+t.Problem)
-		}
-		if r.run != nil {
-			result := r.run.Result
-			if r.run.ReloadInputs && t.VarFile != r.run.Job.Target.VarFile {
-				result = "Inputs reloaded · verify before planning"
-			}
-			lines = append(lines, "", fmt.Sprintf("Run #%d       %s · %s", r.run.ID, r.run.Action, result))
 		}
 		return "Workspace  /  " + t.Workspace, strings.Join(lines, "\n")
 	case stateView:

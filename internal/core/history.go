@@ -62,11 +62,11 @@ CREATE INDEX IF NOT EXISTS by_run ON events(session,run,seq);
 PRAGMA user_version=1;
 `
 
-func openHistory(dir string) (*history, error) {
+func privateDB(dir, name string) (*sql.DB, error) {
 	if err := PrivateDir(dir); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, "terrafin.db")
+	path := filepath.Join(dir, name)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err == nil {
 		if err = f.Close(); err != nil {
@@ -84,6 +84,14 @@ func openHistory(dir string) (*history, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+func openHistory(dir string) (*history, error) {
+	db, err := privateDB(dir, "terrafin.db")
+	if err != nil {
+		return nil, err
+	}
 	var version int
 	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err == nil {
 		if version > 1 {

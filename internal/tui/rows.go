@@ -18,6 +18,7 @@ type row struct {
 	target                 tf.Target
 	run                    *core.Run
 	summary                core.Summary
+	inventory              core.InventoryStatus
 }
 
 func shortID(s string) string { return s[:min(len(s), 8)] }
@@ -53,28 +54,35 @@ func (m *model) projectRow(p project.Project) row {
 	}
 	return row{id: p.Path, kind: projects, name: name(p), status: status, project: p}
 }
+
+// Index once per snapshot for both the explorer and workspace list.
+// A pending decision or active run takes priority over a later read.
+func (m *model) workspaceRun(key string) *core.Run {
+	if m.workspaceRuns == nil && len(m.snap.Session.Runs) != 0 {
+		m.workspaceRuns = map[string]*core.Run{}
+		for i := range m.snap.Session.Runs {
+			r := &m.snap.Session.Runs[i]
+			k := r.Job.Target.Key
+			prev := m.workspaceRuns[k]
+			if prev == nil || !needsAttention(prev) || needsAttention(r) {
+				m.workspaceRuns[k] = r
+			}
+		}
+	}
+	return m.workspaceRuns[key]
+}
+
+func needsAttention(r *core.Run) bool {
+	return r.Status.Active() || r.Status == core.Pending || r.Unresolved
+}
+
 func (m *model) workspaceRow(p project.Project, t tf.Target) row {
 	status := "idle"
-	var last *core.Run
-	s := &m.snap.Session
-	for i := len(s.Runs) - 1; i >= 0; i-- {
-		r := &s.Runs[i]
-		if r.Job.Target.Key != t.Key {
-			continue
-		}
-		if last == nil || r.Status.Active() || r.Status == core.Pending || r.Unresolved {
-			last = r
-			status = string(r.Status)
-		}
-		if r.Unresolved {
+	last := m.workspaceRun(t.Key)
+	if last != nil {
+		status = string(last.Status)
+		if last.Unresolved {
 			status = "check"
-			break
-		}
-		if r.Status.Active() {
-			break
-		}
-		if r.Status == core.Pending {
-			break
 		}
 	}
 	if t.Problem != "" {
@@ -84,7 +92,7 @@ func (m *model) workspaceRow(p project.Project, t tf.Target) row {
 	if t.ServerName != "" && t.ServerName != label {
 		label += " → " + t.ServerName
 	}
-	return row{id: t.Workspace, kind: workspaces, name: label, status: status, project: p, target: t, run: last}
+	return row{id: t.Workspace, kind: workspaces, name: label, status: status, project: p, target: t, run: last, inventory: m.snap.Inventory[t.Root][t.Workspace]}
 }
 
 func (m *model) rows(tree bool) []row {

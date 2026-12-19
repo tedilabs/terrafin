@@ -70,6 +70,7 @@ type model struct {
 
 	jumpRun          int
 	runList          runList
+	workspaceRuns    map[string]*core.Run
 	logID, logFilter string
 	events           []core.Event
 	formatted        formattedLog
@@ -227,6 +228,7 @@ func (m *model) setSnapshot(s core.Snapshot) {
 	}
 	m.snap = s
 	m.runList = runList{}
+	m.workspaceRuns = nil
 }
 
 func (m *model) refresh() {

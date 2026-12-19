@@ -191,11 +191,19 @@ func (c *Core) execute(ctx context.Context, t *task) {
 				for root, targets := range session.Workspaces {
 					if slices.ContainsFunc(targets, func(target tf.Target) bool { return target.Key == t.job.Target.Key }) {
 						delete(session.Workspaces, root)
+						for client := range c.clients {
+							if client.session == session {
+								client.clearInventory(root)
+							}
+						}
 						_ = c.save(session, nil)
 					}
 				}
 			}
 		}
+	}
+	if t.review != nil && t.job.Action != tf.Unlock {
+		c.recheckInventory(t.job.Target.Key)
 	}
 	r.noteCleanup(out.CleanupErr)
 	// Streaming diagnostics may already have recorded the final error.

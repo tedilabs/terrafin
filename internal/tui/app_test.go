@@ -83,7 +83,7 @@ func TestResponsiveLayout(t *testing.T) {
 		if w < 38 {
 			continue
 		}
-		if strings.Contains(view, "╭─ 1 Explorer") != (w >= 100) || strings.Contains(view, "3 Workspace") != (h >= 15) || !strings.Contains(view, "default") || !strings.Contains(view, "idle") {
+		if strings.Contains(view, "╭─ 1 Explorer") != (w >= 100) || strings.Contains(view, "3 Workspace") != (h >= 15) || !strings.Contains(view, "default") || !strings.Contains(view, "MANAGED") {
 			t.Fatal(view)
 		}
 		for _, line := range strings.Split(view, "\n") {

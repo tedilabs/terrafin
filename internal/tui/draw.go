@@ -69,6 +69,9 @@ func (m *model) draw(s tcell.Screen) {
 	}
 	if !drawer {
 		rows := m.rows(false)
+		if m.view == workspaces && m.focus != preview && c.h >= 15 {
+			mid = min(c.h-9, max(mid, len(rows)+3))
+		}
 		idx := m.index(rows, false)
 		if len(rows) > 0 {
 			m.cursor[m.view] = rows[idx].id
@@ -88,6 +91,9 @@ func (m *model) draw(s tcell.Screen) {
 			title += "  /  history"
 		}
 		title += fmt.Sprintf(" · %d", len(rows))
+		if m.view == workspaces && m.filter == "" {
+			title += inventoryTotal(rows)
+		}
 		if m.filter != "" {
 			total := map[string]int{projects: len(m.snap.Session.Catalog.Projects), workspaces: len(m.snap.Session.Workspaces[m.root]), runs: len(m.snap.Session.Runs), sessions: len(m.recent), stateView: len(m.state.resources)}
 			title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
@@ -269,7 +275,7 @@ type column struct {
 	format func(row) string
 }
 
-func (m *model) columns(w int) []column {
+func (m *model) columns(w int, rows []row) []column {
 	var before, after []column
 	title := "PROJECT"
 	short := w < 60
@@ -288,31 +294,7 @@ func (m *model) columns(w int) []column {
 			after = append(after, column{"BACKEND", 10, func(r row) string { return r.project.Kind }})
 		}
 	case workspaces:
-		title = "WORKSPACE"
-		if w >= 91 {
-			after = append(after, column{"INPUTS", 17, func(r row) string {
-				if r.target.VarFile == "" {
-					return "—"
-				}
-				return r.target.VarFile
-			}})
-		}
-		if !short {
-			after = append(after, column{"LAST RUN", 14, func(r row) string {
-				if r.run != nil {
-					return fmt.Sprintf("#%d %s", r.run.ID, r.run.Action)
-				}
-				return "—"
-			}})
-		}
-		if w >= 72 {
-			after = append(after, column{"CHANGES", 16, func(r row) string {
-				if r.run != nil {
-					return counts(r.run)
-				}
-				return "—"
-			}})
-		}
+		return workspaceColumns(w, rows)
 	case stateView:
 		return []column{{"RESOURCE ADDRESS", w - 4, func(r row) string { return tail(r.name, w-5) }}}
 	case runs:
@@ -382,7 +364,7 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 		m.page = h
 	}
 	start := window(idx, len(rows), h)
-	cols := m.columns(w)
+	cols := m.columns(w, rows)
 	pos := x + 3
 	for _, col := range cols {
 		c.put(pos, y-1, col.size-1, col.title, muted.Bold(true))
@@ -417,8 +399,15 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			value := col.format(r)
 			st := base
 			switch col.title {
-			case "STATUS":
+			case "STATUS", "RESULT":
 				st = color(r.status)
+			case "MANAGED":
+				st = bright
+				if value == "0" || value == "—" {
+					st = muted
+				}
+			case "STATE":
+				st = inventoryColor(value)
 			case "PROJECT", "WORKSPACE", "ROOT", "TARGET":
 				st = st.Bold(idx == k)
 			case "RUN", "SESSION":
