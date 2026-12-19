@@ -416,7 +416,7 @@ func (m *model) columns(w int, rows []row) []column {
 				return "—"
 			}})
 		}
-		if w >= 68 && len(m.snap.Inventory) != 0 {
+		if w >= 68 && m.snap.SupportsInventory {
 			after = append(after, column{"MANAGED", 10, func(r row) string {
 				return m.inventoryTotal(r.project.Path, true)
 			}})

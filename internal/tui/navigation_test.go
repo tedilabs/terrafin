@@ -1,19 +1,92 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/tedilabs/terrafin/internal/core"
+	d "github.com/tedilabs/terrafin/internal/daemon"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
+
+func TestStartInEnclosingProject(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := filepath.Join(root, "api")
+	child := filepath.Join(api, "config")
+	if err := os.MkdirAll(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(child)
+	m := sample()
+	s := &m.snap.Session
+	s.Catalog.Root = root
+	s.Catalog.Projects[0].Path, s.Catalog.Projects[1].Path = root, api
+	s.Navigation = core.Navigation{View: projects}
+	send := m.send
+	m.send = func(r d.Request, reply func(d.Response, error)) {
+		if r.Op == d.Start || r.Op == d.Attach {
+			reply(d.Response{}, nil)
+			return
+		}
+		send(r, reply)
+	}
+	m.begin(d.Request{Op: d.Start, All: true})
+	if row, _ := m.current(false); row.id != api {
+		t.Fatalf("started on %q instead of %q", row.id, api)
+	}
+	typeText(m, "k")
+	s.Navigation = m.navigation()
+	m.begin(d.Request{Op: d.Attach})
+	if row, _ := m.current(false); row.id != root || s.Navigation.Project != root {
+		t.Fatal("lost selected project on resume")
+	}
+}
+
+func TestFirstWorkspaceFollowsTerraformOnce(t *testing.T) {
+	m := sample()
+	m.snap.Session.All = true
+	m.snap.Session.Workspaces[m.root][2].Current = true
+	m.switchTo(projects)
+	press(m, tcell.KeyEnter)
+	if row, _ := m.current(false); row.id != "prod" {
+		t.Fatalf("initial workspace %q", row.id)
+	}
+	typeText(m, "k")
+	press(m, tcell.KeyEsc)
+	press(m, tcell.KeyEnter)
+	if row, _ := m.current(false); row.id != "dev" {
+		t.Fatal("lost explicit selection")
+	}
+}
+
+func TestProjectInventoryBeforeOpening(t *testing.T) {
+	m := sample()
+	m.switchTo(projects)
+	p := &m.snap.Session.Catalog.Projects[0]
+	p.Candidate = true
+	if r := m.projectRow(*p); r.status != "candidate" {
+		t.Errorf("loaded module status %q", r.status)
+	}
+	delete(m.snap.Session.Workspaces, m.root)
+	for _, w := range []int{80, 120} {
+		if v := render(t, m, w, 24); !strings.Contains(v, "MANAGED") || !strings.Contains(v, "Load workspaces and check state") {
+			t.Fatal(v)
+		}
+	}
+}
 
 func TestNavigationAndScopeStayVisible(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	for _, w := range []int{80, 118} {
 		m := sample()
 		m.snap.Session.Workspaces[m.root][2].Current = true
+		m.cursor[workspaces] = "default"
 		view := render(t, m, w, 24)
 		for _, text := range []string{":projects", ":workspaces", ":runs", ":sessions", "Space Select", "? Keys", "q Detach", "prod *"} {
 			if !strings.Contains(view, text) {
@@ -50,6 +123,7 @@ func TestNavigationDoesNotClipKeys(t *testing.T) {
 func TestWorkspaceOverviewAcrossViews(t *testing.T) {
 	m := sample()
 	m.snap.Session.Workspaces[m.root][2].Current = true
+	m.cursor[workspaces] = "default"
 	m.snap.Inventory = map[string]map[string]core.InventoryStatus{m.root: {
 		"default": {Ready: true, Empty: true}, "dev": {Ready: true, Managed: 9},
 		"stage": {Ready: true, Managed: 3}, "prod": {Problem: "denied"},

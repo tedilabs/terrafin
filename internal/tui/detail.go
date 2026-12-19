@@ -60,7 +60,11 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 			lines = append(lines, m.issues[p.Path])
 		}
 		if p.Problem == "" && m.issues[p.Path] == "" && !m.snap.ReadOnly {
-			lines = append(lines, "", "Enter  Browse workspaces", "p      Check the scope and plan all workspaces")
+			enter := "Enter  Browse workspaces"
+			if _, opened := s.Workspaces[p.Path]; !opened && m.snap.SupportsInventory {
+				enter = "Enter  Load workspaces and check state"
+			}
+			lines = append(lines, "", enter, "p      Check the scope and plan all workspaces")
 		}
 		if s.Catalog.Warning != "" {
 			lines = append(lines, s.Catalog.Warning)

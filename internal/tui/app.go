@@ -8,6 +8,7 @@ import (
 	"net/rpc"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -196,6 +197,9 @@ func (m *model) begin(req d.Request) {
 			m.setFocus(list)
 			m.boot = false
 			nav := m.snap.Session.Navigation
+			if req.Op == d.Start && req.All {
+				nav.Project = m.launchProject()
+			}
 			m.view, m.root = nav.View, nav.Project
 			m.timeline, m.runGroup = nav.Timeline, nav.RunGroup
 			m.cursor[workspaces] = nav.Workspace
@@ -205,7 +209,8 @@ func (m *model) begin(req d.Request) {
 			if m.root != "" {
 				m.cursor[projects] = m.root
 				m.cursor["tree"] = m.root
-				m.expanded[m.root] = true
+				_, loaded := m.snap.Session.Workspaces[m.root]
+				m.expanded[m.root] = loaded || m.view == workspaces
 			}
 			if m.view == workspaces && !m.snap.ReadOnly {
 				m.load(m.root)
@@ -215,13 +220,38 @@ func (m *model) begin(req d.Request) {
 	})
 }
 
+func (m *model) launchProject() string {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	dir, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return ""
+	}
+	for {
+		if _, ok := m.snap.Session.Project(dir); ok {
+			return dir
+		}
+		if dir == m.snap.Session.Catalog.Root || dir == filepath.Dir(dir) {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+	return ""
+}
+
 func (m *model) navigation() core.Navigation {
 	id, _ := strconv.Atoi(m.cursor[runs])
 	view := m.view
 	if view == stateView {
 		view = workspaces
 	}
-	return core.Navigation{View: view, Project: m.root, Workspace: m.cursor[workspaces], Run: id, Timeline: m.timeline, RunGroup: m.runGroup}
+	root, workspace := m.root, m.cursor[workspaces]
+	if view == projects && m.cursor[projects] != "" && m.cursor[projects] != root {
+		root, workspace = m.cursor[projects], ""
+	}
+	return core.Navigation{View: view, Project: root, Workspace: workspace, Run: id, Timeline: m.timeline, RunGroup: m.runGroup}
 }
 
 func (m *model) setSnapshot(s core.Snapshot) {
