@@ -20,6 +20,7 @@ func sample() *model {
 	m.root = "/infra/network"
 	m.expanded[m.root] = true
 	m.view = workspaces
+	m.snap.SupportsInventory = true
 	s := &m.snap.Session
 	s.ID = "abcd1234dead"
 	s.Catalog = project.Catalog{Root: "/infra", Projects: []project.Project{{Path: m.root, Name: "network", Kind: "local"}, {Path: "/infra/서울", Name: "서울", Kind: "s3"}}}

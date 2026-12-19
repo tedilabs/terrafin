@@ -9,6 +9,15 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
+func TestOlderDaemonDoesNotShowEndlessChecks(t *testing.T) {
+	m := sample()
+	m.snap.SupportsInventory = false
+	v := render(t, m, 80, 24)
+	if strings.Contains(v, "checking") || !strings.Contains(v, "OLD DAEMON") || !strings.Contains(v, "30s") || !strings.Contains(v, "Enter State") {
+		t.Fatal(v)
+	}
+}
+
 func TestInventoryReadableWithAndWithoutRuns(t *testing.T) {
 	m := sample()
 	targets := m.snap.Session.Workspaces[m.root]

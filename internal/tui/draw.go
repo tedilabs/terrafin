@@ -234,6 +234,9 @@ func (m *model) header(c canvas) {
 	if m.snap.Warning != "" {
 		badge("LOG ERROR", red.Bold(true))
 	}
+	if !m.snap.SupportsInventory {
+		badge("OLD DAEMON", amber.Bold(true))
+	}
 	if m.view == runs && m.timeline {
 		badge("Session · "+countLabel(len(s.Runs), "run"), muted)
 	} else {
