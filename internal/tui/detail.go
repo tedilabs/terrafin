@@ -19,15 +19,27 @@ func (m *model) workspaceCount(r row) int {
 	return -1
 }
 
-func (m *model) body(r row) (string, string) {
+func (m *model) body(r row, w int, stacked bool) (string, string) {
 	s := &m.snap.Session
+	field := func(label, value string) string {
+		if stacked {
+			return label + "\n" + value + "\n"
+		}
+		return fmt.Sprintf("%-13s%s", label, strings.Join(wrapText(value, w-13, true), "\n             "))
+	}
 	switch r.kind {
 	case projects:
 		p := r.project
 		title := "Project  /  " + name(p)
 		var lines []string
 		if n := m.workspaceCount(r); n >= 0 {
-			title += " · " + countLabel(n, "workspace")
+			label := "Workspaces"
+			summary := countLabel(n, "workspace") + m.inventoryTotal(p.Path, false)
+			if stacked {
+				label = summary
+			} else {
+				title += " · " + summary
+			}
 			names := p.Preview
 			if targets, ok := s.Workspaces[p.Path]; ok {
 				names = make([]string, len(targets))
@@ -35,14 +47,14 @@ func (m *model) body(r row) (string, string) {
 					names[i] = t.Workspace
 				}
 			}
-			lines = append(lines, "Workspaces   "+strings.Join(names, "  ·  "))
+			lines = append(lines, field(label, strings.Join(names, ", ")))
 		}
-		lines = append(lines, "Backend      "+p.Kind, "Directory    "+p.Path)
+		lines = append(lines, field("Backend", p.Kind), field("Directory", p.Path))
 		if p.Candidate {
 			lines = append(lines, "Local root or reusable module. Confirm before running.")
 		}
 		if p.Problem != "" {
-			lines = append(lines, "Blocked     "+p.Problem)
+			lines = append(lines, field("Blocked", p.Problem))
 		}
 		if m.issues[p.Path] != "" {
 			lines = append(lines, m.issues[p.Path])
@@ -70,13 +82,13 @@ func (m *model) body(r row) (string, string) {
 			} else if result == "" {
 				result = r.status
 			}
-			lines = append(lines, fmt.Sprintf("Run #%-7d %s · %s", r.run.ID, r.run.Action, result))
+			lines = append(lines, field(fmt.Sprintf("Run #%d", r.run.ID), string(r.run.Action)+" · "+result))
 		}
 		switch {
 		case t.Problem != "":
-			lines = append(lines, "Blocked      "+t.Problem)
+			lines = append(lines, field("Blocked", t.Problem))
 		case r.inventory.Problem != "":
-			lines = append(lines, "State        "+r.inventory.Problem+" · Ctrl+W to retry")
+			lines = append(lines, field("State", r.inventory.Problem+" · Ctrl+W to retry"))
 		case r.inventory.Ready:
 			status := "No state yet"
 			if !r.inventory.Empty {
@@ -85,22 +97,26 @@ func (m *model) body(r row) (string, string) {
 			if !r.inventory.Checked.IsZero() {
 				status += " · " + inventoryLabel(r) + " " + r.inventory.Checked.Local().Format("15:04:05")
 			}
-			lines = append(lines, "State        "+status)
+			lines = append(lines, field("State", status))
 		}
 		if t.Current {
-			lines = append(lines, "Selection    * Current Terraform workspace")
+			lines = append(lines, field("Selection", "* Current Terraform workspace"))
 		}
-		lines = append(lines, "Backend      "+t.Backend+" · "+location)
+		if stacked {
+			lines = append(lines, field("Backend · "+t.Backend, location))
+		} else {
+			lines = append(lines, field("Backend", t.Backend+" · "+location))
+		}
 		if m.focus == preview {
-			lines = append(lines, "Directory    "+r.project.Path)
+			lines = append(lines, field("Directory", r.project.Path))
 		}
 		variables := t.VarFile
 		if variables == "" {
 			variables = "No workspace file"
 		}
-		lines = append(lines, "Variables    "+variables)
+		lines = append(lines, field("Variables", variables))
 		if t.ServerID != "" {
-			lines = append(lines, "Server ID    "+t.ServerID)
+			lines = append(lines, field("Server ID", t.ServerID))
 		}
 		return "Workspace  /  " + t.Workspace, strings.Join(lines, "\n")
 	case stateView:
@@ -127,11 +143,12 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 	}
 	var title string
 	var lines []string
+	stacked := m.focus == explorer && w-6 < 55
 	if r.kind == runs {
 		title, lines = m.logPreview(r, w-6)
 	} else {
 		var content string
-		title, content = m.body(r)
+		title, content = m.body(r, w-6, stacked)
 		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects)
 	}
 	c.box(x, y, w, h, "3 "+title, st)
@@ -159,7 +176,9 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 		} else {
 			c.put(x+3, py, w-6, line, style)
 			if r.kind == projects || r.kind == workspaces {
-				if label, _, ok := strings.Cut(line, "  "); ok && width(label) <= 12 {
+				if stacked && (m.scroll+i == 0 || lines[m.scroll+i-1] == "") {
+					c.put(x+3, py, w-6, line, sky.Bold(true))
+				} else if label, _, ok := strings.Cut(line, "  "); ok && width(label) <= 12 {
 					c.put(x+3, py, 12, label, muted)
 				}
 			}
@@ -336,7 +355,7 @@ func (m *model) footer(c canvas) {
 			}
 		}
 		pairs := []string{"Enter", action, "Space", "Select", "p", plan, "a", "Review", "Ctrl+W", "Reload"}
-		if c.top == 0 || c.w < 91 {
+		if c.top == 0 || c.w < 80 {
 			pairs = append(pairs, "1", "Explorer")
 		}
 		keys(append(pairs, "Ctrl+A", "All visible", "d", "Destroy", "r", "Refresh")...)

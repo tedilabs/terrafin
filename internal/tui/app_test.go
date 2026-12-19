@@ -204,7 +204,7 @@ func TestProjectPreviewAndShortcuts(t *testing.T) {
 	delete(m.snap.Session.Workspaces, m.root)
 	for _, w := range []int{80, 118} {
 		view := render(t, m, w, 24)
-		for _, want := range []string{"network · 4 workspaces", "default  ·  dev  ·  prod  ·  stage", "Enter Browse", "p Plan all 4"} {
+		for _, want := range []string{"network · 4 workspaces", "default, dev, prod, stage", "Enter Browse", "p Plan all 4"} {
 			if !strings.Contains(view, want) {
 				t.Errorf("missing %q at %d", want, w)
 			}

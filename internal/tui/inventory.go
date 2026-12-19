@@ -8,19 +8,30 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-func inventoryTotal(rows []row) string {
+func (m *model) inventoryTotal(root string, compact bool) string {
 	var known, total int
-	for _, r := range rows {
-		if r.inventory.Ready {
+	targets := m.snap.Session.Workspaces[root]
+	for _, t := range targets {
+		if s := m.snap.Inventory[root][t.Workspace]; s.Ready {
 			known++
-			total += r.inventory.Managed
+			total += s.Managed
+		}
+	}
+	if compact {
+		switch {
+		case known == 0:
+			return "—"
+		case known < len(targets):
+			return "≥" + strconv.Itoa(total)
+		default:
+			return strconv.Itoa(total)
 		}
 	}
 	if known == 0 {
 		return ""
 	}
-	if known < len(rows) {
-		return fmt.Sprintf(" · %d managed (%d/%d checked)", total, known, len(rows))
+	if known < len(targets) {
+		return fmt.Sprintf(" · %d managed (%d/%d checked)", total, known, len(targets))
 	}
 	return fmt.Sprintf(" · %d managed", total)
 }

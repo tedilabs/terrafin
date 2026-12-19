@@ -12,7 +12,7 @@ shortcuts for the focused panel. Press `?` for more.
 
 | View | What you see | Enter on a list row |
 | --- | --- | --- |
-| `:projects` | Roots, backend and readiness | Browse workspaces |
+| `:projects` | Roots, backend, readiness and managed counts for opened projects | Browse workspaces |
 | `:workspaces` | Managed instances, state versions, variables and activity | Read state |
 | `:runs` | Every attempt in this session, newest first | Inspect a pending plan, open an available state result or focus the log |
 | `:sessions` | Recent sessions and activity | Browse history, or attach when launched with `--resume` |
@@ -49,7 +49,9 @@ Check the count in the title before starting a batch.
 
 - **Managed** counts current managed resource instances, including modules,
   `count` and `for_each`. It excludes data sources and deposed instances.
-  The title totals the verified rows. A partial total includes its coverage.
+  The title totals the verified rows. In Projects, `≥12` means at least 12
+  instances have been verified. The details show the number of workspaces
+  checked. Unopened projects keep a dash until you load them.
 - **Serial** is the state's own revision. A zero serial is valid. A workspace
   without a state file has zero managed instances and no serial.
 - **State** shows `checking`, `checked`, `cached`, `empty` or `error`.
