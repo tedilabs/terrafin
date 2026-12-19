@@ -40,7 +40,7 @@ type serverWorkspace struct {
 	Relationships struct {
 		Owner   struct{ Data struct{ ID, Type string } } `json:"locked-by"`
 		Project struct{ Data struct{ ID string } }
-		State   struct{ Data struct{ ID string } } `json:"current-state-version"`
+		State   struct{ Data stateReference } `json:"current-state-version"`
 	}
 }
 
@@ -235,7 +235,7 @@ func (h hostedAPI) read(ctx context.Context, name string) (serverWorkspace, erro
 	return item.Data, err
 }
 
-func (h hostedAPI) list(ctx context.Context, root string) ([]Target, error) {
+func (h hostedAPI) list(ctx context.Context, root string, listed map[string]serverWorkspace) ([]Target, error) {
 	pid, err := h.projectID(ctx)
 	if err != nil {
 		return nil, err
@@ -293,6 +293,7 @@ func (h hostedAPI) list(ctx context.Context, root string) ([]Target, error) {
 				return nil, errors.New("duplicate workspace in server response")
 			}
 			seen[t.Key] = true
+			listed[t.Key] = ws
 			targets = append(targets, t)
 		}
 	}

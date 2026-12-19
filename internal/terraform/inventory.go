@@ -110,11 +110,20 @@ func readInventory(ctx context.Context, r io.Reader) (Inventory, error) {
 	return ParseInventory(b)
 }
 
-func (r Runner) StateSource(ctx context.Context, t Target) (StateSource, error) {
+func (r *Discovery) StateSource(ctx context.Context, t Target) (StateSource, error) {
 	if err := ctx.Err(); err != nil {
 		return StateSource{}, err
 	}
-	if t.Backend != "local" || t.Problem != "" {
+	if t.Problem != "" {
+		return StateSource{}, errStateAccess
+	}
+	if t.Hosted() {
+		if err := r.setup(ctx, t.Root); err != nil {
+			return StateSource{}, errStateAccess
+		}
+		return r.hostedSource(ctx, t)
+	}
+	if t.Backend != "local" {
 		return StateSource{}, errStateAccess
 	}
 	v, err := localVersion(t.Location)

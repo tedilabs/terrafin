@@ -43,7 +43,7 @@ func TestLocalSourceChecksFileIdentityAndStableRead(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "terraform.tfstate")
 	target := Target{Backend: "local", Key: "local:" + file, Location: file}
 	probe := func() StateSource {
-		s, err := (Runner{}).StateSource(ctx, target)
+		s, err := (&Discovery{}).StateSource(ctx, target)
 		if err != nil || s.Key != target.Key {
 			t.Fatalf("%+v %v", s, err)
 		}
@@ -97,7 +97,7 @@ func TestLocalSourceChecksFileIdentityAndStableRead(t *testing.T) {
 	if err := os.Mkdir(file, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (Runner{}).StateSource(ctx, target); err == nil {
+	if _, err := (&Discovery{}).StateSource(ctx, target); err == nil {
 		t.Fatal("non-regular file accepted")
 	}
 }

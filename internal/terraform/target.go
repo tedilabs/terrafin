@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tedilabs/terrafin/internal/project"
@@ -40,10 +41,41 @@ func (t Target) Label() string {
 }
 
 func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
-	c, err := project.Inspect(root)
-	if err != nil {
+	return (&Discovery{Runner: r}).List(ctx, root)
+}
+
+// A Discovery belongs to one project lookup and its associated state checks.
+// No helper result survives the batch or crosses terminal environments.
+type Discovery struct {
+	Runner
+	once   sync.Once
+	root   string
+	conf   project.Config
+	host   hostedAPI
+	listed map[string]serverWorkspace
+	err    error
+}
+
+func (r *Discovery) setup(ctx context.Context, root string) error {
+	r.once.Do(func() {
+		r.root = root
+		r.conf, r.err = project.Inspect(root)
+		if r.err == nil && (r.conf.Kind == "cloud" || r.conf.Kind == "remote") {
+			r.host, r.err = r.hosted(ctx, r.conf)
+		}
+	})
+	if root != r.root {
+		return errors.New("project changed during lookup")
+	}
+	return r.err
+}
+
+func (r *Discovery) List(ctx context.Context, root string) ([]Target, error) {
+	if err := r.setup(ctx, root); err != nil {
 		return nil, err
 	}
+	c := r.conf
+	var err error
 	var names []string
 	switch c.Kind {
 	case "local":
@@ -61,11 +93,8 @@ func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
 		}
 		err = errors.Join(err, w.remove())
 	case "cloud", "remote":
-		h, e := r.hosted(ctx, c)
-		if e != nil {
-			return nil, e
-		}
-		targets, e := h.list(ctx, root)
+		r.listed = map[string]serverWorkspace{}
+		targets, e := r.host.list(ctx, root, r.listed)
 		current := r.selected(root)
 		for i := range targets {
 			targets[i].Current = targets[i].Current || current == targets[i].Workspace
