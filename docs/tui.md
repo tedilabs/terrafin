@@ -111,7 +111,10 @@ can modify `.terraform`, `.terraform.lock.hcl` or source files.
 
 1. Use `a`, `d` or `r` on a target. Terrafin reuses matching pending plans and
    prepares missing ones. On the Runs list, `a` opens the original plan group.
-2. Highlight a plan and press `Enter`. Read the saved plan, including outputs,
+2. Check **This plan** for the focused row and **Selection** for the
+   combined impact of the checked plans. The selection calls out deletions
+   and forgotten bindings. Exclude any plans that have become unavailable
+   before continuing. Highlight a plan and press `Enter`. Read the saved plan, including outputs,
    replacements and warnings. Scroll with arrows, `PgUp/PgDn` or `g/G`.
    A plan can change only outputs even when it shows `+0 ~0 -0`.
 3. Press `Space` in the plan to include it, or `Esc` to go back without

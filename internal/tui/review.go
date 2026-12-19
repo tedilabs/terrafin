@@ -3,6 +3,7 @@ package tui
 import (
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -139,9 +140,10 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 	})
 }
 
-func (m *model) choices(c *comparison) ([]core.Choice, tf.Counts) {
+func (m *model) choices(c *comparison) ([]core.Choice, tf.Counts, bool) {
 	var choices []core.Choice
 	var total tf.Counts
+	unavailable := false
 	for i := range c.items {
 		item := &c.items[i]
 		if !item.included {
@@ -155,10 +157,14 @@ func (m *model) choices(c *comparison) ([]core.Choice, tf.Counts) {
 			total.Remove += n.Remove
 			total.Import += n.Import
 			total.Forget += n.Forget
+		} else {
+			unavailable = true
 		}
 	}
-	return choices, total
+	return choices, total, unavailable
 }
+
+const staleSelection = "Remove unavailable plans before approval"
 
 func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 	c := p.review
@@ -166,8 +172,14 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 	item := &c.items[c.cursor]
 	switch {
 	case k == tcell.KeyTab || k == tcell.KeyBacktab:
-		if chosen, _ := m.choices(c); len(chosen) == 0 {
+		chosen, _, stale := m.choices(c)
+		if len(chosen) == 0 {
 			p.error = "Inspect a plan and use Space to include it"
+			return
+		}
+		if stale {
+			p.focused = false
+			p.error = staleSelection
 			return
 		}
 		p.focused = !p.focused
@@ -177,17 +189,14 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 			m.inspectPlan(p, item)
 			return
 		}
-		choices, _ := m.choices(c)
+		choices, _, stale := m.choices(c)
 		if len(choices) == 0 {
 			return
 		}
-		for i := range c.items {
-			entry := &c.items[i]
-			if entry.included && !m.ready(entry) {
-				p.error = "Selection changed. Remove stale entries first"
-				p.focused = false
-				return
-			}
+		if stale {
+			p.error = staleSelection
+			p.focused = false
+			return
 		}
 		m.dispatch(d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: choices}}, nil)
 	case p.focused:
@@ -217,22 +226,37 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 	}
 }
 
+func (c canvas) reviewFrame(height int) canvas {
+	if height < c.h {
+		c.top += (c.h - height) / 2
+		c.h = height
+	}
+	return c
+}
+
 func (m *model) drawReview(c canvas, p *dialog) {
 	state := p.review
-	choices, total := m.choices(state)
+	choices, total, stale := m.choices(state)
 	risks := selectedRisks(total)
 	st := teal
-	if risks != "" {
+	if risks != "" || stale {
 		st = red
+	}
+	if stale {
+		p.focused = false
 	}
 	if p.focused {
 		m.drawApproval(c, p, st, total)
 		return
 	}
 	title := fmt.Sprintf("%s  ·  %s  ·  %d included", p.title, countLabel(len(state.items), "target"), len(choices))
-	if len(choices) > 0 {
+	if len(choices) > 0 && !stale {
 		title += "  ·  " + total.String()
 	}
+	if width(title) > c.w-6 {
+		title = fmt.Sprintf("%s · %d included of %d", p.title, len(choices), len(state.items))
+	}
+	c = c.reviewFrame(len(state.items) + 11)
 	c.box(0, 1, c.w, c.h-2, title, st)
 	wide := c.w >= 76
 	inputs := 0
@@ -252,9 +276,12 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		c.put(x, 2, n-1, hdr, muted.Bold(true))
 		x += n
 	}
-	height := max(1, c.h-12)
+	height := c.h - 11
 	p.page = height
 	start := window(state.cursor, len(state.items), height)
+	sameRoot := !slices.ContainsFunc(state.items, func(item reviewItem) bool {
+		return item.job.Target.Root != state.items[0].job.Target.Root
+	})
 	for i := start; i < min(len(state.items), start+height); i++ {
 		item := &state.items[i]
 		y := 3 + i - start
@@ -279,8 +306,9 @@ func (m *model) drawReview(c canvas, p *dialog) {
 				if item.seen {
 					status = "inspected"
 				}
-				expiry = run.Expires.Sub(m.now).Round(time.Second).String()
-				if !m.ready(item) {
+				if m.ready(item) {
+					expiry = run.Expires.Sub(m.now).Round(time.Second).String()
+				} else {
 					status = "expired"
 				}
 				changes = run.Counts.String()
@@ -290,7 +318,11 @@ func (m *model) drawReview(c canvas, p *dialog) {
 			c.put(1, y, 1, "›", teal.Background(bg))
 		}
 		c.put(3, y, 9, mark+" "+id, base.Background(bg))
-		c.put(12, y, labelW-1, tail(m.label(item.job.Target), labelW-1), bright.Background(bg))
+		label := m.label(item.job.Target)
+		if sameRoot && item.job.Target.Workspace != "" && width(label) >= labelW {
+			label = item.job.Target.Workspace
+		}
+		c.put(12, y, labelW-1, tail(label, labelW-1), bright.Background(bg))
 		pos := 12 + labelW
 		if inputs > 0 {
 			file := item.job.Target.VarFile
@@ -307,49 +339,74 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		}
 	}
 	chosen := &state.items[state.cursor]
-	y := c.h - 9
+	y := 3 + height
 	c.rule(2, y, c.w-4, border)
+	if height < len(state.items) {
+		note := fmt.Sprintf(" %d–%d of %d ", start+1, start+height, len(state.items))
+		c.put(c.w-width(note)-3, y, width(note), note, muted)
+	}
 	t := chosen.job.Target
 	target := m.label(t)
 	if t.ServerName != "" && t.ServerName != t.Workspace {
 		target += " → " + t.ServerName
 	}
-	c.put(3, y+1, c.w-6, tail(target, c.w-6), bright)
-	text := location(t)
-	if chosen.job.Target.VarFile != "" {
-		text = chosen.job.Target.VarFile + "  ·  " + text
+	run := m.snap.Session.Run(chosen.id)
+	ready := m.ready(chosen)
+	targetW := c.w - 6
+	if ready && !wide {
+		expiry := "Expires in " + run.Expires.Sub(m.now).Round(time.Second).String()
+		targetW -= width(expiry) + 2
+		c.put(c.w-width(expiry)-3, y+1, width(expiry), expiry, muted)
 	}
-	if chosen.skip != "" {
-		text = chosen.skip
+	c.put(3, y+1, targetW, tail(target, targetW), bright)
+	c.put(3, y+2, 10, "State", muted)
+	c.put(13, y+2, c.w-16, tail(t.Backend+" · "+location(t), c.w-16), base)
+	input := t.VarFile
+	if input == "" {
+		input = "No workspace file"
 	}
-	if r := m.snap.Session.Run(chosen.id); r != nil && r.Status != core.Pending && r.Result != "" {
-		text = r.Result
+	c.put(3, y+3, 10, "Inputs", muted)
+	c.put(13, y+3, c.w-16, tail(input, c.w-16), base)
+	switch {
+	case chosen.skip != "":
+		c.put(3, y+4, c.w-6, chosen.skip, red)
+	case ready:
+		c.put(3, y+4, 10, "This plan", muted)
+		c.changes(13, y+4, c.w-16, run.Counts.String(), ocean)
+	case run != nil && run.Status == core.Pending:
+		c.put(3, y+4, c.w-6, "Plan unavailable · plan again", red)
+	case run != nil:
+		c.put(3, y+4, c.w-6, run.Result, color(string(run.Status)))
 	}
-	c.put(3, y+2, c.w-6, tail(text, c.w-6), muted)
-	if risks != "" {
-		c.put(3, y+4, c.w-6, risks, red.Bold(true))
+	switch {
+	case stale:
+		c.put(3, y+5, c.w-6, staleSelection, red.Bold(true))
+	case len(choices) != 0:
+		summary := total.String()
+		if risks != "" {
+			summary = risks
+		}
+		c.put(3, y+5, c.w-6, fmt.Sprintf("Selection (%d)  %s", len(choices), summary), st.Bold(true))
+	case ready && !chosen.seen:
+		c.put(3, y+5, c.w-6, "Inspect each plan before including it", muted)
 	}
-	hint := "Inspect a plan to begin"
-	if chosen.seen {
-		hint = "Space to include this plan"
-	}
-	if len(choices) > 0 {
-		hint = fmt.Sprintf("[ Review %d ]", len(choices))
-	}
-	c.put(c.w-width(hint)-3, c.h-4, width(hint), hint, st)
 	if p.error != "" {
 		c.put(1, c.h-1, c.w-2, p.error, red)
 		return
 	}
 	var keys []string
-	if m.ready(chosen) {
+	if ready {
 		keys = append(keys, "Enter", "Inspect")
 	}
-	if chosen.included || chosen.seen && m.ready(chosen) {
+	if chosen.included || chosen.seen && ready {
 		keys = append(keys, "Space", chosen.toggleLabel())
 	}
-	if len(choices) > 0 {
-		keys = append(keys, "Tab", "Review selection")
+	if len(choices) > 0 && !stale {
+		label := "Review selection"
+		if c.w < 62 {
+			label = "Review"
+		}
+		keys = append(keys, "Tab", label)
 	}
 	c.keys(1, c.h-1, c.w-2, append(keys, "Esc", "Close")...)
 }
@@ -387,6 +444,7 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 			lines = append(lines, wrap("       "+address, c.w-6)...)
 		}
 	}
+	c = c.reviewFrame(len(lines) + 10)
 	c.box(0, 1, c.w, c.h-2, "Confirm apply  /  "+string(p.review.items[0].job.Action), st)
 	c.put(3, 3, c.w-6, fmt.Sprintf("%d selected   ·   %s", count, total.String()), st.Bold(true))
 	c.rule(3, 4, c.w-6, border)
