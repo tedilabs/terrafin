@@ -58,3 +58,18 @@ func BenchmarkLargeSession(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkSessionTimeline(b *testing.B) {
+	m := largeSession()
+	m.timeline = true
+	s := tcell.NewSimulationScreen("UTF-8")
+	if err := s.Init(); err != nil {
+		b.Fatal(err)
+	}
+	defer s.Fini()
+	s.SetSize(118, 29)
+	b.ReportAllocs()
+	for b.Loop() {
+		m.draw(s)
+	}
+}

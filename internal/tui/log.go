@@ -4,9 +4,31 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/tedilabs/terrafin/internal/core"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
+
+func eventStyle(line string) tcell.Style {
+	action, _, _ := strings.Cut(line, "  ")
+	switch action {
+	case "Succeeded", "No changes", "apply complete", "create":
+		return green
+	case "delete", "replace", "forget", "remove", "apply errored":
+		return red
+	case "Ready for review", "update", "resource drift":
+		return amber
+	case "Started", "apply start":
+		return sky
+	}
+	if strings.Contains(line, "failed") || strings.HasPrefix(line, "State recovery required") {
+		return red
+	}
+	if strings.HasPrefix(line, "Terraform warning") || strings.HasPrefix(line, "Cancel") {
+		return amber
+	}
+	return base
+}
 
 // Events append in sequence order. Reflow the existing lines only on a
 // change of width, filter or focus. Long continuations keep the time gutter.

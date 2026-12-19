@@ -189,9 +189,39 @@ func TestTimelineEdgesAndGroupColumns(t *testing.T) {
 	}
 }
 
+func TestTimelineFollowsWorkspaceBetweenPlanAndApply(t *testing.T) {
+	m := parallelSample()
+	s := &m.snap.Session
+	s.Runs[4].Action = tf.Apply
+	s.Runs = append(s.Runs, core.Run{
+		ID: 6, Group: 5, Action: tf.Apply, Parent: 3,
+		Job: s.Runs[2].Job, Status: core.Succeeded,
+	})
+	m.cursor[runs] = "3"
+	typeText(m, "t]")
+	if m.cursor[runs] != "6" || m.logID != s.ID+"/6" {
+		t.Fatal("next group lost prod")
+	}
+	typeText(m, "[")
+	if m.cursor[runs] != "3" || m.logID != s.ID+"/3" {
+		t.Fatal("previous group lost prod")
+	}
+}
+
+func TestTimelineShowsScopeForReviewAndDiscard(t *testing.T) {
+	m := parallelSample()
+	typeText(m, "tg")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "a Review G1") || !strings.Contains(v, "c Discard #1") {
+		t.Fatal(v)
+	}
+}
+
 func TestTimelineCancelUsesSelectedLane(t *testing.T) {
 	m := parallelSample()
 	typeText(m, "tj")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "c Cancel #3") || !strings.Contains(v, "Ctrl+W Workspaces") {
+		t.Fatal(v)
+	}
 	orig := m.send
 	canceled := 0
 	m.send = func(req d.Request, reply func(d.Response, error)) {

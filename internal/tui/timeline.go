@@ -55,6 +55,14 @@ func (m *model) timelineKey(ch rune) bool {
 		}
 		m.runGroup = next.run.Group
 		m.cursor[runs] = next.id
+		if ok && current.target.Workspace != "" {
+			for _, r := range m.runRows() {
+				if r.target.Root == current.target.Root && r.target.Workspace == current.target.Workspace {
+					m.cursor[runs] = r.id
+					break
+				}
+			}
+		}
 	}
 	m.readLog()
 	return true
@@ -96,18 +104,23 @@ func (m *model) timelineTitle(rows []row) string {
 	return title
 }
 
-func timelineCounts(rows []row) string {
+func (c canvas) timelineCounts(rows []row, end int) {
 	counts := map[string]int{}
 	for _, r := range rows {
 		counts[r.status]++
 	}
-	var labels []string
+	x := 3
 	for _, status := range []string{"check", "failed", "running", "queued", "canceling", "review", "succeeded", "clean", "canceled", "used", "expired", "stale", "interrupted"} {
 		if n := counts[status]; n > 0 {
-			labels = append(labels, fmt.Sprintf("%d %s", n, status))
+			if x > 3 {
+				x = c.put(x, 2, end-x, " · ", muted)
+			}
+			x = c.put(x, 2, end-x, fmt.Sprintf("%d %s", n, status), color(status))
+			if x >= end {
+				return
+			}
 		}
 	}
-	return strings.Join(labels, " · ")
 }
 
 type axis struct {
@@ -227,7 +240,7 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 		c.put(3, mid-1, w-4, caption, muted)
 	}
 	peak := fmt.Sprintf("%s · Peak %d", timelineTime(axis.span), m.runList.peak)
-	c.put(3, 2, w-width(peak)-5, timelineCounts(rows), base)
+	c.timelineCounts(rows, w-width(peak)-2)
 	c.put(w-width(peak)-1, 2, width(peak), peak, sky.Bold(true))
 	var cols []column
 	if w >= 48 {
