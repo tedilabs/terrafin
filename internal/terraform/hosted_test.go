@@ -223,7 +223,7 @@ func TestHostedPreflight(t *testing.T) {
 	}
 	cfg.Project = "Demo"
 	cfg.Tags = map[string]string{"tier": "core"}
-	h, err := r.hosted(cfg)
+	h, err := r.hosted(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,23 +288,31 @@ func TestCredentialsFromTerminal(t *testing.T) {
 	home := t.TempDir()
 	r := Runner{Env: []string{"HOME=" + home}}
 	const host = "test-tfe.example.com"
+	token := func(r Runner, name string) string {
+		t.Helper()
+		value, err := r.token(t.Context(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
 	write(t, home, ".terraformrc", `credentials "test-tfe.example.com" { token = "native" }`)
-	if r.token(host) != "native" {
+	if token(r, host) != "native" {
 		t.Error("failed to load native configuration")
 	}
 	write(t, home, "custom.tfrc", `credentials "test-tfe.example.com" { token = "override" }
 credentials "other.example.com" { token = "other" }`)
 	r.Env = append(r.Env, "TF_CLI_CONFIG_FILE="+filepath.Join(home, "custom.tfrc"))
-	if r.token(host) != "override" || r.token("absent.example.com") != "" {
+	if token(r, host) != "override" || token(r, "absent.example.com") != "" {
 		t.Error("incorrect host or config selection")
 	}
 	r.Env = append(r.Env, "TF_TOKEN_test-tfe_example_com=first", "TF_TOKEN_test__tfe_example_com=second")
-	if r.token(host) != "second" {
+	if token(r, host) != "second" {
 		t.Error("wrong environment override")
 	}
 	login := Runner{Env: []string{"HOME=" + home}}
 	write(t, home, ".terraform.d/credentials.tfrc.json", `{"credentials":{"app.terraform.io":{"token":"logged-in"}}}`)
-	if login.token("app.terraform.io") != "logged-in" {
+	if token(login, "app.terraform.io") != "logged-in" {
 		t.Error("login storage not found")
 	}
 }

@@ -63,6 +63,12 @@ as trusted. Protect the [local files](docs/architecture.md#storage).
 | S3 | A complete bucket and key plus backend locking |
 | HCP Terraform or Terraform Enterprise | An existing workspace verified in Local mode, Terraform CLI 1.16.3 and local credentials and inputs |
 
+Terrafin honors the Terraform CLI's [credentials helper](docs/adr/0006-credentials-helpers.md)
+for hosted workspaces. If you use [tfvault](https://github.com/tedilabs/tfvault),
+check `tfvault status` in the terminal where you run `terrafin`. Keep your
+existing profile. Approve any password manager prompt for your request,
+then use `Ctrl+W` to retry a failed lookup.
+
 A new session defaults to four concurrent runs, a 30-second lock timeout
 and 30 days of history. [Configure these settings](docs/design.md#configuration)
 in `~/.config/terrafin/config.yaml`, the environment or command-line flags.

@@ -61,7 +61,7 @@ func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
 		}
 		err = errors.Join(err, w.remove())
 	case "cloud", "remote":
-		h, e := r.hosted(c)
+		h, e := r.hosted(ctx, c)
 		if e != nil {
 			return nil, e
 		}
@@ -248,13 +248,14 @@ func (r Runner) init(ctx context.Context, w work, ws string) error {
 	return r.install(ctx, w, ws, args...)
 }
 
-func (r Runner) verify(ctx context.Context, t Target, w work) error {
+func (r Runner) verify(ctx context.Context, v *Review) error {
+	t, w := v.Job.Target, v.work
 	c, err := project.Inspect(t.Root)
 	if err != nil {
 		return err
 	}
 	if t.Hosted() {
-		h, e := r.hosted(c)
+		h, e := r.reviewHost(ctx, c, v)
 		if e != nil {
 			return e
 		}
