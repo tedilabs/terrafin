@@ -20,6 +20,7 @@ type Config struct {
 	Modules                  []string
 	Path, WorkspaceDir       string
 	Bucket, Key, Prefix      string
+	S3                       S3Read `json:"-"`
 	Lockfile                 bool
 	LockTable                string
 	Host, Org, Name, Project string
@@ -139,6 +140,7 @@ func (c *Config) readBackend(body hcl.Body) error {
 			c.WorkspaceDir = a["workspace_dir"]
 		}
 	case "s3":
+		c.S3 = s3ReadOptions(body)
 		a, err := values(body, "bucket", "key", "workspace_key_prefix", "use_lockfile", "dynamodb_table")
 		if err != nil {
 			return err

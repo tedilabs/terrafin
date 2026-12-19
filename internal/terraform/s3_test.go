@@ -19,9 +19,10 @@ import (
 
 type objects struct {
 	sync.Mutex
-	data   map[string][]byte
-	writes []string
-	fail   bool
+	data      map[string][]byte
+	writes    []string
+	downloads []string
+	fail      bool
 }
 
 func (s *objects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -56,6 +57,7 @@ func (s *objects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Length", fmt.Sprint(len(b)))
 		if r.Method == "GET" {
+			s.downloads = append(s.downloads, k)
 			_, _ = w.Write(b)
 		}
 	case "PUT":
@@ -170,6 +172,9 @@ func TestRemoteUnlock(t *testing.T) {
 }
 func TestS3ReadOnlyDiscovery(t *testing.T) {
 	r, root, s := s3Runner(t)
+	s.data["network.tfstate"] = []byte(`{"version":4,"terraform_version":"1.16.3","serial":1,"lineage":"test","outputs":{},"resources":[]}`)
+	s.data["env:/irrelevant/other.tfstate"] = []byte("unrelated")
+	s.data["env:/dev/network.tfstate.tflock"] = []byte("lock")
 	for _, ws := range []string{"dev", "prod"} {
 		s.data["env:/"+ws+"/network.tfstate"] = []byte(`{"version":4,"terraform_version":"1.16.3","serial":1,"lineage":"test","outputs":{},"resources":[]}`)
 	}
@@ -181,6 +186,9 @@ func TestS3ReadOnlyDiscovery(t *testing.T) {
 	defer s.Unlock()
 	if len(s.writes) != 0 {
 		t.Fatal("discovery wrote objects", s.writes)
+	}
+	if len(s.downloads) != 0 {
+		t.Fatal("discovery downloaded state", s.downloads)
 	}
 }
 

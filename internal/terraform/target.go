@@ -60,6 +60,9 @@ func (r *Discovery) setup(ctx context.Context, root string) error {
 	r.once.Do(func() {
 		r.root = root
 		r.conf, r.err = project.Inspect(root)
+		if r.conf.Kind == "s3" && r.conf.S3.Endpoint == "" && r.get("AWS_ENDPOINT_URL_S3") == "" {
+			r.conf.S3.Endpoint = r.get("AWS_S3_ENDPOINT")
+		}
 		if r.err == nil && (r.conf.Kind == "cloud" || r.conf.Kind == "remote") {
 			r.host, r.err = r.hosted(ctx, r.conf)
 		}
@@ -83,6 +86,16 @@ func (r *Discovery) List(ctx context.Context, root string) ([]Target, error) {
 	case "s3":
 		if err = checkS3(c); err != nil {
 			return nil, err
+		}
+		// Even unselected init downloads the default state. Use the read-only
+		// object listing for discovery and leave run preflight to Terraform.
+		if !c.S3.Unsupported {
+			res, e := r.s3Probe(ctx, root, s3Request{Config: c.S3, Bucket: c.Bucket, Key: c.Key, ListPrefix: &c.Prefix})
+			if e != nil {
+				return nil, errors.New("cannot list S3 workspaces. Check the AWS profile, region and ListBucket access")
+			}
+			names = res.Names
+			break
 		}
 		w, e := r.stage(ctx, root, c)
 		if e != nil {

@@ -117,6 +117,9 @@ func (r *Discovery) StateSource(ctx context.Context, t Target) (StateSource, err
 	if t.Problem != "" {
 		return StateSource{}, errStateAccess
 	}
+	if t.Backend == "s3" {
+		return r.s3Source(ctx, t)
+	}
 	if t.Hosted() {
 		if err := r.setup(ctx, t.Root); err != nil {
 			return StateSource{}, errStateAccess
