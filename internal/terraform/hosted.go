@@ -2,6 +2,7 @@ package terraform
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,7 +64,7 @@ func (s serverWorkspace) lock() (Lock, error) {
 
 var hostPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?$`)
 
-func (r Runner) hosted(c project.Config) (hostedAPI, error) {
+func (r Runner) hosted(ctx context.Context, c project.Config) (hostedAPI, error) {
 	if c.Kind == "cloud" {
 		if c.Host == "" {
 			c.Host = r.get("TF_CLOUD_HOSTNAME")
@@ -88,12 +89,30 @@ func (r Runner) hosted(c project.Config) (hostedAPI, error) {
 	if c.Name == "" && c.Prefix == "" && len(c.Tags) == 0 || c.Name != "" && (c.Prefix != "" || len(c.Tags) > 0) {
 		return hostedAPI{}, errors.New("specify one supported workspace selector")
 	}
-	token := r.token(c.Host)
+	token, err := r.token(ctx, c.Host)
+	if err != nil {
+		return hostedAPI{}, err
+	}
 	if token == "" {
-		return hostedAPI{}, fmt.Errorf("no credentials for %s. Use terraform login or a host-specific TF_TOKEN variable", c.Host)
+		return hostedAPI{}, fmt.Errorf("no credentials for %s. Check terraform login, credentials_helper or TF_TOKEN_*", c.Host)
 	}
 	cl := &http.Client{Timeout: 15 * time.Second, Transport: r.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return hostedAPI{config: c, client: cl, token: token}, nil
+}
+
+// A helper can switch accounts without changing any Terraform files.
+// Keep only a digest in the in-memory review and recheck it before writes.
+func (r Runner) reviewHost(ctx context.Context, c project.Config, v *Review) (hostedAPI, error) {
+	h, err := r.hosted(ctx, c)
+	if err != nil {
+		return hostedAPI{}, err
+	}
+	sum := sha256.Sum256([]byte(h.token))
+	if v.credentialHash != [32]byte{} && v.credentialHash != sum {
+		return hostedAPI{}, errors.New("hosted credentials changed. Prepare a new review")
+	}
+	v.credentialHash = sum
+	return h, nil
 }
 
 func (h hostedAPI) request(ctx context.Context, method, endpoint string, result any) error {
@@ -313,7 +332,7 @@ func (t Target) Hosted() bool { return t.Backend == "cloud" || t.Backend == "rem
 
 func (r Runner) prepareHostedUnlock(ctx context.Context, v *Review) (Outcome, error) {
 	t := v.Job.Target
-	h, err := r.hosted(v.work.conf)
+	h, err := r.reviewHost(ctx, v.work.conf, v)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -338,7 +357,7 @@ func (r Runner) prepareHostedUnlock(ctx context.Context, v *Review) (Outcome, er
 // Bind server-side recovery to the immutable ID, not a potentially reused name.
 func (r Runner) changeHosted(ctx context.Context, v *Review) error {
 	t := v.Job.Target
-	h, err := r.hosted(v.work.conf)
+	h, err := r.reviewHost(ctx, v.work.conf, v)
 	if err != nil {
 		return err
 	}

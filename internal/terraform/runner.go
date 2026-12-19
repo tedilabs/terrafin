@@ -72,6 +72,7 @@ type Review struct {
 	work                       work
 	planHash, envHash, version string
 	stateHash                  string
+	credentialHash             [32]byte
 	lock                       Lock
 	consumed                   atomic.Bool
 }
@@ -145,7 +146,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		}
 	}
 	if c.Kind == "local" || t.Hosted() {
-		if err = r.verify(ctx, t, w); err != nil {
+		if err = r.verify(ctx, v); err != nil {
 			return result, err
 		}
 	}
@@ -153,7 +154,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	if err = r.init(ctx, w, t.Workspace); err != nil {
 		return result, err
 	}
-	if err = r.verify(ctx, t, w); err != nil {
+	if err = r.verify(ctx, v); err != nil {
 		return result, err
 	}
 	if j.Action.IsState() {
@@ -236,7 +237,7 @@ func (r Runner) Commit(ctx context.Context, v *Review, challenge string, log Log
 	if r.fingerprint(t.Hosted()) != v.envHash {
 		return out, errors.New("execution environment changed. Plan again")
 	}
-	if err = r.verify(ctx, t, w); err != nil {
+	if err = r.verify(ctx, v); err != nil {
 		return out, err
 	}
 	version, err := r.version(ctx, w)

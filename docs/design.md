@@ -85,7 +85,7 @@ Terraform and providers run on this computer for every supported backend.
 | [HCP Terraform or Terraform Enterprise](https://developer.hashicorp.com/terraform/cloud-docs/workspaces/settings) | Verified Local execution mode, `cloud` or `remote` configuration, Terraform CLI 1.16.3 |
 
 Hosted workspaces display both names when they differ, for example
-`prod → network-prod`. Supply [credentials](adr/0001-local-execution.md#hcp-and-tfe-preflight)
+`prod → network-prod`. Supply [credentials](adr/0006-credentials-helpers.md)
 and inputs locally. Remote, Agent, inaccessible and unknown modes cannot
 run. The UI explains exclusions before confirmation. Terrafin leaves the
 server's execution mode unchanged.
