@@ -90,7 +90,9 @@ func (m *model) workspaceRow(p project.Project, t tf.Target) row {
 		status = "blocked"
 	}
 	label := t.Workspace
-	if t.ServerName != "" && t.ServerName != label {
+	// Prefix selectors already supply the short CLI name. A fixed-name
+	// remote backend needs its server name to disambiguate "default".
+	if label == "default" && t.ServerName != "" && t.ServerName != label {
 		label += " → " + t.ServerName
 	}
 	return row{id: t.Workspace, kind: workspaces, name: label, status: status, project: p, target: t, run: last,
@@ -153,6 +155,8 @@ func (m *model) rows(tree bool) []row {
 			switch r.kind {
 			case projects:
 				text += " " + r.project.Kind
+			case workspaces:
+				text = r.target.Workspace + " " + r.target.ServerName
 			case sessions:
 				text += " " + shortID(r.id) + " " + r.status
 			}
