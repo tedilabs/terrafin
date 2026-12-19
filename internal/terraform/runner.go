@@ -61,6 +61,7 @@ type Outcome struct {
 	Recovery   string
 	Backup     string
 	Resources  []Resource
+	StateCache string
 }
 
 // Reviews never go into the session database. The core owns their lifetime.
@@ -150,6 +151,17 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 			return result, err
 		}
 	}
+	var source StateSource
+	var binding string
+	if j.Action == State && r.Details != nil {
+		source, _ = (&Discovery{Runner: r}).StateSource(ctx, t)
+		binding = version + "/" + w.hash + "/" + v.envHash
+		if source.Version != "" {
+			if rows, ok := r.Details.ReadDetails(ctx, source, binding); ok {
+				return Outcome{Resources: rows, StateCache: "verified cache"}, nil
+			}
+		}
+	}
 	log("Initializing isolated working directory")
 	if err = r.init(ctx, w, t.Workspace); err != nil {
 		return result, err
@@ -158,7 +170,17 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		return result, err
 	}
 	if j.Action.IsState() {
-		return r.prepareState(ctx, v)
+		result, err = r.prepareState(ctx, v)
+		if err == nil && j.Action == State && len(result.Resources) > 0 {
+			result.StateCache = "memory only"
+			if source.Version != "" {
+				after, e := (&Discovery{Runner: r}).StateSource(ctx, t)
+				if e == nil && source.Key == after.Key && source.Version == after.Version && r.Details.StoreDetails(ctx, after, binding, result.Resources) {
+					result.StateCache = "encrypted locally"
+				}
+			}
+		}
+		return result, err
 	}
 	file := filepath.Join(w.dir, "plan.tfplan")
 	args := []string{"plan", "-json", "-input=false", "-detailed-exitcode", "-lock-timeout=" + r.Timeout.String(), "-out=" + file}

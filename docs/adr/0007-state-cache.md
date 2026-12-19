@@ -57,12 +57,14 @@ to approve changes, decide emptiness for deletion or release a lock.
 ### Protect the key
 
 1. Defer key access until an explicit state inspection. On first use generate
-   a random key ID and 32 random bytes with Go's `crypto/rand`. Store the key
+   32 random bytes with Go's `crypto/rand`. Use their SHA-256 fingerprint as
+   the opaque key ID so the daemon can detect a mismatched key. Store the key
    under service `io.tedilabs.terrafin.state` and the opaque ID in
    [macOS Keychain](https://developer.apple.com/documentation/security/keychain-services)
    or [Secret Service](https://specifications.freedesktop.org/secret-service-spec/latest/)
    on Linux. Read it back before committing the ID. Use a fresh ID for a new
-   database. Never derive this key from login credentials or a machine ID.
+   database. Roll back unverified new items. Never derive the key from
+   login credentials or a machine ID.
 2. Keep the key outside SQLite, source trees, command arguments, environment,
    YAML, logs and client messages. Keep key use inside the user's daemon.
    Terraform credentials and [tfvault](0006-credentials-helpers.md) remain
@@ -72,12 +74,16 @@ to approve changes, decide emptiness for deletion or release a lock.
    Store its nonce and authentication tag with the ciphertext. Bind the
    format, key ID, physical state, revision, state digest and rendering
    context as authenticated data. Reject a swapped, corrupt or outdated
-   payload. Stay below the library's per-key encryption limit.
+   payload. Reserve each encryption in SQLite and stop before 2³² uses.
+   Keep the unlocked key scoped to one operation. A 15-second timeout
+   bounds each unlock. At most one OS request is outstanding.
 4. Obtain display values from `terraform show -json` only on demand. Mask
    provider-marked sensitive fields before encryption. Save the result only
    when the backend revision is stable across the read. A verified hit can
    then serve a subsequent inspection. Never write a plaintext fallback to
-   the cache, its journal or a temporary file.
+   the cache, its journal or a temporary file. Use the key store only
+   under the operating system account's normal state directory. The demo
+   and isolated homes have memory-only detail views.
 
 ### Failure, loss and rotation
 

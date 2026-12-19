@@ -20,7 +20,11 @@ type InventoryStatus struct {
 	Problem              string
 }
 
-type inventoryDB struct{ *sql.DB }
+type inventoryDB struct {
+	*sql.DB
+	keys   *keyStore
+	unlock chan struct{}
+}
 
 func openInventory(dir string) (*inventoryDB, error) {
 	db, err := privateDB(dir, "inventory.db")
@@ -31,11 +35,22 @@ func openInventory(dir string) (*inventoryDB, error) {
         identity TEXT PRIMARY KEY, version TEXT NOT NULL, checked INTEGER NOT NULL,
         managed INTEGER NOT NULL, serial INTEGER NOT NULL, lineage TEXT NOT NULL,
         digest TEXT NOT NULL, addresses BLOB NOT NULL
-    )`)
+    );
+    CREATE TABLE IF NOT EXISTS cache_key (
+        slot INTEGER PRIMARY KEY CHECK(slot=1), id TEXT NOT NULL, seals INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS details (
+        identity TEXT PRIMARY KEY, payload BLOB NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS forget_details AFTER DELETE ON inventory
+        BEGIN DELETE FROM details WHERE identity=OLD.identity; END;
+    CREATE TRIGGER IF NOT EXISTS replace_details AFTER UPDATE ON inventory
+        WHEN NEW.version!=OLD.version OR NEW.digest!=OLD.digest
+        BEGIN DELETE FROM details WHERE identity=OLD.identity; END;`)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	return &inventoryDB{db}, nil
+	return &inventoryDB{DB: db, keys: systemKeys(dir), unlock: make(chan struct{}, 1)}, nil
 }
 
 // A missing or unavailable cache costs a live read. It never blocks a run.

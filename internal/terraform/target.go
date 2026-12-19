@@ -22,6 +22,7 @@ type Runner struct {
 	Slot      string
 	Env       []string
 	Timeout   time.Duration
+	Details   DetailCache
 	transport http.RoundTripper
 }
 

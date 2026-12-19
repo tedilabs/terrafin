@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -139,6 +140,14 @@ func launch(ctx context.Context, home string) error {
 	cmd := exec.Command(bin, HiddenCommand)
 	cmd.Dir = "/"
 	cmd.Env = []string{"HOME=" + home, "TERRAFIN_NOTIFY=3"}
+	if runtime.GOOS == "linux" {
+		// Locate the user's Secret Service without inheriting CLI credentials.
+		for _, name := range []string{"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"} {
+			if value := os.Getenv(name); value != "" {
+				cmd.Env = append(cmd.Env, name+"="+value)
+			}
+		}
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = []*os.File{w}
 	err = cmd.Start()

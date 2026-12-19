@@ -154,7 +154,7 @@ A review can instead end as `stale`, `expired` or `canceled`.
 | Path under `~/.local/state/terrafin/` | Contents | Lifetime |
 | --- | --- | --- |
 | `terrafin.db` | Sessions, targets, groups, attempts and sanitized events | 30 days since last activity by default. Protect attached, busy and unresolved sessions |
-| `inventory.db` | [Workspace inventories and encrypted details](adr/0007-state-cache.md) | Disposable, one revision per physical state |
+| `inventory.db` | [Workspace inventories and encrypted details](adr/0007-state-cache.md), key fingerprint and encryption counter | Disposable, one revision per physical state |
 | `work/<session-id>-<run-id>/` | `source/`, `data/` and a possible `plan.tfplan` | Uses the original review run ID through apply. Disposed after use or expiry unless recovery needs it |
 | `work/run-*/` | Temporary copies for discovery | Removed after lookup |
 | `recovery/backup-*/before.tfstate` | State before a move or forget, plus a CLI backup where applicable | Retained separately from session history |
