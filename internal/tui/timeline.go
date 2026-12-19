@@ -233,11 +233,21 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 	height := mid - 4
 	if mid >= 8 {
 		height--
+	}
+	start := window(idx, len(rows), height)
+	stop := min(start+height, len(rows))
+	if mid >= 8 {
+		space := w - 4
+		if len(rows) > height {
+			label := fmt.Sprintf("%d–%d of %d", start+1, stop, len(rows))
+			c.put(w-width(label)-1, mid-1, width(label), label, muted)
+			space -= width(label) + 2
+		}
 		caption := "· wait   ━ execute"
-		if w >= 51 {
+		if space >= 47 {
 			caption = "Started " + axis.origin.Local().Format("15:04:05") + "    " + caption
 		}
-		c.put(3, mid-1, w-4, caption, muted)
+		c.put(3, mid-1, space, caption, muted)
 	}
 	peak := fmt.Sprintf("%s · Peak %d", timelineTime(axis.span), m.runList.peak)
 	c.timelineCounts(rows, w-width(peak)-2)
@@ -296,8 +306,7 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 	if m.focus == list {
 		m.page = height
 	}
-	start := window(idx, len(rows), height)
-	for i := start; i < min(start+height, len(rows)); i++ {
+	for i := start; i < stop; i++ {
 		r := rows[i]
 		y := 4 + i - start
 		bg := ocean

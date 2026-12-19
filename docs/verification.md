@@ -23,9 +23,10 @@ dependencies before the tests start.
 
 `make smoke` builds the executable and drives it through a private tmux socket.
 It starts inside a nested Git directory at 80×24, checks the empty inventory
-and plans all three workspaces. It inspects and includes one plan, then
+and plans all three workspaces. It checks the default run limit of 10,
+sets `:parallel 2`, inspects and includes one plan, then
 verifies the selected and untouched state paths. It detaches, resumes at
-118×29, checks the parent plan and log
+118×29, checks the saved limit, parent plan and log
 filter and discards both remaining plan reviews. It then opens the selected
 workspace, verifies a warm count, follows the workspace into the explorer
 and inspects its state without a desktop key store. It verifies that
@@ -77,6 +78,7 @@ guest used Terraform CLI 1.16.3 in isolated test environments.
 | Startup | CLI process tests covered help, version, invalid arguments and missing terminals without creating session files. Discovery tests covered Git roots with a `.git` file, non-Git scope, nested roots, JSON and symlinks. |
 | Parallel runs | Four plans overlapped, followed by four overlapping applies in an isolated run. In the seeded demo only `dev` and `stage` were approved. The count rose from four to five. Only the two selected state files changed. Resuming the sandbox left all state files byte-for-byte unchanged. |
 | Timeline | Six local workspaces used `terraform_data` and short local sleeps with two workers. A live capture showed three completed, two running, one queued and a peak of two. All six finished. Resume restored `stage` apply #10. Group navigation followed `stage` to plan #4 and back. |
+| Session limit | With 13 approved local applies paused in `local-exec`, 10 ran and three queued. Raising the limit to 12 started two. Lowering it to two left all 12 running. The last apply started only when one remained. All 13 succeeded, and resume restored the limit of two. At 80×24 the timeline showed `1–10 of 13`. |
 | Inventory | Local state with the same serial and different file identity triggered a fresh read. A real CLI session checked eleven workspaces with eighteen managed instances. An older daemon showed upgrade guidance until idle exit. The new client resumed with counts. |
 | Encrypted details | A test key store and real local state exercised cold, warm, locked, unlocked, changed-context and same-serial replacement reads. A denied read asked for the key once. Tests checked the SQLite files for sentinel values and rejected swapped or damaged ciphertext. |
 | External provider | A manual four-workspace run installed Random 3.9.1 through `i`. All four plans and all four applies overlapped. None of the four generated passwords or hashes occurred in the captured terminal output, history database or write-ahead log. |

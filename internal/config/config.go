@@ -34,18 +34,19 @@ Usage
   terrafin --resume       Browse and resume sessions
 
 Options
-  --max-parallel N        Concurrent runs per session (default 4)
+  --max-parallel N        Concurrent runs per session (default 10)
   --lock-timeout DURATION Wait for a state lock (default 30s)
   --log-retention-days N  Keep idle session history (default 30)
   -h, --help              Show help
   --version               Show version
 
 Settings: ~/.config/terrafin/config.yaml, TERRAFIN_* variables, then explicit flags.
+Use :parallel N to change the run limit in the current session.
 Press ? in the terminal for shortcuts. Use q to detach without stopping runs.
 `
 
 func Parse(args []string, home string, lookup func(string) (string, bool)) (Options, error) {
-	o := Options{Settings: Settings{4, 30 * time.Second, 30}}
+	o := Options{Settings: Settings{10, 30 * time.Second, 30}}
 	fs := flag.NewFlagSet("terrafin", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.BoolVar(&o.All, "a", false, "")

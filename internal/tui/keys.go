@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -9,7 +11,7 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-var commands = []string{projects, workspaces, runs, sessions}
+var views = []string{projects, workspaces, runs, sessions}
 
 type input struct {
 	prefix                    rune
@@ -21,13 +23,51 @@ type input struct {
 
 func matches(value string) []string {
 	var result []string
-	for _, cmd := range commands {
-		if strings.HasPrefix(cmd, strings.ToLower(value)) {
+	value = strings.ToLower(value)
+	for _, cmd := range views {
+		if strings.HasPrefix(cmd, value) {
 			result = append(result, cmd)
 		}
 	}
+	// Preserve :p for Projects. :pa completes the limit command.
+	if value != "p" && strings.HasPrefix("parallel", value) {
+		result = append(result, "parallel")
+	}
 	return result
 }
+
+func parallelLimit(value string) (int, bool) {
+	cmd, arg, _ := strings.Cut(value, " ")
+	if !strings.EqualFold(cmd, "parallel") {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(arg))
+	if err != nil || n < 1 {
+		return 0, true
+	}
+	return n, true
+}
+
+func (m *model) setLimit(n int) {
+	if !m.writable() {
+		return
+	}
+	if !m.snap.SupportsLiveLimit {
+		m.notice("Older daemon · finish work and reviews, detach all clients and resume after 30s")
+		return
+	}
+	req := d.Request{Op: d.SetLimit}
+	req.Settings.MaxParallel = n
+	m.send(req, func(_ d.Response, err error) {
+		if err != nil {
+			m.warn(err)
+			return
+		}
+		m.notice(fmt.Sprintf("Session run limit set to %d", n))
+		m.refresh()
+	})
+}
+
 func (m *model) edit(e *tcell.EventKey) {
 	i := m.input
 	switch e.Key() {
@@ -45,8 +85,20 @@ func (m *model) edit(e *tcell.EventKey) {
 		return
 	case tcell.KeyEnter:
 		if i.prefix == ':' {
+			if n, ok := parallelLimit(i.value); ok && strings.Contains(i.value, " ") {
+				if n > 0 {
+					m.input = nil
+					m.setLimit(n)
+				}
+				return
+			}
 			choices := matches(i.value)
 			if len(choices) != 1 {
+				return
+			}
+			if choices[0] == "parallel" {
+				i.value = "parallel "
+				i.matches = nil
 				return
 			}
 			m.switchTo(choices[0])
@@ -71,6 +123,9 @@ func (m *model) edit(e *tcell.EventKey) {
 			i.choice = (i.choice + 1) % n
 		}
 		i.value = i.matches[i.choice]
+		if i.value == "parallel" {
+			i.value += " "
+		}
 		return
 	case tcell.KeyCtrlU:
 		i.value = ""

@@ -201,13 +201,34 @@ func (m *model) footer(c canvas) {
 		x = c.put(x, y, c.w-4, tail(in.value, c.w-4), bright.Background(surface))
 		c.ShowCursor(x, y+c.top)
 		if in.prefix == ':' {
+			if n, ok := parallelLimit(in.value); ok {
+				current := m.snap.Session.Settings.MaxParallel
+				action := "Type a positive integer"
+				switch {
+				case m.snap.ReadOnly || m.history != "":
+					action = "Read only"
+				case !m.snap.SupportsLiveLimit:
+					action = "Older daemon · live changes unavailable"
+				case !strings.Contains(in.value, " "):
+					action = "Enter Edit · Esc Cancel"
+				case n > current:
+					action = "Enter may start queued runs immediately"
+				case n > 0 && n < current:
+					action = "Enter lowers limit · running jobs continue"
+				case n == current:
+					action = "Unchanged · Enter Close"
+				}
+				hint := fmt.Sprintf("Current %d · %s", current, action)
+				c.put(x+3, y, c.w-x-4, hint, muted.Background(surface))
+				return
+			}
 			options := matches(in.value)
 			if in.matches != nil {
 				options = in.matches
 			}
 			x += 3
 			if len(options) == 0 {
-				c.put(x, y, c.w-x-1, "Unknown view", red.Background(surface))
+				c.put(x, y, c.w-x-1, "Unknown command", red.Background(surface))
 			}
 			if len(options) == 1 && in.value == options[0] {
 				c.put(x, y, c.w-x-1, "Enter Open · Esc Cancel", muted.Background(surface))
@@ -383,6 +404,7 @@ func (m *model) helpPanel(c canvas) {
   i  u  f  v     Init / upgrade / format / validate
   a  c  r  !     Runs · review / cancel / retry / check
   t              Runs · toggle table and timeline
+  :parallel N    Set the run limit for this session
   [  ]  *        Timeline · previous / next group / session
   U              Runs · review the reported S3 lock
   3  /           Focus log, then filter entries
@@ -402,7 +424,7 @@ Browse
 
 Find
   :              projects, workspaces, runs, sessions
-  Tab            Complete or cycle views
+  Tab            Complete or cycle commands
   /              Filter the visible list
   Esc            Back, close or clear a filter
 

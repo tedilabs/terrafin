@@ -132,22 +132,28 @@ then built-in defaults.** Merge per key. Startup intent (`--all` and
 Example `~/.config/terrafin/config.yaml`
 
 ```yaml
-max-parallel: 4
+max-parallel: 10
 lock-timeout: 30s
 log-retention-days: 30
 ```
 
 | YAML | Environment | Flag | Default |
 | --- | --- | --- | --- |
-| `max-parallel` | `TERRAFIN_MAX_PARALLEL` | `--max-parallel` | 4 simultaneous runs per session |
+| `max-parallel` | `TERRAFIN_MAX_PARALLEL` | `--max-parallel` | 10 simultaneous runs per session |
 | `lock-timeout` | `TERRAFIN_LOCK_TIMEOUT` | `--lock-timeout` | 30s for a backend lock |
 | `log-retention-days` | `TERRAFIN_LOG_RETENTION_DAYS` | `--log-retention-days` | 30 days since session activity |
 
 For example, `TERRAFIN_MAX_PARALLEL=2 terrafin -a --max-parallel 3` runs
-up to three jobs. Terraform's per-process `-parallelism` is independent.
+up to three jobs across all projects in the session. Each Terraform process
+controls its own resource graph with [`-parallelism`](https://developer.hashicorp.com/terraform/cli/commands/plan).
+Terrafin leaves that setting alone. Initial workspace state checks have
+their own limit of four per daemon.
+
 A missing file uses defaults. Reject unknown or duplicate keys, non-positive
 limits and malformed durations. Report the source and key without printing secrets.
 Resume uses the saved settings and rejects conflicting execution flags.
+Use [`:parallel N`](tui.md#change-the-run-limit) to update a running or
+resumed session without changing defaults for future sessions.
 
 ## What carries over from pug
 

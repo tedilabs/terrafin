@@ -268,6 +268,7 @@ type Revision struct {
 
 type Snapshot struct {
 	SupportsInventory bool
+	SupportsLiveLimit bool
 	Inventory         map[string]map[string]InventoryStatus
 	Revision          Revision
 	Unchanged         bool
@@ -297,7 +298,7 @@ func (a *Client) SnapshotSince(id string, known Revision) (Snapshot, error) {
 	if known == revision && c.failure == nil {
 		return Snapshot{Revision: revision, Unchanged: true}, nil
 	}
-	snap := Snapshot{Revision: revision, Session: *s, ReadOnly: a.readOnly || s != a.session, SupportsInventory: true}
+	snap := Snapshot{Revision: revision, Session: *s, ReadOnly: a.readOnly || s != a.session, SupportsInventory: true, SupportsLiveLimit: true}
 	if s == a.session {
 		snap.Inventory = a.inventorySnapshot()
 	}
@@ -333,6 +334,33 @@ func (a *Client) control() error {
 		return errors.New("another terminal controls this session")
 	}
 	return a.core.failure
+}
+
+func (a *Client) SetMaxParallel(n int) error {
+	c := a.core
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := a.control(); err != nil {
+		return err
+	}
+	if n < 1 {
+		return errors.New("run limit must be a positive integer")
+	}
+	if n == a.session.Settings.MaxParallel {
+		return nil
+	}
+	// Persist the new limit before admitting any queued work. Running
+	// tasks keep their slots even when the limit is reduced.
+	next := *a.session
+	next.Settings.MaxParallel = n
+	next.Updated = time.Now()
+	if err := c.save(&next, nil); err != nil {
+		return err
+	}
+	a.session.Settings.MaxParallel = n
+	a.session.Updated = next.Updated
+	c.schedule()
+	return c.failure
 }
 
 func (a *Client) Navigate(n Navigation) error {
