@@ -95,7 +95,37 @@ to approve changes, decide emptiness for deletion or release a lock.
 | Key store missing, locked, denied or timed out | Keep inventory available. Allow live inspection in memory. Skip detail caching and explain why without including provider diagnostics |
 | Existing key missing, malformed or wrong | Leave the original key ID alone. Skip decryption. A copied database alone cannot recover details |
 | Authentication failure or stale context | Reject the cached value. Use a fresh authorized read |
-| Rotation or permanent loss | Stop Terrafin after outstanding work finishes. Remove only `inventory.db` and its SQLite sidecars. Retire the old key by its exact service and ID. The next inspection creates a new key and repopulates from live state |
+| Rotation or permanent loss | Follow the [cache reset procedure](#reset-the-detail-cache) to retire the exact key and rebuild from live state |
+
+### Reset the detail cache
+
+Use this procedure for deliberate rotation or permanent key loss. For a
+temporary lock, unlock the desktop key store and retry `s` first.
+
+1. Finish active work and resolve pending reviews. Detach all clients with
+   `q`. Allow at least 30 idle seconds and verify that the user's
+   `terrafin __daemon` process has exited. Keep Terrafin closed during the
+   reset.
+2. Before deleting anything, record the key ID. This read-only query returns
+   the 64-character fingerprint. It cannot retrieve the secret key.
+
+   ```sh
+   sqlite3 -readonly "$HOME/.local/state/terrafin/inventory.db" \
+     'SELECT id FROM cache_key WHERE slot = 1;'
+   ```
+
+3. In Keychain Access or the Linux Secret Service manager, match **both**
+   service `io.tedilabs.terrafin.state` and the ID as the account or username.
+   Retire only that exact item. If it is already missing, continue. If the
+   query returns no ID or the item is ambiguous, leave the key store alone.
+4. In `~/.local/state/terrafin/` remove only `inventory.db` and any
+   `inventory.db-wal`, `inventory.db-shm` and `inventory.db-journal` files.
+   Preserve `terrafin.db`, its sidecars, `work/` and `recovery/`. Leave
+   Terraform's own state and credentials untouched.
+5. Run `terrafin --resume`. Open a populated workspace on a supported
+   backend and press `s` with the key store available. Expect `encrypted
+   locally`, then `verified cache` after closing and reopening the view.
+   If it shows `memory only`, check desktop key access and backend support.
 
 Rotation discards replaceable data. It needs no export or passphrase and
 leaves sessions, plans and recovery intact. A new key cannot revoke access

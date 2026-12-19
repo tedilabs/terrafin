@@ -88,6 +88,17 @@ guest used Terraform CLI 1.16.3 in isolated test environments.
 | Terminal | Manual checks covered 80×24, 94×25, 118×29 and 124×33, with and without color. Simulation tests covered smaller sizes, Unicode, key handling, filters, focus and destructive confirmations. |
 | Packaging | Two builds produced the same four SHA-256 digests. Both ELF and Mach-O pairs matched the expected architectures. The extracted macOS arm64 binary ran locally. |
 
+### Large local workspace list
+
+The installed `dev-e1be1fc` executable opened 1,000 local workspaces in an
+88×25 tmux window on macOS arm64. Seven were empty. The other 993 contained
+small fixture states totaling 1,996 managed instances. From launch to the
+complete count, the first observation took 0.69 s and the next took 0.40 s
+with the same daemon. Filtering to the last numbered fixture took about
+0.03 s on both passes. The key table stayed empty. These are two local
+observations with terminal polling overhead. They do not predict latency
+for network backends or large state files.
+
 ### Linux arm64
 
 An Alpine Linux 3.25.1 VM ran with loopback only, no shared directories
@@ -123,6 +134,13 @@ view usable without creating a replacement. After the daemon exited, we
 removed just the disposable inventory and its SQLite sidecars. Listing
 workspaces still created no key. Inspecting state generated a new ID,
 encrypted the details and served a verified hit on the next inspection.
+
+A separate [rotation drill](adr/0007-state-cache.md#reset-the-detail-cache)
+started with an accessible key. The read-only query identified the exact
+Secret Service item before removal. The session database, a test recovery
+copy and the original Terraform state had identical SHA-256 digests before
+and after the reset. `--resume` restored the same session ID. The new key
+had a different fingerprint and the second inspection used the new cache.
 
 ### Remote backend tests
 
