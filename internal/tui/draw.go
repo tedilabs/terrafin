@@ -58,6 +58,9 @@ func (m *model) draw(s tcell.Screen) {
 	}
 	if drawer {
 		split = c.w - 1
+		if c.w >= 76 {
+			split = min(40, c.w*2/5)
+		}
 	}
 	mid := c.h - 2
 	if c.h >= 15 {
@@ -73,6 +76,12 @@ func (m *model) draw(s tcell.Screen) {
 		}
 		c.box(0, 1, split+1, c.h-2, "1 Explorer", st)
 		m.tree(c, split)
+	}
+	if drawer && split < c.w-1 {
+		r, _ := m.current(true)
+		m.details(c, split, 1, c.w-split, c.h-2, r)
+		c.put(split, 1, 1, "┬", teal)
+		c.put(split, c.h-2, 1, "┴", border)
 	}
 	if !drawer {
 		rows := m.rows(false)
@@ -111,7 +120,7 @@ func (m *model) draw(s tcell.Screen) {
 			title += " · " + m.state.cache
 		}
 		if m.view == workspaces && m.filter == "" {
-			title += inventoryTotal(rows)
+			title += m.inventoryTotal(m.root, false)
 		}
 		if m.filter != "" {
 			total := map[string]int{projects: len(m.snap.Session.Catalog.Projects), workspaces: len(m.snap.Session.Workspaces[m.root]), runs: len(m.snap.Session.Runs), sessions: len(m.recent), stateView: len(m.state.resources)}
@@ -164,11 +173,13 @@ func countLabel(n int, noun string) string {
 func (m *model) viewBar(c canvas) {
 	x := 1
 	for _, view := range commands {
-		label := " :" + view + " "
+		label := ":" + view
 		st := muted
 		if view == m.view || view == workspaces && m.view == stateView {
-			label = "[:" + view + "]"
+			label = "[" + label + "]"
 			st = teal.Bold(true).Background(surface)
+		} else if c.w >= 86 {
+			label = " " + label + " "
 		}
 		x = c.put(x, 1, width(label), label, st) + 1
 	}
@@ -176,14 +187,14 @@ func (m *model) viewBar(c canvas) {
 	if c.w >= 76 {
 		links = append([]string{"/", "Filter"}, links...)
 	}
-	if c.w >= 91 && m.view != sessions {
+	if c.w >= 80 && m.view != sessions {
 		links = append([]string{"1", "Explorer"}, links...)
 	}
 	length := 0
 	for i := 0; i < len(links); i += 2 {
 		length += width(links[i]+links[i+1]) + 3
 	}
-	c.keys(max(x, c.w-length), 1, length, links...)
+	c.keys(max(x, c.w-length+1), 1, length-2, links...)
 }
 
 func (m *model) header(c canvas) {
@@ -243,6 +254,14 @@ func (m *model) header(c canvas) {
 			}
 		}
 	}
+	if m.view == workspaces && m.focus != explorer {
+		for _, t := range s.Workspaces[m.root] {
+			if t.Current {
+				badge("Terraform current · "+t.Workspace, sky)
+				break
+			}
+		}
+	}
 	id := shortID(s.ID)
 	maxName := max(0, right-x-len(id)-3)
 	if maxName > 1 {
@@ -287,6 +306,7 @@ func (m *model) tree(c canvas, w int) {
 		m.page = height
 	}
 	start := window(idx, len(rows), height)
+	showManaged := false
 	for i := start; i < min(len(rows), start+height); i++ {
 		r := rows[i]
 		y := 2 + i - start
@@ -322,15 +342,23 @@ func (m *model) tree(c canvas, w int) {
 		}
 		c.put(1, y, n, marker, markStyle)
 		labelW := w - 2 - n
+		label := r.name
+		if r.target.Current {
+			label += " *"
+		}
 		if r.kind == workspaces && r.inventory.Ready {
 			count := strconv.Itoa(r.inventory.Managed)
-			if width(r.name)+width(count)+2 <= labelW {
+			if width(label)+width(count)+2 <= labelW {
 				_, bg, _ := st.Decompose()
 				c.put(w-width(count)-1, y, width(count), count, muted.Background(bg))
+				showManaged = true
 				labelW -= width(count) + 1
 			}
 		}
-		c.put(1+n, y, labelW, tail(r.name, labelW), st)
+		c.put(1+n, y, labelW, tail(label, labelW), st)
+	}
+	if showManaged {
+		c.put(w-9, 1, 9, " MANAGED ", muted.Bold(true))
 	}
 	if len(rows) == 0 {
 		c.put(2, 3, w-3, "No projects", muted)
@@ -371,6 +399,11 @@ func (m *model) columns(w int, rows []row) []column {
 					return strconv.Itoa(n)
 				}
 				return "—"
+			}})
+		}
+		if w >= 68 && len(m.snap.Inventory) != 0 {
+			after = append(after, column{"MANAGED", 10, func(r row) string {
+				return m.inventoryTotal(r.project.Path, true)
 			}})
 		}
 		if w >= 42 {

@@ -39,10 +39,44 @@ func TestNavigationAndScopeStayVisible(t *testing.T) {
 }
 
 func TestNavigationDoesNotClipKeys(t *testing.T) {
-	for _, w := range []int{64, 75, 76, 90, 91, 100} {
+	for _, w := range []int{64, 75, 76, 80, 81, 85, 86, 90, 91, 100} {
 		header := strings.Split(render(t, sample(), w, 24), "\n")[1]
-		if !strings.Contains(header, "q Detach") || strings.Contains(header, "…") {
+		if !strings.Contains(header, "q Detach") || strings.Contains(header, "…") || w >= 80 && !strings.Contains(header, "1 Explorer") {
 			t.Fatal(header)
+		}
+	}
+}
+
+func TestWorkspaceOverviewAcrossViews(t *testing.T) {
+	m := sample()
+	m.snap.Session.Workspaces[m.root][2].Current = true
+	m.snap.Inventory = map[string]map[string]core.InventoryStatus{m.root: {
+		"default": {Ready: true, Empty: true}, "dev": {Ready: true, Managed: 9},
+		"stage": {Ready: true, Managed: 3}, "prod": {Problem: "denied"},
+	}}
+	typeText(m, "j")
+	v := render(t, m, 80, 24)
+	if !strings.Contains(v, "Terraform current · prod") || !strings.Contains(v, "› dev") {
+		t.Fatal(v)
+	}
+	typeText(m, "1")
+	v = render(t, m, 80, 24)
+	if !strings.Contains(v, "MANAGED") || !strings.Contains(v, "3 Workspace  /  dev") || !strings.Contains(v, "9 managed") || !strings.Contains(v, "prod *") {
+		t.Fatal(v)
+	}
+	m.switchTo(projects)
+	v = render(t, m, 80, 24)
+	if !strings.Contains(v, "≥12") || !strings.Contains(v, "12 managed (3/4 checked)") {
+		t.Fatal(v)
+	}
+	m.snap.Inventory[m.root]["prod"] = core.InventoryStatus{Ready: true, Managed: 4}
+	v = render(t, m, 80, 24)
+	if !strings.Contains(v, "16 managed") || strings.Contains(v, "≥16") {
+		t.Fatal(v)
+	}
+	for _, line := range strings.Split(v, "\n") {
+		if strings.Contains(line, "서울") && !strings.Contains(line, "—") {
+			t.Fatal("unopened backend presented as empty")
 		}
 	}
 }
