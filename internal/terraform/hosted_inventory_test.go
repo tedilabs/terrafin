@@ -29,6 +29,20 @@ func (s *inventoryHost) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method != "GET" {
 		s.t.Fatal("unexpected write")
 	}
+	if strings.HasPrefix(req.URL.Path, "/api/state-versions/") {
+		if req.URL.Host != "example.invalid" || req.URL.Path != "/api/state-versions/"+s.id+"/hosted_state" {
+			if req.Header.Get("Authorization") != "" {
+				s.t.Fatal("sent a credential to an unrelated state URL")
+			}
+			return reply(403, "")
+		}
+		if req.Header.Get("Authorization") != "Bearer mock" {
+			return reply(401, "")
+		}
+		resp, _ := reply(302, "")
+		resp.Header.Set("Location", "https://storage.example.invalid/state?secret=PRIVATE")
+		return resp, nil
+	}
 	if req.URL.Host == "download.example.invalid" {
 		resp, _ := reply(302, "")
 		resp.Header.Set("Location", req.URL.Query().Get("to"))
@@ -64,6 +78,40 @@ func (s *inventoryHost) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	s.t.Fatalf("unknown request %s", req.URL.Path)
 	return nil, nil
+}
+
+func TestHostedStateDownloadAuthorization(t *testing.T) {
+	r, root, _ := hostedFixture(t, "remote", `prefix="network-"`)
+	s := &inventoryHost{t: t, id: "sv-1", raw: stateExample, link: "https://example.invalid/api/state-versions/sv-1/hosted_state"}
+	r.transport = s
+	d := &Discovery{Runner: r}
+	ctx := t.Context()
+	ts, err := d.List(ctx, root)
+	if err != nil || len(ts) == 0 {
+		t.Fatalf("workspace lookup: %v", err)
+	}
+	src, err := d.StateSource(ctx, ts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idx, err := src.Read(ctx); err != nil || idx.Managed != 4 || s.downloads != 1 {
+		t.Fatalf("authenticated state download: managed=%d downloads=%d err=%v", idx.Managed, s.downloads, err)
+	}
+	for _, link := range []string{
+		"https://storage.example.invalid/api/state-versions/sv-1/hosted_state",
+		"https://example.invalid:8443/api/state-versions/sv-1/hosted_state",
+		"https://example.invalid/api/state-versions/sv-2/hosted_state",
+		"https://example.invalid/api/state-versions/sv-1/other",
+	} {
+		s.link = link
+		src, err := d.StateSource(ctx, ts[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := src.Read(ctx); err == nil {
+			t.Fatal("unexpected access to an unrelated state URL")
+		}
+	}
 }
 
 func TestHostedInventoryVersionAndCredentialScope(t *testing.T) {

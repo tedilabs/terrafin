@@ -80,6 +80,14 @@ creating an empty state when a named workspace disappears. Hosted
 projects query existing workspaces through the API. A fixed name yields
 one row. Ambiguous or incomplete listings fail the operation.
 
+On a hosted inventory cache miss, the
+[state version](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/state-versions)
+can point to an authenticated
+[download endpoint](https://www.ibm.com/support/pages/download-terraform-state-file-locally-workspace-using-hcp-terraform-api)
+or directly to storage. Send the API token only to the configured HTTPS
+host and port at `/api/state-versions/<version-id>/hosted_state` for the
+requested version. Strip `Authorization` and `Referer` on every redirect.
+
 ## Plans and approvals
 
 | Phase | Contract |

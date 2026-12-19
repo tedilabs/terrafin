@@ -71,17 +71,24 @@ func (r *Discovery) hostedSource(ctx context.Context, t Target) (StateSource, er
 		if err := ctx.Err(); err != nil {
 			return Inventory{}, err
 		}
-		// The URL grants access. Never send the API bearer token to storage.
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.Download, nil)
 		if err != nil {
 			return Inventory{}, errStateAccess
+		}
+		// Only the API's own endpoint for this version needs the token.
+		// Direct storage URLs carry their own authorization.
+		hostedPath := "/api/state-versions/" + url.PathEscape(doc.Data.ID) + "/hosted_state"
+		if strings.EqualFold(u.Host, h.config.Host) && u.EscapedPath() == hostedPath {
+			req.Header.Set("Authorization", "Bearer "+h.token)
 		}
 		client := *h.client
 		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 			if len(via) > 4 || next.URL.Scheme != "https" || next.URL.User != nil {
 				return http.ErrUseLastResponse
 			}
-			// A Referer can include the previous signed URL.
+			// Go can forward credentials to subdomains on redirect. A
+			// Referer can also disclose the previous signed URL.
+			next.Header.Del("Authorization")
 			next.Header.Del("Referer")
 			return nil
 		}
