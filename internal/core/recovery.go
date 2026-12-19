@@ -46,7 +46,11 @@ func (c *Core) restore() {
 			default:
 				continue
 			}
-			r.Ended, s.Updated = now, now
+			// A pending review stopped executing before the restart.
+			if r.Ended.IsZero() {
+				r.Ended = now
+			}
+			s.Updated = now
 			_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: now, Line: r.Result})
 		}
 	}

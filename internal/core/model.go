@@ -11,6 +11,8 @@ import (
 type Navigation struct {
 	View, Project, Workspace string
 	Run                      int
+	Timeline                 bool `json:",omitempty"`
+	RunGroup                 int  `json:",omitempty"`
 }
 
 type Session struct {

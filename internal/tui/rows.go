@@ -163,12 +163,15 @@ func (m *model) rows(tree bool) []row {
 // Run order and labels are fixed for the lifetime of one immutable snapshot.
 // Selection, scrolling and event arrivals can all reuse this projection.
 type runList struct {
-	filter string
-	rows   []row
+	peak     int
+	filter   string
+	rows     []row
+	timeline bool
+	group    int
 }
 
 func (m *model) runRows() []row {
-	if m.runList.rows != nil && m.runList.filter == m.filter {
+	if m.runList.rows != nil && m.runList.filter == m.filter && m.runList.timeline == m.timeline && m.runList.group == m.runGroup {
 		return m.runList.rows
 	}
 	s := &m.snap.Session
@@ -180,6 +183,9 @@ func (m *model) runRows() []row {
 	rows := make([]row, 0, len(s.Runs))
 	for i := len(s.Runs) - 1; i >= 0; i-- {
 		r := &s.Runs[i]
+		if m.timeline && m.runGroup != 0 && r.Group != m.runGroup {
+			continue
+		}
 		t := r.Job.Target
 		label, ok := names[t.Root]
 		if !ok {
@@ -200,7 +206,13 @@ func (m *model) runRows() []row {
 		}
 		rows = append(rows, row{id: id, kind: runs, name: label, status: status, run: r, target: t})
 	}
-	m.runList = runList{filter: m.filter, rows: rows}
+	if m.timeline {
+		slices.Reverse(rows)
+	}
+	m.runList = runList{filter: m.filter, rows: rows, timeline: m.timeline, group: m.runGroup}
+	if m.timeline {
+		m.runList.peak = peakRuns(rows, m.now)
+	}
 	return rows
 }
 

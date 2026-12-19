@@ -124,6 +124,23 @@ In the [demo screenshot](images/runs.png), plan `#4` belongs to group `G1`.
 The apply in `G5` has its own ID `#6` and its log header says `apply #4`.
 The other two plans in `review` have no apply yet.
 
+**Press `t` to compare parallel runs.** The timeline opens on the selected
+group. Rows stay in submission order as work finishes. Each row shares the
+same time axis. Dots show queue time, a solid line shows execution and a
+triangle marks a running job. `Peak` is the largest number executing at
+once among the visible rows. A review stops the clock when the plan ends.
+
+| Key | Timeline action |
+| --- | --- |
+| `[` or `]` | Previous or next group that matches the current filter |
+| `*` | Switch between the selected group and the whole session |
+| `j` or `k` | Select a run and follow its log below |
+| `1` | Open the explorer as a drawer |
+| `t` | Return to the table with the same selected run and filter |
+
+The selected view, group and run survive a clean detach and resume.
+Review, retry and cancellation target the selected run in either view.
+
 - `/review` filters the list to pending work. Focus `3` to use `/` on the
   selected run's log instead. Scroll up to pause following. `G` resumes.
   The explorer never limits the session's run list.

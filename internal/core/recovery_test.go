@@ -16,9 +16,13 @@ func TestRecoverInterruptedWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := record("previous")
+	finished := time.Now().Add(-time.Minute).Round(0)
 	s.Workspaces = map[string][]tf.Target{}
 	for i, status := range []Status{Running, Queued, Pending, Canceling} {
 		r := Run{ID: i + 1, Job: tf.Job{Target: targets("root")[i%3], Action: tf.Plan}, Status: status}
+		if status == Pending {
+			r.Ended = finished
+		}
 		if i == 0 {
 			s.Runs[0] = r
 		} else {
@@ -57,6 +61,9 @@ func TestRecoverInterruptedWork(t *testing.T) {
 	}
 	for i, want := range []Status{Interrupted, Canceled, Expired, Interrupted} {
 		r := snap.Session.Runs[i]
+		if want == Expired && !r.Ended.Equal(finished) {
+			t.Fatal("review time counted as execution")
+		}
 		if r.Status != want || r.Unresolved != (want == Interrupted) {
 			t.Fatal(i, r)
 		}

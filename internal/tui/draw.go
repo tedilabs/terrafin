@@ -43,10 +43,11 @@ func (m *model) draw(s tcell.Screen) {
 		m.footer(c)
 		return
 	}
-	drawer := m.focus == explorer && c.w < 100
+	timeline := m.view == runs && m.timeline
+	drawer := m.focus == explorer && (c.w < 100 || timeline)
 	tree := !m.picker && m.history == "" && m.view != sessions
 	split := 0
-	if tree && c.w >= 100 {
+	if tree && c.w >= 100 && !timeline {
 		split = min(34, max(25, c.w*23/100))
 	}
 	if drawer {
@@ -72,6 +73,9 @@ func (m *model) draw(s tcell.Screen) {
 		if m.view == workspaces && m.focus != preview && c.h >= 15 {
 			mid = min(c.h-9, max(mid, len(rows)+3))
 		}
+		if timeline && c.h >= 15 && m.focus != preview {
+			mid = min(c.h-8, max(mid, len(rows)+5))
+		}
 		idx := m.index(rows, false)
 		if len(rows) > 0 {
 			m.cursor[m.view] = rows[idx].id
@@ -91,6 +95,9 @@ func (m *model) draw(s tcell.Screen) {
 			title += "  /  history"
 		}
 		title += fmt.Sprintf(" · %d", len(rows))
+		if timeline {
+			title += "  /  " + m.timelineTitle(rows)
+		}
 		if m.view == stateView && !m.state.stale && m.state.cache != "" {
 			title += " · " + m.state.cache
 		}
@@ -99,7 +106,11 @@ func (m *model) draw(s tcell.Screen) {
 		}
 		if m.filter != "" {
 			total := map[string]int{projects: len(m.snap.Session.Catalog.Projects), workspaces: len(m.snap.Session.Workspaces[m.root]), runs: len(m.snap.Session.Runs), sessions: len(m.recent), stateView: len(m.state.resources)}
-			title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
+			if timeline {
+				title += "  /" + m.filter
+			} else {
+				title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
+			}
 		}
 		if len(m.marked) > 0 {
 			title += fmt.Sprintf(" · %d selected", len(m.marked))
@@ -112,7 +123,11 @@ func (m *model) draw(s tcell.Screen) {
 		if split > 0 {
 			c.put(split, 1, 1, "┬", st)
 		}
-		m.table(c, split+1, 3, c.w-split-2, mid-3, rows, idx)
+		if timeline && len(rows) > 0 {
+			m.drawTimeline(c, mid, rows, idx)
+		} else {
+			m.table(c, split+1, 3, c.w-split-2, mid-3, rows, idx)
+		}
 		if mid < c.h-2 {
 			var r row
 			if len(rows) > 0 {
@@ -177,20 +192,24 @@ func (m *model) header(c canvas) {
 	if m.snap.Warning != "" {
 		badge("LOG ERROR", red.Bold(true))
 	}
-	if failed > 0 {
-		badge(fmt.Sprintf("%d failed", failed), red)
-	}
-	if review > 0 {
-		badge(fmt.Sprintf("%d in review", review), amber)
-	}
-	if active > 0 {
-		badge(fmt.Sprintf("%d active", active), teal)
-	}
-	if !m.snap.ReadOnly {
-		if m.scan {
-			badge("Rescanning…", teal)
-		} else {
-			badge(countLabel(len(s.Runs), "run"), muted)
+	if m.view == runs && m.timeline {
+		badge("Session · "+countLabel(len(s.Runs), "run"), muted)
+	} else {
+		if failed > 0 {
+			badge(fmt.Sprintf("%d failed", failed), red)
+		}
+		if review > 0 {
+			badge(fmt.Sprintf("%d in review", review), amber)
+		}
+		if active > 0 {
+			badge(fmt.Sprintf("%d active", active), teal)
+		}
+		if !m.snap.ReadOnly {
+			if m.scan {
+				badge("Rescanning…", teal)
+			} else {
+				badge(countLabel(len(s.Runs), "run"), muted)
+			}
 		}
 	}
 	id := shortID(s.ID)

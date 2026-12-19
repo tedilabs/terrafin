@@ -1,0 +1,327 @@
+package tui
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/tedilabs/terrafin/internal/core"
+)
+
+func (m *model) timelineKey(ch rune) bool {
+	if ch != 't' && (!m.timeline || !strings.ContainsRune("[]*", ch)) {
+		return false
+	}
+	current, ok := m.current(false)
+	if ok {
+		m.cursor[runs] = current.id
+	}
+	switch ch {
+	case 't':
+		m.timeline = !m.timeline
+		m.runGroup = 0
+		if m.timeline && ok {
+			m.runGroup = current.run.Group
+		}
+	case '*':
+		if m.runGroup == 0 && ok {
+			m.runGroup = current.run.Group
+		} else {
+			m.runGroup = 0
+		}
+	case '[', ']':
+		original := m.runGroup
+		from := m.runGroup
+		if ok {
+			from = current.run.Group
+		}
+		m.runGroup = 0
+		var next row
+		for _, r := range m.runRows() {
+			if ch == ']' && r.run.Group > from {
+				next = r
+				break
+			}
+			if ch == '[' && r.run.Group < from && (next.run == nil || next.run.Group != r.run.Group) {
+				next = r
+			}
+		}
+		if next.run == nil {
+			m.notice("No more matching groups")
+			m.runGroup = original
+			return true
+		}
+		m.runGroup = next.run.Group
+		m.cursor[runs] = next.id
+	}
+	m.readLog()
+	return true
+}
+
+func sharedLabels(rows []row) (project, action string) {
+	if len(rows) == 0 {
+		return "", ""
+	}
+	first := rows[0]
+	if first.target.Workspace != "" {
+		project = strings.TrimSuffix(first.name, "/"+first.target.Workspace)
+	}
+	action = string(first.run.Action)
+	for _, r := range rows[1:] {
+		if r.target.Root != first.target.Root || r.target.Workspace == "" {
+			project = ""
+		}
+		if r.run.Action != first.run.Action {
+			action = ""
+		}
+	}
+	return project, action
+}
+
+func (m *model) timelineTitle(rows []row) string {
+	scope := "Session"
+	if m.runGroup != 0 {
+		scope = "G" + strconv.Itoa(m.runGroup)
+	}
+	project, action := sharedLabels(rows)
+	title := "Timeline · " + scope
+	if project != "" {
+		title += " · " + tail(project, max(10, m.w/3))
+	}
+	if action != "" {
+		title += " · " + action
+	}
+	return title
+}
+
+func timelineCounts(rows []row) string {
+	counts := map[string]int{}
+	for _, r := range rows {
+		counts[r.status]++
+	}
+	var labels []string
+	for _, status := range []string{"check", "failed", "running", "queued", "canceling", "review", "succeeded", "clean", "canceled", "used", "expired", "stale", "interrupted"} {
+		if n := counts[status]; n > 0 {
+			labels = append(labels, fmt.Sprintf("%d %s", n, status))
+		}
+	}
+	return strings.Join(labels, " · ")
+}
+
+type axis struct {
+	origin, now time.Time
+	span        time.Duration
+}
+
+func interval(r *core.Run, now time.Time) (time.Time, time.Time) {
+	begin, end := r.Submitted, r.Ended
+	if begin.IsZero() {
+		begin = r.Started
+	}
+	if begin.IsZero() {
+		begin = now
+	}
+	if end.IsZero() {
+		if r.Status.Active() {
+			end = now
+		} else {
+			end = r.Started
+		}
+	}
+	if end.Before(begin) {
+		end = begin
+	}
+	return begin, end
+}
+
+func timeAxis(rows []row, now time.Time) axis {
+	var first, last time.Time
+	for _, row := range rows {
+		start, end := interval(row.run, now)
+		if first.IsZero() || start.Before(first) {
+			first = start
+		}
+		if end.After(last) {
+			last = end
+		}
+	}
+	return axis{first, now, max(time.Millisecond, last.Sub(first))}
+}
+
+// All lanes share the same origin and cell width. A run that never
+// started has only a waiting interval, even after cancellation.
+func (a axis) cells(r *core.Run, w int) (int, int, int) {
+	pos := func(t time.Time) int {
+		return min(w, max(0, int(float64(t.Sub(a.origin))/float64(a.span)*float64(w))))
+	}
+	begin, end := interval(r, a.now)
+	left := min(w-1, pos(begin))
+	right := max(left+1, pos(end))
+	if r.Started.IsZero() {
+		return left, right, right
+	}
+	middle := min(right-1, max(left, pos(r.Started)))
+	return left, middle, right
+}
+
+func timelineTime(d time.Duration) string {
+	switch {
+	case d <= 0:
+		return "0s"
+	case d < time.Millisecond:
+		return "<1ms"
+	case d < time.Second:
+		return d.Round(time.Millisecond).String()
+	case d < time.Minute:
+		return d.Round(time.Second / 10).String()
+	case d < time.Hour:
+		return d.Round(time.Second).String()
+	default:
+		return d.Round(time.Minute).String()
+	}
+}
+
+func peakRuns(rows []row, now time.Time) int {
+	type event struct {
+		at    time.Time
+		delta int
+	}
+	events := make([]event, 0, len(rows)*2)
+	peak := 0
+	for _, r := range rows {
+		if r.run.Started.IsZero() {
+			continue
+		}
+		peak = 1
+		_, end := interval(r.run, now)
+		if end.After(r.run.Started) {
+			events = append(events, event{r.run.Started, 1}, event{end, -1})
+		}
+	}
+	slices.SortFunc(events, func(a, b event) int {
+		if n := a.at.Compare(b.at); n != 0 {
+			return n
+		}
+		return a.delta - b.delta
+	})
+	active := 0
+	for _, e := range events {
+		active += e.delta
+		peak = max(peak, active)
+	}
+	return peak
+}
+
+func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
+	axis := timeAxis(rows, m.now)
+	w := c.w - 2
+	height := mid - 4
+	if mid >= 8 {
+		height--
+		caption := "· wait   ━ execute"
+		if w >= 51 {
+			caption = "Started " + axis.origin.Local().Format("15:04:05") + "    " + caption
+		}
+		c.put(3, mid-1, w-4, caption, muted)
+	}
+	peak := fmt.Sprintf("%s · Peak %d", timelineTime(axis.span), m.runList.peak)
+	c.put(3, 2, w-width(peak)-5, timelineCounts(rows), base)
+	c.put(w-width(peak)-1, 2, width(peak), peak, sky.Bold(true))
+	var cols []column
+	if w >= 48 {
+		cols = append(cols, column{"RUN", 6, func(r row) string { return "#" + r.id }})
+	}
+	project, action := sharedLabels(rows)
+	target := min(30, max(10, w/4))
+	if project != "" {
+		longest := 10
+		for _, r := range rows {
+			longest = max(longest, width(r.target.Workspace))
+		}
+		target = min(target, longest+2)
+		cols = append(cols, column{"WORKSPACE", target, func(r row) string { return tail(r.target.Workspace, target-1) }})
+	} else {
+		cols = append(cols, column{"TARGET", target, func(r row) string { return tail(r.name, target-1) }})
+	}
+	if action == "" && w >= 71 {
+		cols = append(cols, column{"ACTION", 9, func(r row) string { return string(r.run.Action) }})
+	}
+	cols = append(cols, column{"STATUS", 12, func(r row) string { return r.status }})
+	if w >= 98 || w >= 73 && project != "" && action != "" {
+		cols = append(cols, column{"WAIT", 9, func(r row) string {
+			begin, end := interval(r.run, m.now)
+			if !r.run.Started.IsZero() {
+				end = r.run.Started
+			}
+			return timelineTime(end.Sub(begin))
+		}})
+	}
+	if w >= 64 {
+		cols = append(cols, column{"EXEC", 9, func(r row) string {
+			if r.run.Started.IsZero() {
+				return "—"
+			}
+			_, end := interval(r.run, m.now)
+			return timelineTime(end.Sub(r.run.Started))
+		}})
+	}
+	x := 4
+	for _, col := range cols {
+		c.put(x, 3, col.size-1, col.title, muted.Bold(true))
+		x += col.size
+	}
+	chart := w - x
+	right := timelineTime(axis.span)
+	c.put(x, 3, 2, "0s", muted)
+	c.put(w-width(right), 3, width(right), right, muted)
+	middle := timelineTime(axis.span / 2)
+	if chart >= width(right)+width(middle)+10 {
+		c.put(x+(chart-width(middle))/2, 3, width(middle), middle, muted)
+	}
+	if m.focus == list {
+		m.page = height
+	}
+	start := window(idx, len(rows), height)
+	for i := start; i < min(start+height, len(rows)); i++ {
+		r := rows[i]
+		y := 4 + i - start
+		bg := ocean
+		if i == idx {
+			bg = surface
+			if m.focus == list {
+				bg = selected
+			}
+			c.fill(1, y, w, base.Background(bg))
+			c.put(2, y, 1, "›", teal.Bold(true).Background(bg))
+		}
+		pos := 4
+		for _, col := range cols {
+			style := muted
+			switch col.title {
+			case "RUN":
+				style = sky
+			case "TARGET", "WORKSPACE":
+				style = base.Bold(i == idx)
+			case "STATUS":
+				style = color(r.status)
+			case "ACTION":
+				if r.run.Action == "destroy" {
+					style = red
+				}
+			case "EXEC":
+				style = base
+			}
+			c.put(pos, y, col.size-1, col.format(r), style.Background(bg))
+			pos += col.size
+		}
+		left, run, end := axis.cells(r.run, chart)
+		c.put(x+left, y, run-left, strings.Repeat("·", run-left), muted.Background(bg))
+		style := color(r.status).Background(bg)
+		c.put(x+run, y, end-run, strings.Repeat("━", end-run), style)
+		if r.run.Status.Active() && end > run {
+			c.put(x+end-1, y, 1, "▶", style.Bold(true))
+		}
+	}
+}
