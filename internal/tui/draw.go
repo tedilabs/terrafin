@@ -506,7 +506,7 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 		r := rows[k]
 		ty := y + k - start
 		bg := ocean
-		if idx == k {
+		if idx == k && m.focus != explorer {
 			bg = surface
 			if m.focus == list {
 				bg = selected

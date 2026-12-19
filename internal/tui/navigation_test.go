@@ -81,6 +81,22 @@ func TestWorkspaceOverviewAcrossViews(t *testing.T) {
 	}
 }
 
+func TestOnlyFocusedPanelPointsAtAnActionTarget(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	m := sample()
+	typeText(m, "j1j")
+	if v := render(t, m, 118, 26); strings.Count(v, "›") != 1 || !strings.Contains(v, "3 Workspace  /  prod") {
+		t.Fatal(v)
+	}
+	if targets := m.selection(); len(targets) != 1 || targets[0].target.Workspace != "prod" {
+		t.Fatal("selection differs from the preview")
+	}
+	typeText(m, "2")
+	if v := render(t, m, 118, 26); strings.Count(v, "›") != 1 || !strings.Contains(v, "3 Workspace  /  dev") {
+		t.Fatal(v)
+	}
+}
+
 func TestFilteredSelectionKeepsProjectAndScope(t *testing.T) {
 	m := sample()
 	typeText(m, "/dev")

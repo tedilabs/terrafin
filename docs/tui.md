@@ -148,21 +148,23 @@ once among the visible rows. A review stops the clock when the plan ends.
 
 | Key | Timeline action |
 | --- | --- |
-| `[` or `]` | Previous or next group that matches the current filter |
+| `[` or `]` | Previous or next matching group, keeping the same project and workspace when present |
 | `*` | Switch between the selected group and the whole session |
 | `j` or `k` | Select a run and follow its log below |
 | `1` | Open the explorer as a drawer |
 | `t` | Return to the table with the same selected run and filter |
 
 The selected view, group and run survive a clean detach and resume.
-Review, retry and cancellation target the selected run in either view.
+`Enter` inspects the highlighted plan. `a` opens its plan group so you
+can compare and include individual targets. Retry and cancellation act
+on a single run in either view.
 
 - `/review` filters the list to pending work. Focus `3` to use `/` on the
   selected run's log instead. Scroll up to pause following. `G` resumes.
   The explorer never limits the session's run list.
-- `c` discards a pending review, removes a queued job or requests cancellation
-  of one running job. Wait for its final status. Work already performed may
-  persist, even on cancellation.
+- `c` discards a pending review, removes a queued job or requests
+  cancellation of one running job. Verify the run ID in the prompt and
+  wait for the final status. Work already performed may persist.
 - `r` retries a failed or canceled attempt after any necessary reconciliation.
   Retrying an apply prepares a new plan. If a workspace variable file
   appeared or disappeared, `Ctrl+W` or `r` reloads the inputs first. Check

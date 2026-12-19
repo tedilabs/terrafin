@@ -174,7 +174,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 		py := y + i + 1
 		if r.kind == runs && len(line) >= 10 && line[2] == ':' && line[5] == ':' {
 			c.put(x+3, py, 8, line[:8], muted)
-			c.put(x+13, py, w-16, line[10:], style)
+			c.put(x+13, py, w-16, line[10:], eventStyle(line[10:]))
 		} else {
 			c.put(x+3, py, w-6, line, style)
 			if r.kind == projects || r.kind == workspaces {
@@ -298,21 +298,24 @@ func (m *model) footer(c canvas) {
 					}
 					if n > 1 {
 						review = fmt.Sprintf("Review group (%d)", n)
+						if m.timeline && c.w < 88 {
+							review = fmt.Sprintf("Review G%d", r.run.Group)
+						}
 					}
 				}
-				pairs = append(pairs, "Enter", "Inspect", "a", review, "c", "Discard")
+				pairs = append(pairs, "Enter", "Inspect", "a", review, "c", "Discard #"+r.id)
 			case r.run.Status.Active():
-				pairs = append(pairs, "c", "Cancel")
+				if c.w < 68 {
+					pairs = append([]string{"c", "Cancel #" + r.id}, pairs...)
+				} else {
+					pairs = append(pairs, "c", "Cancel #"+r.id)
+				}
 			case r.run.LockID != "":
 				pairs = append(pairs, "U", "Review lock", "r", "Retry")
 			case r.run.ReloadInputs:
 				pairs = append(pairs, "Ctrl+W", "Reload inputs")
-			case r.run.Status == core.Failed || r.run.Status == core.Canceled:
-				if r.run.Job.Action == tf.Unlock {
-					pairs = append(pairs, "Ctrl+W", "Workspaces")
-				} else {
-					pairs = append(pairs, "r", "Retry")
-				}
+			case r.run.Job.Action != tf.Unlock && (r.run.Status == core.Failed || r.run.Status == core.Canceled):
+				pairs = append(pairs, "r", "Retry")
 			}
 			if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" {
 				n := 0
@@ -324,6 +327,9 @@ func (m *model) footer(c canvas) {
 				if n > 0 {
 					pairs = append(pairs, "/review", fmt.Sprintf("%d pending", n))
 				}
+			}
+			if !r.run.ReloadInputs {
+				pairs = append(pairs, "Ctrl+W", "Workspaces")
 			}
 		}
 		if c.top == 0 {
