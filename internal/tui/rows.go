@@ -41,11 +41,11 @@ func (m *model) label(t tf.Target) string {
 }
 func (m *model) projectRow(p project.Project) row {
 	status := "ready"
-	if p.Candidate {
-		status = "candidate"
-	}
 	if _, ok := m.snap.Session.Workspaces[p.Path]; ok {
 		status = "loaded"
+	}
+	if p.Candidate {
+		status = "candidate"
 	}
 	if p.Problem != "" || m.issues[p.Path] != "" {
 		status = "blocked"
@@ -231,7 +231,7 @@ func (m *model) cursorKey(tree bool) string {
 func (m *model) index(rows []row, tree bool) int {
 	id := m.cursor[m.cursorKey(tree)]
 	for i, r := range rows {
-		if r.id == id {
+		if r.id == id || id == "" && !tree && r.kind == workspaces && r.target.Current {
 			return i
 		}
 	}

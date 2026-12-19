@@ -99,6 +99,7 @@ func TestNoStaleStateActions(t *testing.T) {
 
 func TestWorkspaceDeletionControls(t *testing.T) {
 	m := sample()
+	render(t, m, 80, 24)
 	typeText(m, "X")
 	if m.dialog != nil {
 		t.Fatal("default deletion prompt")

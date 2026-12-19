@@ -10,6 +10,11 @@ shortcuts for the focused panel. Press `?` for more.
 
 ## Navigate
 
+With `terrafin -a`, the cursor starts on the project you launched from
+or its nearest enclosing project. The scan still covers the whole Git
+worktree. On first entry, Workspaces highlights Terraform's current
+workspace when available. A saved selection takes precedence on resume.
+
 | View | What you see | Enter on a list row |
 | --- | --- | --- |
 | `:projects` | Roots, backend, readiness and managed counts for opened projects | Browse workspaces |
@@ -62,7 +67,9 @@ location or action confirmation for the full server name.
   `count` and `for_each`. It excludes data sources and deposed instances.
   The title totals the verified rows. In Projects, `≥12` means at least 12
   instances have been verified. The details show the number of workspaces
-  checked. Unopened projects keep a dash until you load them.
+  checked. Unopened projects keep a dash until you load them. Opening
+  a module candidate keeps its `candidate` label until discovery can
+  identify it as a root module.
 - **Serial** is the state's own revision. A zero serial is valid. A workspace
   without a state file has zero managed instances and no serial.
 - **State** shows `checking`, `checked`, `cached`, `empty` or `error`.
