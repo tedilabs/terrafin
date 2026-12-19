@@ -12,7 +12,7 @@ for the focused panel. Press `?` for more.
 | View | What you see | Enter on a list row |
 | --- | --- | --- |
 | `:projects` | Roots, backend and readiness | Browse workspaces |
-| `:workspaces` | Names, variables and activity | Read state |
+| `:workspaces` | Managed instances, state versions, variables and activity | Read state |
 | `:runs` | Every attempt in this session, newest first | Inspect a pending plan, open an available state result or focus the log |
 | `:sessions` | Recent sessions and activity | Browse history, or attach when launched with `--resume` |
 
@@ -34,6 +34,31 @@ At 80×24 the explorer opens as a drawer. At less than 15 rows, press `3`
 to give the log the main panel. Navigation needs 38×9. Review needs at
 least 48×14 and may ask for more rows to show a long confirmation.
 Set `NO_COLOR=1` to rely on text and symbols alone.
+
+## Read the workspace list
+
+Opening a project starts up to four background checks at once. The list
+stays usable. These checks never create runs. `*` marks Terraform's current
+workspace. The cursor chooses the target for a Terrafin action.
+
+- **Managed** counts current managed resource instances, including modules,
+  `count` and `for_each`. It excludes data sources and deposed instances.
+  The title totals the verified rows. A partial total includes its coverage.
+- **Serial** is the state's own revision. A zero serial is valid. A workspace
+  without a state file has zero managed instances and no serial.
+- **State** shows `checking`, `checked`, `cached`, `empty` or `error`.
+  A dash means unknown. `cached` requires a matching version check.
+  `busy` warns that the previous observation may change during a write.
+  Use `Ctrl+W` after external changes. The list does not poll the backend.
+- **Run** and **Result** appear once there is work for a visible workspace.
+  Active runs, reviews and unresolved operations take precedence over later
+  completed reads. Narrow terminals keep the count and result visible.
+
+Local inventories use the original state path and file metadata to avoid
+reopening unchanged state. Terrafin reads up to 64 MiB per state for this
+index. An unsupported or unreadable state leaves the count unknown. An
+explicit `s` still requests a full state view. See the
+[cache design and privacy limits](adr/0007-state-cache.md).
 
 ## Choose the scope
 

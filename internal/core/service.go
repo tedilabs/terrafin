@@ -33,6 +33,9 @@ type Core struct {
 	mu           sync.Mutex
 	dir          string
 	history      *history
+	inventory    *inventoryDB
+	probes       sync.WaitGroup
+	probeSlots   chan struct{}
 	sessions     map[string]*Session
 	clients      map[*Client]bool
 	tasks        []*task
@@ -50,8 +53,9 @@ type Client struct {
 	readOnly bool
 	seen     map[int]bool
 	// Reject older network responses after a newer rescan or lookup.
-	scan    uint64
-	loading map[string]uint64
+	scan      uint64
+	loading   map[string]uint64
+	inventory map[string]map[string]*check
 }
 
 func Open(dir string) (*Core, error) {
@@ -72,6 +76,8 @@ func Open(dir string) (*Core, error) {
 	if c.failure != nil {
 		return nil, errors.Join(c.failure, h.Close())
 	}
+	c.inventory, _ = openInventory(dir)
+	c.probeSlots = make(chan struct{}, 4)
 	return c, nil
 }
 
@@ -79,6 +85,7 @@ func (c *Core) Connect(env []string) *Client {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	client := &Client{core: c, env: slices.Clone(env), seen: map[int]bool{}, loading: map[string]uint64{}}
+	client.inventory = map[string]map[string]*check{}
 	c.clients[client] = true
 	return client
 }
@@ -88,6 +95,7 @@ func (a *Client) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.clients, a)
+	a.clearInventory("")
 	a.env = nil
 	if a.session != nil && !a.readOnly {
 		a.session.Updated = time.Now()
@@ -107,13 +115,21 @@ func (c *Core) Idle() bool {
 
 func (c *Core) Close() error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if len(c.tasks) != 0 {
+		c.mu.Unlock()
 		return errors.New("cannot stop during a run")
 	}
 	var err error
 	for _, v := range c.reviews {
 		err = errors.Join(err, v.Discard())
+	}
+	for a := range c.clients {
+		a.clearInventory("")
+	}
+	c.mu.Unlock()
+	c.probes.Wait()
+	if c.inventory != nil {
+		err = errors.Join(err, c.inventory.Close())
 	}
 	return errors.Join(err, c.history.Close())
 }
@@ -192,6 +208,12 @@ func (a *Client) Attach(id string) error {
 		}
 	}
 	a.session = s
+	for root, targets := range s.Workspaces {
+		// The controller reloads the visible workspace list on resume.
+		if a.readOnly || s.Navigation.View != "workspaces" || s.Navigation.Project != root {
+			a.checkInventory(c.makeExecutor(a.env, s.Settings.LockTimeout, ""), targets)
+		}
+	}
 	return nil
 }
 
@@ -238,6 +260,7 @@ type Revision struct {
 }
 
 type Snapshot struct {
+	Inventory  map[string]map[string]InventoryStatus
 	Revision   Revision
 	Unchanged  bool
 	StateReads []int
@@ -267,6 +290,9 @@ func (a *Client) SnapshotSince(id string, known Revision) (Snapshot, error) {
 		return Snapshot{Revision: revision, Unchanged: true}, nil
 	}
 	snap := Snapshot{Revision: revision, Session: *s, ReadOnly: a.readOnly || s != a.session}
+	if s == a.session {
+		snap.Inventory = a.inventorySnapshot()
+	}
 	for k := range c.resources {
 		if k.session == s.ID {
 			snap.StateReads = append(snap.StateReads, k.run)
@@ -335,6 +361,11 @@ func (a *Client) Rescan(ctx context.Context) error {
 		return errors.New("rescan superseded")
 	}
 	s.Catalog = catalog
+	for client := range c.clients {
+		if client.session == s {
+			client.clearInventory("")
+		}
+	}
 	s.Workspaces = map[string][]tf.Target{}
 	s.Updated = time.Now()
 	return c.save(s, nil)
@@ -384,6 +415,19 @@ func (a *Client) Load(ctx context.Context, root string) error {
 		delete(s.Workspaces, root)
 	} else {
 		s.Workspaces[root] = targets
+	}
+	for client := range c.clients {
+		if client.session != s {
+			continue
+		}
+		client.clearInventory(root)
+		if err == nil {
+			reader := runner
+			if client != a {
+				reader = c.makeExecutor(client.env, s.Settings.LockTimeout, "")
+			}
+			client.checkInventory(reader, targets)
+		}
 	}
 	s.Updated = time.Now()
 	return errors.Join(err, c.save(s, nil))
