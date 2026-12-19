@@ -125,15 +125,19 @@ func (r Runner) helperPath(name string) (string, error) {
 	return "", fmt.Errorf("terraform-credentials-%s not found or not executable in ~/.terraform.d/plugins", name)
 }
 
-type helperOutput []byte
+type helperOutput struct {
+	data     []byte
+	overflow bool
+}
 
 var errHelperOutput = errors.New("credentials helper response too large")
 
 func (b *helperOutput) Write(p []byte) (int, error) {
-	if len(*b)+len(p) > 64<<10 {
+	if len(b.data)+len(p) > 64<<10 {
+		b.overflow = true
 		return 0, errHelperOutput
 	}
-	*b = append(*b, p...)
+	b.data = append(b.data, p...)
 	return len(p), nil
 }
 
@@ -184,7 +188,9 @@ func (r Runner) helperToken(ctx context.Context, host string, block *hcl.Block) 
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("%s credentials helper for %s: %w", name, host, ctx.Err())
 		}
-		if errors.Is(err, errHelperOutput) {
+		// A nonzero exit (including SIGPIPE) takes precedence over the
+		// copy error in Cmd.Wait. Preserve the actual reason for rejection.
+		if out.overflow {
 			return "", errHelperOutput
 		}
 		return "", fmt.Errorf("%s lookup failed for %s. Check your profile and password manager", name, host)
@@ -192,7 +198,7 @@ func (r Runner) helperToken(ctx context.Context, host string, block *hcl.Block) 
 	var result struct {
 		Token string `json:"token"`
 	}
-	if json.Unmarshal(out, &result) != nil || strings.ContainsAny(result.Token, "\r\n\x00") {
+	if json.Unmarshal(out.data, &result) != nil || strings.ContainsAny(result.Token, "\r\n\x00") {
 		return "", fmt.Errorf("%s credentials helper returned an invalid response", name)
 	}
 	if result.Token == "" {

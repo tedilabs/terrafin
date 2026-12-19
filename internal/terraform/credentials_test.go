@@ -133,6 +133,9 @@ func TestCredentialsHelperFailures(t *testing.T) {
 	expect("invalid")
 	installHelper(t, home, plugin, `printf '%080000d' 1`)
 	expect("too large")
+	// A helper may report a broken pipe after the reader enforces its limit.
+	installHelper(t, home, plugin, `printf '%080000d' 1; exit 1`)
+	expect("too large")
 	write(t, home, ".terraformrc", `credentials_helper "tfvault" { args = [null] }`)
 	expect("args")
 	write(t, home, ".terraformrc", `credentials_helper "../PRIVATE" {}`)
