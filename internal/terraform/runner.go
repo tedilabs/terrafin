@@ -157,7 +157,11 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		source, _ = (&Discovery{Runner: r}).StateSource(ctx, t)
 		binding = version + "/" + w.hash + "/" + v.envHash
 		if source.Version != "" {
-			if rows, ok := r.Details.ReadDetails(ctx, source, binding); ok {
+			rows, readErr := r.Details.ReadDetails(ctx, source, binding)
+			if readErr != nil {
+				// Do not repeat a denied or timed-out key request after the live read.
+				source = StateSource{}
+			} else if rows != nil {
 				return Outcome{Resources: rows, StateCache: "verified cache"}, nil
 			}
 		}

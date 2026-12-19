@@ -79,7 +79,7 @@ func TestEncryptedDetailsBoundToVersionAndContext(t *testing.T) {
 	}
 	rows := []tf.Resource{{Address: "resource.example", Details: `{"token":"DETAIL_SECRET","pw":"(sensitive)"}`}}
 	const binding = "PRIVATE_CONTEXT"
-	if _, ok := db.ReadDetails(ctx, a, binding); ok || ring.gets != 0 || ring.saves != 0 {
+	if got, err := db.ReadDetails(ctx, a, binding); err != nil || got != nil || ring.gets != 0 || ring.saves != 0 {
 		t.Fatal("accessed key store on a cold miss")
 	}
 	if !db.StoreDetails(ctx, a, binding, rows) || ring.saves != 1 || ring.gets == 0 {
@@ -87,9 +87,9 @@ func TestEncryptedDetailsBoundToVersionAndContext(t *testing.T) {
 	}
 	get := func(src tf.StateSource, binding string, want bool) {
 		t.Helper()
-		got, ok := db.ReadDetails(ctx, src, binding)
-		if ok != want || ok && !slices.Equal(rows, got) || !ok && got != nil {
-			t.Fatalf("unexpected hit %t for %s", ok, src.Key)
+		got, err := db.ReadDetails(ctx, src, binding)
+		if err != nil || (got != nil) != want || want && !slices.Equal(rows, got) {
+			t.Fatalf("unexpected hit %t for %s: %v", got != nil, src.Key, err)
 		}
 	}
 	get(a, binding, true)
@@ -312,9 +312,18 @@ resource "terraform_data" "other" {
 	read("external", "encrypted locally")
 	read("after replacement", "verified cache")
 	ring.mu.Lock()
+	gets := ring.gets
 	ring.denied = true
 	ring.mu.Unlock()
 	read("locked", "memory only")
+	ring.mu.Lock()
+	attempts := ring.gets - gets
+	ring.denied = false
+	ring.mu.Unlock()
+	if attempts != 1 {
+		t.Errorf("denied key prompted %d times for one inspection", attempts)
+	}
+	read("unlocked", "verified cache")
 	files, _ := filepath.Glob(filepath.Join(dir, "*.db*"))
 	for _, file := range files {
 		b, e := os.ReadFile(file)
@@ -342,5 +351,35 @@ func TestFreshKeyVerificationRollback(t *testing.T) {
 	var n int
 	if err = db.QueryRow("SELECT count(*) FROM cache_key").Scan(&n); err != nil || n != 0 {
 		t.Fatal("committed unverified key")
+	}
+}
+
+func TestCanceledInitialSaveDoesNotRegisterAKey(t *testing.T) {
+	db, err := openInventory(filepath.Join(t.TempDir(), "private"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var saved, removed, secret string
+	db.keys = &keyStore{
+		set: func(_, id, value string) error {
+			saved, secret = id, value
+			cancel()
+			return nil
+		},
+		get: func(_, _ string) (string, error) {
+			t.Error("requested a second prompt after cancel")
+			return secret, nil
+		},
+		remove: func(_, id string) error { removed = id; return nil },
+	}
+	if key := db.loadKey(ctx, true); key.aead != nil || saved == "" || removed != saved {
+		t.Fatal("late save survived cancellation")
+	}
+	var n int
+	if err = db.QueryRow("SELECT count(*) FROM cache_key").Scan(&n); err != nil || n != 0 {
+		t.Fatal("stored a key pointer after cancellation")
 	}
 }
