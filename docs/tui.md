@@ -192,7 +192,7 @@ all of its workspaces, including empty ones and those where `count = 0`.
 | --- | --- |
 | `m` in Projects or Workspaces | Open Modules for that project |
 | `s`, then `Enter` | Choose all projects, a directory and its descendants, or one exact project |
-| `/` | Filter by source, version, latest release, last installed version, call name or project path. Use it inside the scope picker too |
+| `/` | Filter by source, version, latest release, last installed version, call name, project path or known workspace name. Use it inside the scope picker too |
 | `M`, `V`, `L`, `P`, `W` | Sort by module, version, latest release, project count or known workspace count. `D` also sorts by version. Repeat to reverse |
 | `Enter` or `3` | Expand consumers, fetch missing workspace names and scroll with the arrows |
 | `Ctrl+L` | Reload names for the selected module, including failed lookups |
@@ -200,10 +200,22 @@ all of its workspaces, including empty ones and those where `count = 0`.
 | `Ctrl+R` | Rescan projects and declarations, then refresh registry versions |
 | `Esc` | Leave details, clear a filter, cancel the picker or return to the previous view |
 
+A workspace match keeps the complete consumer group and its totals.
+Filtering uses names already loaded in this terminal. Press `Enter` to
+load missing names before filtering. On a narrow display, `P` or `W`
+brings its count column into view. Scrolling Consumers keeps the module,
+version and project at the top.
+
+`Ctrl+R` retains the scope, sort and filter. If you move a project or
+remove a directory, `Scope missing` keeps the previous relative path
+visible. Press `s` to choose its replacement.
+
 **VERSION** shows a registry version or constraint (`any` if omitted),
 a Git ref (`HEAD` if omitted), `local` for a local directory or `—` for
 other unversioned downloads. **Last init** comes from a local Terraform
-manifest and can be stale.
+manifest and can be stale. Sorting compares numeric version components,
+including a leading `v` on a Git tag and the first bound of a constraint.
+Each distinct declaration keeps its own row.
 
 **LATEST** shows the highest stable version published in the registry.
 It can fall outside the constraint in VERSION. Opening Modules queries

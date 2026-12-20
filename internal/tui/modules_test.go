@@ -331,3 +331,111 @@ func TestModuleRegistryScopeAndRetry(t *testing.T) {
 		t.Fatal("open lookup after leaving Modules")
 	}
 }
+
+func TestModuleVersionSortUsesNumericComponents(t *testing.T) {
+	for _, prefix := range []string{"v", "~> ", ">= ", ""} {
+		m, _ := moduleFixture(t)
+		p := m.modules.projects[0]
+		p.Calls = nil
+		for _, v := range []string{"1.10.0", "10.0.0", "1.2.0", "2.0.1", "1.9.0"} {
+			p.Calls = append(p.Calls, project.ModuleCall{Name: "vpc", Source: "team/network/aws", Version: prefix + v})
+		}
+		m.modules.projects = m.modules.projects[:1]
+		m.groupModules()
+		typeText(m, "V")
+		for i, v := range []string{"1.2.0", "1.9.0", "1.10.0", "2.0.1", "10.0.0"} {
+			if got := m.rows(false)[i].module.version; got != prefix+v {
+				t.Fatalf("row %d: got %s, expected %s", i, got, prefix+v)
+			}
+		}
+	}
+}
+
+func TestModuleRescanKeepsQueryOrderAndMissingScope(t *testing.T) {
+	m, _ := moduleFixture(t)
+	typeText(m, "s/apps/api")
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyEnter)
+	typeText(m, "VV/mirror")
+	press(m, tcell.KeyEnter)
+	m.scanned(d.Response{Snapshot: m.snap}, nil)
+	if m.filter != "mirror" || m.modules.column != 'V' || !m.modules.descending || len(m.rows(false)) != 1 {
+		t.Fatal("lost query or sort order")
+	}
+	next := m.snap
+	next.Catalog.Projects = next.Catalog.Projects[1:]
+	original := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.Modules {
+			reply(d.Response{}, nil)
+			return
+		}
+		original(req, reply)
+	}
+	m.scanned(d.Response{Snapshot: next}, nil)
+	v := render(t, m, 72, 16)
+	for _, text := range []string{"apps/api", "Scope missing", "s Scope"} {
+		if !strings.Contains(v, text) {
+			t.Fatal(v)
+		}
+	}
+}
+
+func TestCompactModulesKeepFilterAndSelectedCountVisible(t *testing.T) {
+	m, _ := moduleFixture(t)
+	m.modules.scope = moduleScope{"Directory", "/infra/a/very/long/path/green"}
+	m.snap.Catalog.Projects = append(m.snap.Catalog.Projects, project.Project{Path: m.modules.scope.path + "/api"})
+	typeText(m, "/network")
+	press(m, tcell.KeyEnter)
+	for _, key := range []string{"P", "W"} {
+		typeText(m, key+key)
+		v := render(t, m, 38, 12)
+		label := map[string]string{"P": "PROJ↓", "W": "WS↓"}[key]
+		for _, want := range []string{label, "/network", "green/", "Esc Clear"} {
+			if !strings.Contains(v, want) {
+				t.Fatalf("missing %s\n%s", want, v)
+			}
+		}
+	}
+	typeText(m, "s/apps")
+	press(m, tcell.KeyEnter)
+	v := render(t, m, 38, 12)
+	if !strings.Contains(v, "/apps") || !strings.Contains(v, "Esc Clear") {
+		t.Fatal(v)
+	}
+}
+
+func TestConsumerWorkspaceSearchAndNarrowScroll(t *testing.T) {
+	m, _ := moduleFixture(t)
+	p := m.modules.projects[2]
+	p.Listed = true
+	p.Workspaces = []string{"default", "long-payments-workers-prod", "long-payments-workers-stage"}
+	m.groupModules()
+	typeText(m, "/workers-stage")
+	press(m, tcell.KeyEnter)
+	if rows := m.rows(false); len(rows) != 1 || rows[0].module.count() != "7" {
+		t.Fatal("workspace search must keep the whole consumer group")
+	}
+	press(m, tcell.KeyEnter)
+	render(t, m, 38, 9)
+	press(m, tcell.KeyEnd)
+	v := render(t, m, 38, 9)
+	for _, want := range []string{"workers-stage", "1.0.0", "old/api", "network"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("missing %s\n%s", want, v)
+		}
+	}
+	p.Workspaces = []string{"new-name"}
+	if len(m.rows(false)) != 0 {
+		t.Fatal("stale workspace search after a refresh")
+	}
+}
+
+func TestWideConsumerWithLongProject(t *testing.T) {
+	m, _ := moduleFixture(t)
+	p := m.modules.projects[0]
+	m.projectNames = map[string]string{p.Root: strings.Repeat("region-", 9) + "orders"}
+	if got := render(t, m, 80, 24); !strings.Contains(got, "orders") || !strings.Contains(got, "dev") {
+		t.Fatal(got)
+	}
+}

@@ -27,8 +27,6 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		return fmt.Sprintf("%-13s%s", label, strings.Join(wrapText(value, w-13, true), "\n             "))
 	}
 	switch r.kind {
-	case modules:
-		return m.moduleDetails(r, w)
 	case projects:
 		p := r.project
 		title := "Project  /  " + m.projectName(p.Path)
@@ -184,6 +182,8 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 				info = nil
 			}
 		}
+	} else if r.kind == modules {
+		title, lines = m.moduleDetails(r, w-6)
 	} else {
 		var content string
 		if m.focus == list && len(m.marked) != 0 {
@@ -191,7 +191,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 		} else {
 			title, content = m.body(r, w-6, stacked)
 		}
-		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects || r.kind == modules)
+		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects)
 	}
 	c.box(x, y, w, h, "3 "+title, st)
 	if y > 1 {
@@ -295,9 +295,15 @@ func (m *model) footer(c canvas, r row, changed bool) {
 	if m.view == modules && m.focus != explorer {
 		switch {
 		case m.focus == preview:
-			keys("↑↓", "Scroll", "Ctrl+L", "Reload names", "Esc", "List")
+			keys("↑↓", "Scroll", "Esc", "List", "Ctrl+L", "Reload names")
+		case m.filter != "" && m.modules.choosing:
+			keys("Esc", "Clear filter", "Enter", "Choose scope", "/", "Edit filter")
 		case m.modules.choosing:
 			keys("Enter", "Choose scope", "/", "Filter", "Esc", "Back")
+		case m.missingModuleScope():
+			keys("s", "Scope", "Ctrl+R", "Rescan")
+		case m.filter != "" && r.kind != "":
+			keys("Esc", "Clear filter", "Enter", "Consumers", "s", "Scope", "/", "Edit filter")
 		case len(m.modules.issues) > 0:
 			keys("!", "Issues", "Enter", "Consumers", "s", "Scope", "/", "Filter", "Ctrl+R", "Rescan")
 		case m.filter != "" && r.kind == "":

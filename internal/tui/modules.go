@@ -83,9 +83,12 @@ func (m *model) closeModules() {
 }
 
 func (m *model) loadModules(scope moduleScope, back string) {
-	m.closeModules()
 	ctx, cancel := context.WithCancel(context.Background())
 	page := &modulePage{scope: scope, back: back, ctx: ctx, cancel: cancel, releases: map[string]*moduleRelease{}}
+	if old := m.modules; old != nil {
+		page.column, page.descending = old.column, old.descending
+		m.closeModules()
+	}
 	m.modules = page
 	if len(m.snap.Catalog.Projects) == 0 {
 		return
@@ -190,13 +193,22 @@ func (m *model) groupModules() {
 	}
 }
 
+// Use the first numeric bound as a sort key without rewriting the declaration.
+func moduleVersionKey(version string) string {
+	first, _, _ := strings.Cut(version, ",")
+	if op, bound, ok := strings.Cut(first, " "); ok && strings.ContainsAny(op, "<>=!~") {
+		first = bound
+	}
+	return "v" + strings.TrimPrefix(first, "v")
+}
+
 func (page *modulePage) sortRows() {
 	slices.SortFunc(page.rows, func(a, b row) int {
 		x, y := a.module, b.module
 		var order int
 		switch page.column {
 		case 'V':
-			order = cmp.Or(semver.Compare("v"+x.version, "v"+y.version), cmp.Compare(x.version, y.version))
+			order = cmp.Or(semver.Compare(moduleVersionKey(x.version), moduleVersionKey(y.version)), cmp.Compare(x.version, y.version))
 		case 'L':
 			vx, vy := x.latest.label(), y.latest.label()
 			validX, validY := semver.IsValid("v"+vx), semver.IsValid("v"+vy)
@@ -220,6 +232,20 @@ func (page *modulePage) sortRows() {
 		}
 		return order
 	})
+}
+
+func (g *moduleGroup) matches(needle string) bool {
+	if g.latest != nil && strings.Contains(strings.ToLower(g.latest.version), needle) {
+		return true
+	}
+	for _, use := range g.uses {
+		for _, name := range use.project.Workspaces {
+			if strings.Contains(strings.ToLower(name), needle) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *model) moduleRows() []row {
@@ -260,16 +286,33 @@ func (m *model) moduleRows() []row {
 		if page.choosing {
 			text = strings.ToLower(r.name + " " + r.status + " " + r.details)
 		}
-		if strings.Contains(text, needle) || r.module != nil && r.module.latest != nil && strings.Contains(strings.ToLower(r.module.latest.version), needle) {
+		if strings.Contains(text, needle) || r.module != nil && r.module.matches(needle) {
 			matches = append(matches, r)
 		}
 	}
 	return matches
 }
 
+func (m *model) missingModuleScope() bool {
+	scope := m.modules.scope
+	if scope.kind != "Project" && scope.kind != "Directory" {
+		return false
+	}
+	for _, p := range m.snap.Catalog.Projects {
+		if scope.includes(p.Path) {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *model) moduleScopeName() string {
 	scope := m.modules.scope
 	if scope.kind == "Project" {
+		if m.missingModuleScope() {
+			rel, _ := filepath.Rel(m.snap.Catalog.Root, scope.path)
+			return rel
+		}
 		return m.projectName(scope.path)
 	}
 	if scope.kind == "Directory" {
@@ -384,8 +427,15 @@ func (m *model) moduleColumns(w int) []column {
 	if w < 56 {
 		pw = 0
 	}
+	if w < 56 && m.modules.column == 'P' {
+		pw, ww = 6, 0
+	}
 	if w < 44 {
-		ww = 0
+		if m.modules.column == 'W' || m.modules.column == 'P' {
+			version, latest = 9, 8
+		} else {
+			ww = 0
+		}
 	}
 	remaining := w - 4 - version - latest - pw - ww
 	cols := []column{
@@ -402,13 +452,13 @@ func (m *model) moduleColumns(w int) []column {
 	return cols
 }
 
-func (m *model) moduleDetails(r row, w int) (string, string) {
+func (m *model) moduleDetails(r row, w int) (string, []string) {
 	g := r.module
 	if g == nil {
 		if r.project.Problem != "" {
-			return "Incomplete scan", r.details + "\n" + r.project.Problem + " · Ctrl+R to rescan"
+			return "Incomplete scan", wrapText(r.details+"\n"+r.project.Problem+" · Ctrl+R to rescan", w, true)
 		}
-		return r.status, r.details
+		return r.status, wrapText(r.details, w, true)
 	}
 	n, partial := g.counts()
 	total := countLabel(n, "workspace")
@@ -416,6 +466,9 @@ func (m *model) moduleDetails(r row, w int) (string, string) {
 		total = g.count() + " workspaces"
 	}
 	title := fmt.Sprintf("Consumers  /  %s · %s", countLabel(len(g.uses), "project"), total)
+	if width(title) > w-2 {
+		title = fmt.Sprintf("Consumers · %d proj · %s ws", len(g.uses), g.count())
+	}
 	lines := []string{r.name + "  ·  " + g.version}
 	if g.latest != nil {
 		if g.latest.problem != "" {
@@ -427,6 +480,8 @@ func (m *model) moduleDetails(r row, w int) (string, string) {
 	if r.name != g.source && m.focus == preview {
 		lines = append(lines, g.source)
 	}
+	lines = wrapText(strings.Join(lines, "\n"), w, true)
+	owner := ""
 	projectWidth := 0
 	for _, use := range g.uses {
 		projectWidth = max(projectWidth, width(m.projectName(use.project.Root)))
@@ -447,20 +502,33 @@ func (m *model) moduleDetails(r row, w int) (string, string) {
 		case names == "":
 			names = "No workspaces"
 		}
-		if width(label) > projectWidth {
-			lines = append(lines, label)
-			label = ""
+		if m.scroll >= len(lines) {
+			owner = label
 		}
-		prefix := label + strings.Repeat(" ", projectWidth-width(label)) + fmt.Sprintf("  %3s  ", count)
-		indent := strings.Repeat(" ", width(prefix))
-		lines = append(lines, prefix+strings.Join(wrapText(names, w-width(prefix), true), "\n"+indent))
+		room := w - projectWidth - 7
+		if width(label) > projectWidth || room < 22 || slices.ContainsFunc(p.Workspaces, func(name string) bool { return width(name) > room }) {
+			lines = append(lines, wrapText(label+" · "+count, w, true)...)
+			lines = append(lines, wrapText(names, w, true)...)
+		} else {
+			prefix := fmt.Sprintf("%s%s  %3s  ", label, strings.Repeat(" ", projectWidth-width(label)), count)
+			for _, line := range wrapText(names, room, true) {
+				lines = append(lines, prefix+line)
+				prefix = strings.Repeat(" ", w-room)
+			}
+		}
 		if m.focus == preview {
 			calls := strings.Join(use.calls, ", ")
 			if len(use.installed) > 0 {
 				calls += "  ·  Last init " + strings.Join(use.installed, ", ")
 			}
-			lines = append(lines, "  "+calls)
+			lines = append(lines, wrapText("  "+calls, w, true)...)
 		}
 	}
-	return title, strings.Join(lines, "\n")
+	if m.focus == preview && m.scroll > 0 {
+		if owner != "" {
+			owner = " · " + tail(owner, (w-5)/3)
+		}
+		title = tail(r.name+" "+g.version, w-2-width(owner)) + owner
+	}
+	return title, lines
 }

@@ -419,8 +419,13 @@ func (m *model) scanned(out d.Response, err error) {
 	m.notice("Projects reloaded")
 	if m.view == modules {
 		m.focus = list
-		m.filter = ""
+		if m.modules.choosing {
+			m.filter, m.cursor[modules] = m.modules.savedFilter, m.modules.savedID
+		}
 		m.loadModules(m.modules.scope, m.modules.back)
+		if m.missingModuleScope() {
+			m.notice("Scope missing · s Scope")
+		}
 		return
 	}
 	if m.view != workspaces {

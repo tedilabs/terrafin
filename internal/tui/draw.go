@@ -137,14 +137,24 @@ func (m *model) draw(s tcell.Screen) {
 			if n := len(m.modules.issues); n > 0 {
 				title += fmt.Sprintf(" · !%d partial", n)
 			}
-			title += "  /  " + m.moduleScopeName()
+			scope, query := m.moduleScopeName(), ""
+			if m.filter != "" {
+				query = "  /" + m.filter
+			}
+			room := c.w - split - 6 - width(title)
+			if width("  /  "+scope+query) <= room {
+				title += "  /  " + scope + query
+			} else {
+				query = clip(strings.TrimPrefix(query, " "), max(4, room-8))
+				title += " " + tail(scope, room-width(query)-1) + query
+			}
 		}
 		if m.view == runs && m.quick.includesArchive() && m.snap.MoreArchives {
 			title += "+"
 		}
-		if m.filter != "" {
+		if m.filter != "" && m.view != modules {
 			total := map[string]int{projects: len(m.snap.Catalog.Projects), workspaces: len(m.snap.Workspaces[m.root]), runs: max(m.snap.Total, len(m.snap.Runs)), stateView: len(m.state.resources)}
-			if m.view == modules || timeline || m.view == runs && m.sortColumn != 0 {
+			if timeline || m.view == runs && m.sortColumn != 0 {
 				title += "  /" + m.filter
 			} else {
 				title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
@@ -554,6 +564,9 @@ func (m *model) blockedRoot() bool {
 }
 
 func (m *model) empty() string {
+	if m.view == modules && !m.modules.choosing && m.missingModuleScope() {
+		return "Scope missing · s Scope"
+	}
 	if m.view == runs {
 		message, _ := m.emptyRuns()
 		return message
