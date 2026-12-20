@@ -85,15 +85,20 @@ remains. For ordinary completions both times are equal.
   remains active, needs attention or is still within retention. Keep backup
   and recovery files under the [existing storage rules](../architecture.md#storage).
 
-### Filter one run list
+### Keep Quick Filter, search and sorting independent
 
-Use the [Runs filter](../design.md#filter-archived-runs) in both the table
-and timeline. By default select rows with no `archived_at`. A leading
-`archived` token, matched case-insensitively as a whole word, selects
-rows with an archive time. Apply the remaining search text within that
-set before paging. Keep global activity counts independent of the filter.
-The filter belongs to the terminal. It never changes a run or the log
-search, and it requires no additional command or screen.
+Use the same [Quick Filter](../design.md#quick-filter-in-runs) row under
+the Runs header in the table and timeline. Keep one selection per terminal.
+Default to OPEN (`archived_at` is empty). ALL includes all retained runs.
+ARCHIVED requires an archive time. ACTIVE, REVIEW and ISSUES narrow OPEN
+by execution status or outstanding recovery.
+
+Apply the chosen scope and literal case-insensitive substring together
+before sorting and paging. Keep the global counters independent. A query
+cannot change the selected scope, even when it contains a filter name.
+Only plain digits `4`–`9` select Quick Filters in Runs navigation. Never
+interpret typed or pasted input as a shortcut. Reserve Shift + letter
+shortcuts for column sorting. Keep log search independent of row selection.
 
 ### Upgrade existing histories
 
@@ -147,6 +152,8 @@ opening extra terminals can no longer multiply the execution limit.
 | Two clients confirm the same plan or cancel a changing row | One apply at most. A stale cancellation sends no interrupt. Changing credentials requires a new review and a valid plan. |
 | A project contains a genuine check and a past interrupted inspection | Only the check blocks submission. The message identifies the run across projects. No partial group starts. |
 | Advance a test clock from 11h59m59s to 12h after completion | The finished run moves exactly once. A new review, a running job and an unresolved write remain visible. Test expiry and acknowledgement separately. |
-| Filter one recent and one archived failure in `:runs` | `/failed` finds the recent failure. `/archived failed` finds the older one in both layouts. Clearing the filter restores current work. A second terminal stays unchanged. |
+| Search for `/failed` with a recent and an archived failure | OPEN shows the recent row. Pressing `6` shows the archived row and `4` shows both. The query and sort order survive both switches. |
+| Search for `/archived` and `/#56` | Both are literal searches. Neither the text nor the digits change the Quick Filter in either layout. A second terminal stays unchanged. |
+| Select filters in an 80-column terminal with color disabled | All six shortcuts fit below the header. Brackets mark the selection. Shift + letter shortcuts never switch filters. |
 | Change the delay or close every terminal overnight | Existing runs keep their delay. Catch up on restart. Verify disabled archiving and independent retention. |
 | Two old sessions both contain run #1 and linked retries | New IDs are unique. Counts and log ownership survive restart. A forced migration failure leaves the old history readable. |
