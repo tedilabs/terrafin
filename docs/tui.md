@@ -150,19 +150,23 @@ Press `Esc` to go back without submitting.
 
 1. Use `a`, `d` or `r` on a target. Terrafin reuses matching pending plans and
    prepares missing ones. On the Runs list, `a` opens the original plan group.
+   Use `[` and `]` to move between available plans. Clean, failed and
+   blocked rows have no checkbox. A selected pending plan keeps its place.
 2. Check **This plan** for the focused row and **Selection** for the
    combined impact of the checked plans. The selection calls out deletions
    and forgotten bindings. Exclude any plans that have become unavailable
    before continuing. Highlight a plan and press `Enter`. Read the saved
    plan, including outputs, replacements and warnings. Scroll with arrows,
    `PgUp/PgDn` or `g/G`.
-   A plan can change only outputs even when it shows `+0 ~0 -0`.
+   A pending plan with no resource actions says `state change`. Inspect
+   the saved plan for changes to outputs or refreshed state.
 3. Press `Space` in the plan to include it, or `Esc` to go back without
    including it. `Space` on an inspected row toggles inclusion. Each destroy
    plan, deletion or `forget` count requires typing the displayed phrase and
    confirming with `Tab` then `Enter`. Forgetting leaves the object in place.
 4. Press `Tab` to see **only the included plans**. Check the names, state
-   locations, inputs and counts. Press `Tab` to revise or `Enter` to apply.
+   locations, inputs and counts. Press `Esc` or `Tab` to revise the same
+   selection, or `Enter` to apply. A second `Esc` closes the comparison.
    An unchecked plan stays pending until discarded, invalidated or expired.
 5. Check each result in [Runs](#runs). One workspace can succeed while
    another fails. An expired or changed plan requires a fresh review.
