@@ -96,6 +96,11 @@ func (m *model) draw(s tcell.Screen) {
 			mid = min(c.h-8, max(6, len(rows)+3))
 			if timeline {
 				mid = min(c.h-8, max(8, len(rows)+5))
+				// Keep the legend and at least six lanes before splitting
+				// the timeline. The operator can still open the log with 3.
+				if mid < min(6, len(rows))+5 {
+					mid = c.h - 2
+				}
 			}
 		}
 		idx := m.index(rows, false)
@@ -153,8 +158,8 @@ func (m *model) draw(s tcell.Screen) {
 			}
 			title += " · " + sortName + arrow
 		}
-		if timeline && mid < 6 {
-			title += " · Compact table"
+		if timeline && mid < 6 && current.run != nil {
+			title += " / " + laneIdentity(current.run)
 		} else if timeline {
 			title += "  /  " + m.timelineTitle(rows)
 		}
