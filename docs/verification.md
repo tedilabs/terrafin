@@ -23,14 +23,16 @@ dependencies before the tests start.
 
 `make smoke` builds the executable and drives it through a private tmux socket.
 It starts inside a nested Git directory at 80×24, compares the header to
-`--version`, checks the view and scope in the footer, completes `:modules`,
+`--version`, checks the view and scope in the footer, opens the command menu,
+completes `:modules`,
 checks an offline registry response and two calls grouped into one row,
 opens the scope picker and returns
 to Projects. It checks the empty inventory, marks `dev`, moves to `prod`,
 visits details, edits an empty filter, returns to `:workspaces`, rescans
 and verifies that the plan prompt still names only `dev`.
 It backs out with `Ctrl+C`, clears the mark and plans all three workspaces.
-It checks the default run limit of 10, confirms a shared limit of two,
+It checks the default run limit of 10, edits 20 to 2 with Left and Delete,
+confirms a shared limit of two,
 inspects and includes one plan, then
 verifies the selected and untouched state paths. It detaches, opens
 `--resume` from another directory at 118×29, checks OPEN, the shared limit,
@@ -179,6 +181,7 @@ Each row pairs the observed issue with the follow-up test on the fix.
 | --- | --- | --- |
 | 1 · `0f31656` | Re-entering a filter, rescanning or reopening the list could silently retarget a plan. Small screens hid the project. Explorer advertised an inactive plan key. | Marked dev, moved to prod, edited the empty query, reopened the list and rescanned. Only `dev.tfvars` appeared in the plan prompt. At 38 and 48 columns the project and selection still fit. Empty timelines show `t Table`. |
 | 2 · `78d0229` | Compact challenges hid destructive counts and batch details lost the project. A mixed-input warning vanished before approval and rejection dismissed the comparison. | Verified two distinct dev targets and scroll context at 48×14. Checked `Destroy 2` at 48, 64 and 120 columns. A modified `stage.tfvars` blocked the whole approval. The comparison retained both checks, selected the warned plan and left local state byte-for-byte unchanged. |
+| 3 · `e9a1d1e` | Command matches scrolled off screen and offered impossible state operations. Arrows left the cursor at the end of filters, addresses and challenges. | At 38×9 the last match showed its full name, selected workspace and review key. Local, default and multiple targets explained disabled actions. Verified Korean cursor placement, a corrected address and editing `:parallel` before submission. |
 
 ## Ten terminal test rounds on 2026-12-20
 

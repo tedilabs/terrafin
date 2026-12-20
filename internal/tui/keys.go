@@ -22,6 +22,7 @@ type input struct {
 	marked                    marks
 	matches                   []string
 	choice                    int
+	caret                     caret
 }
 
 // List actions require a full command name. View names may be abbreviated.
@@ -44,6 +45,35 @@ func (m *model) commands() []string {
 	return nil
 }
 
+// Advise before Enter while preserving all live checks in the action handlers.
+func (m *model) commandIssue(cmd string) string {
+	if m.view == runs {
+		return ""
+	}
+	rows := m.selection()
+	if len(rows) == 0 {
+		return "Select a target first"
+	}
+	switch cmd {
+	case "delete-workspace", "unlock":
+		if len(rows) != 1 {
+			return "Select one workspace"
+		}
+		t := rows[0].target
+		if cmd == "delete-workspace" && (t.Current || t.Workspace == "default") {
+			return "Current or default workspace"
+		}
+		if cmd == "unlock" && !t.Hosted() && t.Backend != "s3" {
+			return "Remote state only"
+		}
+	case "forget":
+		if len(rows) != 1 {
+			return "Select one binding"
+		}
+	}
+	return ""
+}
+
 func (m *model) matches(value string) []string {
 	var result []string
 	value = strings.ToLower(value)
@@ -57,7 +87,7 @@ func (m *model) matches(value string) []string {
 		result = append(result, "parallel")
 	}
 	for _, cmd := range m.commands() {
-		if strings.HasPrefix(cmd, value) {
+		if strings.HasPrefix(cmd, value) && m.commandIssue(cmd) == "" {
 			result = append(result, cmd)
 		}
 	}
@@ -129,16 +159,19 @@ func (m *model) edit(e *tcell.EventKey) {
 			}
 			choices := m.matches(i.value)
 			if len(choices) != 1 {
+				if cmd := strings.ToLower(i.value); slices.Contains(m.commands(), cmd) {
+					m.notice(m.commandIssue(cmd))
+					m.input = nil
+				}
 				return
 			}
 			if choices[0] == "parallel" {
-				i.value = "parallel "
-				i.matches = nil
+				i.value, i.caret, i.matches = "parallel ", 0, nil
 				return
 			}
 			if slices.Contains(m.commands(), choices[0]) {
 				if !strings.EqualFold(i.value, choices[0]) {
-					i.value, i.matches = choices[0], nil
+					i.value, i.caret, i.matches = choices[0], 0, nil
 					return
 				}
 				m.input = nil
@@ -155,7 +188,7 @@ func (m *model) edit(e *tcell.EventKey) {
 		}
 		m.input = nil
 		return
-	case tcell.KeyTab, tcell.KeyBacktab:
+	case tcell.KeyTab, tcell.KeyBacktab, tcell.KeyDown, tcell.KeyUp:
 		if i.prefix != ':' {
 			return
 		}
@@ -167,28 +200,19 @@ func (m *model) edit(e *tcell.EventKey) {
 		if n == 0 {
 			return
 		}
-		if e.Key() == tcell.KeyBacktab {
+		if e.Key() == tcell.KeyBacktab || e.Key() == tcell.KeyUp {
 			i.choice = (max(0, i.choice) + n - 1) % n
 		} else {
 			i.choice = (i.choice + 1) % n
 		}
-		i.value = i.matches[i.choice]
+		i.value, i.caret = i.matches[i.choice], 0
 		if i.value == "parallel" {
 			i.value += " "
 		}
 		return
-	case tcell.KeyCtrlU:
-		i.value = ""
-	case tcell.KeyBackspace, tcell.KeyBackspace2:
-		chars := []rune(i.value)
-		if len(chars) > 0 {
-			i.value = string(chars[:len(chars)-1])
-		}
-	case tcell.KeyRune:
-		if unicode.IsPrint(e.Rune()) {
-			i.value += string(e.Rune())
-		}
-	default:
+	}
+	before := i.value
+	if !i.caret.edit(&i.value, e) || before == i.value {
 		return
 	}
 	i.matches = nil

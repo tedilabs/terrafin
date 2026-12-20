@@ -42,11 +42,17 @@ open [Runs](#runs) first. Use `:projects` for your own checkout.
   `Ctrl+D` and `Ctrl+U` move down and up half a page. `PgDn` and `PgUp`
   move a full page. Use the same motions in help, log and review panels.
 - Type `:wo`, press `Tab` to complete `:workspaces` and press `Enter`.
-  Cycle matches with `Tab` or `Shift+Tab`. From a run, `:workspaces` takes
-  you to its project and workspace.
+  Cycle matches with `Tab` and `Shift+Tab` or the down and up arrows.
+  The menu follows the highlighted command. From a run, `:workspaces`
+  takes you to its project and workspace.
 - Press `/` and type a case-insensitive substring. `Enter` keeps the filter.
   `Esc` cancels editing. With the list focused, `Esc` clears marks first,
-  then a saved filter. `Ctrl+U` clears input while typing.
+  then a saved filter.
+- In the command bar, a filter, an address or a confirmation field, use
+  `Left`, `Right`, `Home` and `End` to move the cursor. `Backspace` removes
+  the previous character. `Delete` removes the next one. `Ctrl+W` deletes
+  the previous word and `Ctrl+U` clears the field. Use `PgUp` and `PgDn`
+  for the surrounding text while editing a confirmation.
 - `Esc` or `Ctrl+C` backs out of the innermost dialog, picker or text field.
   `q` closes an overlay, or enters a literal letter when typing. At the main
   screen, `q` or `Ctrl+C` detaches. Cancel a run explicitly with `c` in Runs.
@@ -75,7 +81,11 @@ both table and timeline views.
 | `f` | `:fmt` | Projects or Workspaces |
 | `1 h p` | `:projects`, select the project, then `p` | Plan every workspace in a project |
 
-Focus the list with `2` before using a Terraform command. Type `:for` in
+Focus the list with `2` before using a Terraform command. Completions
+follow the marked targets, or the cursor when there are no marks. For
+example, `:unlock` requires one remote workspace or a reported S3 lock.
+An unavailable command explains its requirements. The backend still
+checks the current target and state before a write. Type `:for` in
 State, then press `Tab` to complete `:forget`. Check the command and
 press `Enter` to prepare the preview. On a partial action name, `Enter`
 only completes a unique match. The final write requires separate approval.
