@@ -47,6 +47,22 @@ func TestRescanUsesNewCatalog(t *testing.T) {
 	}
 }
 
+func TestRemovedProjectDoesNotTurnTypingIntoActions(t *testing.T) {
+	m := sample()
+	typeText(m, "j /de")
+	fresh := m.snap
+	fresh.Catalog.Projects = fresh.Catalog.Projects[1:]
+	m.scanned(d.Response{Snapshot: fresh}, nil)
+	typeText(m, "p")
+	if m.view != projects || m.input == nil || m.dialog != nil || m.filter != "p" {
+		t.Fatal("rescan must keep keystrokes in the filter")
+	}
+	press(m, tcell.KeyEsc)
+	if m.filter != "" || len(m.marked) > 0 {
+		t.Fatal("marks leaked into another view")
+	}
+}
+
 func TestDiscoveryRecoveryHints(t *testing.T) {
 	m := sample()
 	delete(m.snap.Workspaces, m.root)
@@ -64,7 +80,7 @@ func TestDiscoveryRecoveryHints(t *testing.T) {
 	for _, view := range []string{projects, workspaces, runs} {
 		m.view = view
 		v := render(t, m, 80, 24)
-		if strings.Count(v, "No matches") != 1 || !strings.Contains(v, "Clear filter") || strings.Contains(v, "p Plan") || strings.Contains(v, "t Timeline") {
+		if strings.Count(v, "No matches") != 1 || !strings.Contains(v, "Clear filter") || strings.Contains(v, "p Plan") || strings.Contains(v, "t Timeline") != (view == runs) {
 			t.Fatal(v)
 		}
 	}

@@ -167,8 +167,21 @@ func (m *model) draw(s tcell.Screen) {
 		st := border
 		if m.view == workspaces && m.root != "" {
 			if p, ok := m.snap.Project(m.root); ok {
-				if room := c.w - split - 11 - width(title); room > 3 {
-					title = title[:contextAt] + "  /  " + tail(m.projectName(p.Path), room) + title[contextAt:]
+				project := m.projectName(p.Path)
+				if room := c.w - split - 11 - width(title); room >= min(12, width(project)) {
+					title = title[:contextAt] + "  /  " + tail(project, room) + title[contextAt:]
+				} else {
+					// Keep the project and marks ahead of optional inventory totals.
+					label := title[:contextAt]
+					if width(label)+width(project)+3 > c.w-split-6 {
+						label = strings.Replace(label, "Workspaces", "WS", 1)
+					}
+					room := c.w - split - 9 - width(label)
+					query := ""
+					if m.filter != "" {
+						query = clip("  /"+m.filter, room-min(8, width(project)))
+					}
+					title = label + " / " + tail(project, room-width(query)) + query
 				}
 			}
 		}

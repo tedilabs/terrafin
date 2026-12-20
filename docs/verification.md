@@ -27,7 +27,8 @@ It starts inside a nested Git directory at 80×24, compares the header to
 checks an offline registry response and two calls grouped into one row,
 opens the scope picker and returns
 to Projects. It checks the empty inventory, marks `dev`, moves to `prod`,
-visits details and verifies that the plan prompt still names only `dev`.
+visits details, edits an empty filter, returns to `:workspaces`, rescans
+and verifies that the plan prompt still names only `dev`.
 It backs out with `Ctrl+C`, clears the mark and plans all three workspaces.
 It checks the default run limit of 10, confirms a shared limit of two,
 inspects and includes one plan, then
@@ -166,6 +167,17 @@ reviews stayed open. The [timeline](images/timeline.png) uses six local
 `terraform_data` applies with short provisioner delays and a shared limit
 of two. At capture time three had succeeded, two were running and one
 was queued. All six finished.
+
+## Terminal reviews on 2026-12-21
+
+A Terraform reviewer and a terminal UX reviewer each operated the listed
+build through tmux in separate temporary homes. Fixtures used local state,
+fictional projects and Terraform's built-in `terraform_data` resource.
+Each row pairs the observed issue with the follow-up test on the fix.
+
+| Round and input build | What the reviewers found | What changed and how we checked it |
+| --- | --- | --- |
+| 1 · `0f31656` | Re-entering a filter, rescanning or reopening the list could silently retarget a plan. Small screens hid the project. Explorer advertised an inactive plan key. | Marked dev, moved to prod, edited the empty query, reopened the list and rescanned. Only `dev.tfvars` appeared in the plan prompt. At 38 and 48 columns the project and selection still fit. Empty timelines show `t Table`. |
 
 ## Ten terminal test rounds on 2026-12-20
 

@@ -38,7 +38,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("→ l", "Expand a project or open a workspace")
 		add("← h", "Collapse a project or move to its parent")
 		add("Esc", "Return to the list")
-		add("2", "Return to the list for Terraform actions")
+		add("2", "Restore the previous list selection for actions")
 		add("Ctrl+L", "Reload workspaces for this project")
 	case m.view == modules:
 		if m.modules.choosing {
@@ -97,6 +97,11 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("x", "Toggle plan, apply and destroy, then Enter")
 		add("0", "Reset quick filters and keep text and sort")
 		if !hasRow {
+			if m.timeline {
+				add("t", "Return to the run table")
+			} else {
+				add("t", "Switch to the timeline")
+			}
 			add("/", "Search within these quick filters")
 			if m.filter != "" {
 				add("Esc", "Clear the list filter")

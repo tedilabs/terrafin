@@ -56,8 +56,8 @@ open [Runs](#runs) first. Use `:projects` for your own checkout.
   on disk, reload before starting more work. If discovery reports a
   blocked project, correct the configuration and press `Ctrl+R` once.
   The Workspaces view reloads the repaired project. If the project has
-  disappeared, Terrafin returns to the updated Projects list. Rescanning
-  clears marks. `Ctrl+W` remains a reload alias.
+  disappeared, Terrafin returns to the updated Projects list. `Ctrl+W`
+  remains a reload alias.
 
 ### Commands and shortcut changes
 
@@ -218,11 +218,15 @@ Selection panel separates the row you are browsing from the targets of
 the next action. A marked workspace always gets a scope check before
 planning, even when only one workspace is marked.
 
-Moving between panels preserves the marks. Press `Esc` in details or the
-explorer to return to the list with the same targets. Accepting a changed
-list filter or switching views clears marks. Cancel an edit with `Esc` or
-`Ctrl+C` to restore the prior
-filter, cursor and marks. If a reload removes or changes a marked target,
+Moving between panels, rescanning and returning to the same list keep
+the marked identities. A compact workspace title keeps the project name
+visible ahead of inventory totals. In the explorer, `2` restores the
+previous list selection and `Enter` browses the highlighted node.
+
+Cancel a filter edit with `Esc` or `Ctrl+C` to restore the prior filter,
+cursor and marks. Re-entering the same query also restores the selection.
+A changed query warns how many marks `Enter` will clear. Switching to a
+different view clears the marks. If a reload removes or changes a marked target,
 the batch stops before submission. Press `Esc` to clear it and select
 again, or `Ctrl+A` to choose the current visible set.
 

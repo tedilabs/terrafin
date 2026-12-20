@@ -67,7 +67,14 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 			if _, opened := s.Workspaces[p.Path]; !opened {
 				enter = "Enter  Load workspaces and check state"
 			}
-			lines = append(lines, "", enter, "p      Check the scope and plan all workspaces")
+			switch m.focus {
+			case list:
+				lines = append(lines, "", enter, "p      Check the scope and plan all workspaces")
+			case explorer:
+				lines = append(lines, "", enter, "2      Restore previous list focus")
+			case preview:
+				lines = append(lines, "", "Esc    Return to the list")
+			}
 		}
 		if s.Catalog.Warning != "" {
 			lines = append(lines, s.Catalog.Warning)
@@ -260,7 +267,10 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		x := c.put(1, y, 1, string(in.prefix), teal.Bold(true).Background(surface))
 		x = c.put(x, y, c.w-4, tail(in.value, c.w-4), bright.Background(surface))
 		c.ShowCursor(x, y+c.top)
-		if in.prefix == '/' && in.previous != "" {
+		if len(in.marked) > 0 && !strings.EqualFold(in.previous, in.value) {
+			hint := "Enter clears " + countLabel(len(in.marked), "mark") + " · Esc restores"
+			c.put(x+3, y, c.w-x-4, hint, amber.Background(surface))
+		} else if in.prefix == '/' && in.previous != "" {
 			c.put(x+3, y, c.w-x-4, "Ctrl+U Clear · Enter Keep · Esc Cancel", muted.Background(surface))
 		}
 		if in.prefix == ':' {
@@ -349,6 +359,18 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		}
 		return
 	}
+	if m.focus == list && r.kind == "" && m.view == runs {
+		mode := "Timeline"
+		if m.timeline {
+			mode = "Table"
+		}
+		if m.filter != "" {
+			keys("Esc", "Clear filter", "t", mode, "/", "Edit filter")
+		} else {
+			keys("0", "Reset filters", "t", mode, "w", "Time", "x", "Action", "/", "Filter", ":", "Views")
+		}
+		return
+	}
 	if m.focus == list && r.kind == "" && m.filter != "" {
 		keys("Esc", "Clear filter", "/", "Edit filter")
 		return
@@ -364,9 +386,6 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			return
 		case m.view == workspaces && r.kind == "":
 			keys("Ctrl+L", "Reload", "Ctrl+R", "Rescan", ":", "Views")
-			return
-		case m.view == runs && r.kind == "":
-			keys("0", "Reset filters", "w", "Time", "x", "Action", "/", "Filter", ":", "Views")
 			return
 		}
 	}
