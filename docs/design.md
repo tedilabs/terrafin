@@ -179,7 +179,7 @@ point for comparing **all** its workspaces.
 
 | Area | Scope |
 | --- | --- |
-| Explorer | Project tree, workspace reload, counts, filtering and selection |
+| Explorer | Browse the project tree, see counts and reload names. Start Terraform actions from the focused list |
 | Commands | Init, upgrade, fmt, validate, workspace `.tfvars`, plans and applies |
 | State | Inspect, move, forget, target and [plan a replacement](https://developer.hashicorp.com/terraform/cli/commands/taint) |
 | Runs | Groups, logs, follow, cancel and retry |

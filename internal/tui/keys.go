@@ -339,11 +339,8 @@ func (m *model) setFocus(next pane) {
 	if next == explorer && len(m.snap.Catalog.Projects) == 0 {
 		next = list
 	}
-	if next != m.focus {
-		if next == explorer {
-			m.followTarget()
-		}
-		m.marked = nil
+	if next == explorer && next != m.focus {
+		m.followTarget()
 	}
 	if next == preview && m.view == runs {
 		if r, ok := m.current(false); ok {
@@ -363,10 +360,10 @@ func (m *model) escape() {
 		m.help = false
 	case m.view == runs && m.focus == preview && m.logFilter != "":
 		m.logFilter = ""
-	case len(m.marked) > 0:
-		m.marked = nil
 	case m.focus != list:
 		m.setFocus(list)
+	case len(m.marked) > 0:
+		m.marked = nil
 	case m.filter != "":
 		m.filter = ""
 	case m.view == modules && m.modules.choosing:
@@ -413,6 +410,12 @@ func (m *model) key(e *tcell.EventKey) {
 		return
 	}
 	k, ch := e.Key(), e.Rune()
+	// Keep dedicated Ctrl shortcuts and Backtab, but never turn a modified
+	// character, Tab or Enter into a plain command or approval.
+	if k == tcell.KeyRune && e.Modifiers()&tcell.ModCtrl != 0 ||
+		(k == tcell.KeyEnter || k == tcell.KeyTab) && e.Modifiers() != 0 {
+		return
+	}
 	if m.w < 38 || m.h < 9 {
 		if !m.paste && (k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q') {
 			m.quit = true
@@ -634,6 +637,9 @@ func (m *model) showJump() {
 
 func (m *model) expand(open bool) {
 	if m.focus != explorer {
+		if open && m.focus == preview {
+			return
+		}
 		if open {
 			if r, ok := m.current(false); ok {
 				m.open(r)

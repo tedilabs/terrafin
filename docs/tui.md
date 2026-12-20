@@ -56,7 +56,10 @@ open [Runs](#runs) first. Use `:projects` for your own checkout.
 The explorer opens as a drawer on narrow screens, in Projects and Modules, in a
 single project's workspace list and on the run timeline. It follows the
 focused target. Press `1` then `h` from a workspace to select its parent
-project. On short screens, press `3` to give the log the main panel.
+project. The explorer is for navigation. Press `Enter` to browse a project
+or workspace, or `2` to return to the list. Start Terraform actions from
+the list. To plan the whole project, select it in `:projects` and press
+`p`. On short screens, press `3` to give the log the main panel.
 Navigation needs 38×9. Review needs at least 48×14 and may ask for
 more rows to show a long confirmation.
 Set `NO_COLOR=1` to rely on text and symbols alone.
@@ -171,8 +174,10 @@ Selection panel separates the row you are browsing from the targets of
 the next action. A marked workspace always gets a scope check before
 planning, even when only one workspace is marked.
 
-Accepting a changed list filter, changing focus or switching views
-clears marks. Cancel an edit with `Esc` or `Ctrl+C` to restore the prior
+Moving between panels preserves the marks. Press `Esc` in details or the
+explorer to return to the list with the same targets. Accepting a changed
+list filter or switching views clears marks. Cancel an edit with `Esc` or
+`Ctrl+C` to restore the prior
 filter, cursor and marks. If a reload removes or changes a marked target,
 the batch stops before submission. Press `Esc` to clear it and select
 again, or `Ctrl+A` to choose the current visible set.

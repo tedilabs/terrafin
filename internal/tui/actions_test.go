@@ -114,11 +114,12 @@ func TestProjectScopeAndSelection(t *testing.T) {
 			helper(req, reply)
 		}
 	}
-	typeText(m, "/dev")
+	typeText(m, ":projects")
 	press(m, tcell.KeyEnter)
-	// The explorer follows dev. Move to its parent for a project-wide plan.
-	typeText(m, "1hp")
-	if m.dialog == nil || !strings.Contains(m.dialog.scope, "3 hidden") || !strings.Contains(m.dialog.body, "prod") {
+	typeText(m, "/network")
+	press(m, tcell.KeyEnter)
+	typeText(m, "p")
+	if m.dialog == nil || !strings.Contains(m.dialog.scope, "All 4 workspaces") || !strings.Contains(m.dialog.body, "prod") {
 		t.Fatal(m.dialog)
 	}
 	press(m, tcell.KeyEnter)
