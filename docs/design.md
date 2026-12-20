@@ -218,10 +218,11 @@ during search, command entry, help and confirmation. Put the view name at
 the far left. The right side shows the total retained run count, open
 issues, reviews, queued and running jobs, and the shared limit. Show only
 nonzero counts for checks, failures, reviews and the queue. Use compact
-labels as space runs out. Leave the header for navigation and location.
+labels as space runs out. Use the header for location and shortcuts. Show view
+commands when the operator presses `:`.
 
 ```text
- terrafin  All projects  :projects :workspaces :modules [:runs]  ? Keys q Detach
+ terrafin  All projects                                / Find  ? Keys  q Detach
  Quick Filter   4 ALL   [5 OPEN]   6 ARCHIVED   7 ACTIVE   8 REVIEW   9 ISSUES
 
     RUN    GROUP   TARGET              ACTION    STATUS        ELAPSED

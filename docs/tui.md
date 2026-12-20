@@ -4,10 +4,10 @@
 
 Terrafin borrows panel navigation from [lazygit](https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md)
 and commands and filters from [k9s](https://k9scli.io/topics/commands/).
-The top row shows your location and view commands. Look at the far left
-of the bottom bar for **PROJECTS**, **WORKSPACES**, **MODULES**,
-**STATE** or **RUNS**.
-The right side reports shared activity even as you filter or open a dialog.
+The top row shows your location and shortcuts. Press `:` to see view
+commands. The bottom bar names the current view on the left. **Shared**
+on the right counts runs across all terminals, even when a filter or
+project narrows the list. The parallel limit applies to that same queue.
 The row above it contains shortcuts, prompts and notices.
 
 ## Navigate
