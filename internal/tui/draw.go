@@ -40,7 +40,7 @@ func (m *model) draw(s tcell.Screen) {
 		m.helpPanel(c)
 		return
 	}
-	if m.view == runs {
+	if m.view == runs && m.focus == list {
 		n := m.quickBar(c)
 		c.top += n
 		c.h -= n
@@ -73,11 +73,7 @@ func (m *model) draw(s tcell.Screen) {
 		}
 	}
 	if split > 0 {
-		st := border
-		if m.focus == explorer {
-			st = teal
-		}
-		c.box(0, 1, split+1, c.h-2, "1 Explorer", st)
+		c.pane(0, 1, split+1, c.h-2, "1 Explorer", m.focus == explorer)
 		m.tree(c, split)
 	}
 	if drawer && split < c.w-1 {
@@ -179,7 +175,6 @@ func (m *model) draw(s tcell.Screen) {
 		if m.view == stateView && !m.state.stale && m.state.cache != "" {
 			title += " · " + m.state.cache
 		}
-		st := border
 		if m.view == workspaces && m.root != "" {
 			if p, ok := m.snap.Project(m.root); ok {
 				project := m.projectName(p.Path)
@@ -200,10 +195,7 @@ func (m *model) draw(s tcell.Screen) {
 				}
 			}
 		}
-		if m.focus == list {
-			st = teal
-		}
-		c.box(split, 1, c.w-split, mid, title, st)
+		st := c.pane(split, 1, c.w-split, mid, title, m.focus == list)
 		if split > 0 {
 			c.put(split, 1, 1, "┬", st)
 		}
@@ -487,12 +479,7 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 		ty := y + k - start
 		bg := ocean
 		if idx == k && m.focus != explorer {
-			bg = surface
-			if m.focus == list {
-				bg = selected
-			}
-			c.fill(x, ty, w, base.Background(bg))
-			c.put(x+1, ty, 1, "›", teal.Background(bg).Bold(true))
+			bg = c.selectedRow(x, ty, w, m.focus == list)
 		}
 		if r.kind == runs && m.quick == allRuns && !r.run.Open() {
 			c.put(x+2, ty, 1, "A", muted.Bold(true).Background(bg))

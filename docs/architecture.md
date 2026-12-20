@@ -148,6 +148,12 @@ Build [an argument vector](https://pkg.go.dev/os/exec), isolating externally
 injected CLI arguments, workspace and data directory settings and debugging
 flags. Supply validated `-target` or `-replace` only at planning time.
 
+Strip `TERRAFIN_NERD_FONT`, `NO_COLOR` and `COLORTERM` from the normalized
+environment used by Terraform and its helpers before computing the review
+fingerprint. Changing these client preferences leaves the child inputs
+identical. Variable values, cloud profiles, credential helper settings and
+Terraform CLI configuration still participate in the checks.
+
 [Approval](adr/0005-saved-plan-review.md) requires inspection of the same run
 revision by this connection. Before enqueueing the group, validate the
 acting terminal's credentials and execution inputs, the source and the

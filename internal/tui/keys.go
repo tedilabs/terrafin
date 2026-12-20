@@ -316,7 +316,7 @@ func (m *model) needsLoad(r *core.Run) bool {
 // recorded directory and reload it with this connection's credentials.
 func (m *model) openRecorded(r *core.Run, next func()) {
 	parent := m.dialog
-	body := fmt.Sprintf("#%d · %s\n%s\n\nRead this checkout and load workspaces with this terminal's credentials.", r.ID, r.Action, m.target(r.Job))
+	body := fmt.Sprintf("#%d · %s\n%s\n\nRead this checkout and load its workspaces.", r.ID, r.Action, m.target(r.Job))
 	m.confirm("Open recorded project", body, "Load project", false, func(string) {
 		m.dialog = parent
 		wait := m.progress("Loading project")
@@ -347,6 +347,7 @@ func (m *model) openRecorded(r *core.Run, next func()) {
 			})
 		})
 	})
+	m.dialog.scope = "Uses this terminal's credentials"
 }
 
 func (m *model) open(r row) {

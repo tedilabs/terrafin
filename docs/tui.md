@@ -100,7 +100,9 @@ the list. To plan the whole project, select it in `:projects` and press
 `p`. On short screens, press `3` to give the log the main panel.
 Navigation needs 38×9. Review needs at least 48×14 and may ask for
 more rows to show a long confirmation.
-Set `NO_COLOR=1` to rely on text and symbols alone.
+With `NO_COLOR=1`, `▶` marks the pane that receives keys. The active row
+has a `›` marker. A dot beside a row keeps your place while you read
+details. Focused confirmation buttons use reverse video.
 
 ### Read the status bar
 
@@ -332,7 +334,9 @@ you filter the table to `/stage`. The panel title counts matching rows.
 
 Press `2` to focus the list. The **Quick Filter** row below the header
 works in both the table and timeline, even when there are no matches.
-Brackets mark selections. Each terminal starts with OPEN and no other filters.
+It hides while you read a log or browse the explorer. Press `2` to
+bring it back with your selections intact. Brackets mark selections.
+Each terminal starts with OPEN and no other filters.
 
 | Group | Selection | Keys |
 | --- | --- | --- |
@@ -475,6 +479,10 @@ first terminal's explorer, search, selection and pending dialogs untouched.
   Including it may prompt to load the project. A changed source, environment,
   credential or saved plan can invalidate approval. A competing approval
   cannot apply the same plan twice. Recheck any stale confirmation.
+- Color and font settings can differ between terminals. If the execution
+  environment or credentials changed, `Review kept` means the batch did
+  not start. Return to the original environment and inspect the pending
+  plan before it expires. To change inputs, discard it and plan again.
 - Press `q` to leave. Other terminals stay connected. Starting again
   resets your local cursor and filters to the defaults. The old `:sessions`
   command redirects to `:runs`.

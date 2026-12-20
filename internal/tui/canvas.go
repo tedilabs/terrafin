@@ -55,7 +55,11 @@ func (c canvas) style(st tcell.Style) tcell.Style {
 		return st
 	}
 	_, bg, attrs := st.Decompose()
-	return tcell.StyleDefault.Attributes(attrs).Reverse(bg == selected)
+	plain := tcell.StyleDefault.Attributes(attrs)
+	if bg == selected {
+		return plain.Reverse(true)
+	}
+	return plain
 }
 
 func safe(s string) string {
@@ -154,6 +158,28 @@ func (c canvas) rule(x, y, n int, st tcell.Style) {
 		c.put(x, y, n, strings.Repeat("─", n), st)
 	}
 }
+func (c canvas) selectedRow(x, y, w int, focused bool) tcell.Color {
+	bg, mark, style := surface, "·", muted
+	if focused {
+		bg, mark, style = selected, "›", teal.Bold(true)
+	}
+	c.fill(x, y, w, base.Background(bg))
+	c.put(x+1, y, 1, mark, style.Background(bg))
+	return bg
+}
+
+func (c canvas) pane(x, y, w, h int, title string, focused bool) tcell.Style {
+	st := border
+	if focused {
+		st = teal
+	}
+	c.box(x, y, w, h, title, st)
+	if c.plain && focused {
+		c.put(x+1, y, 1, "▶", bright)
+	}
+	return st
+}
+
 func (c canvas) box(x, y, w, h int, title string, st tcell.Style) {
 	if w < 3 || h < 2 {
 		return
@@ -175,7 +201,7 @@ func (c canvas) box(x, y, w, h int, title string, st tcell.Style) {
 	if st == border {
 		st = muted
 	}
-	c.put(x+2, y, w-4, " "+title+" ", st.Bold(true))
+	c.put(x+2, y, w-4, " "+title+" ", st.Bold(!c.plain || st != muted))
 }
 func (c canvas) keys(x, y, n int, pairs ...string) {
 	right := x + n

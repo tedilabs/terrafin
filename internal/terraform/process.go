@@ -51,6 +51,10 @@ func (r Runner) environment(ws, dir string, hosted bool) []string {
 		switch name {
 		case "TERRAFIN_MAX_PARALLEL", "TERRAFIN_LOG_RETENTION_DAYS", "TERRAFIN_ARCHIVE_AFTER", "TERRAFIN_LOCK_TIMEOUT":
 			continue
+		case "TERRAFIN_NERD_FONT", "NO_COLOR", "COLORTERM":
+			// Keep client display preferences out of both the child process
+			// and the environment checked at approval.
+			continue
 		case "TF_CLI_CONFIG_FILE":
 			if r.get(name) != "" {
 				env = append(env, name+"="+r.cliFiles()[0])
