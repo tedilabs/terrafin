@@ -135,8 +135,13 @@ A review can instead end as `stale`, `expired` or `canceled`.
 - On daemon restart, in-flight work becomes `interrupted`. A child process
   can outlive its owner. The core leaves uncertain directories in place
   and blocks conflicting work except state reads and manual unlock until
-  [reconciliation](tui.md#reconcile-an-interrupted-run). Queued work loses
-  its environment and is canceled. Pending reviews expire.
+  [reconciliation](tui.md#reconcile-an-interrupted-run). An interrupted
+  read-only state inspection stays in history but does not block a later
+  project plan. The daemon also corrects older inspection records once,
+  preserving work directories and timestamps. A backup, an unexpected
+  recovery path, an unreadable tree or a staged `errored.tfstate` keeps
+  the block in place. Queued work loses its environment and is canceled.
+  Pending reviews expire.
 
 ## State and recovery
 
