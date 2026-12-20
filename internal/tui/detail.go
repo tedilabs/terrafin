@@ -55,6 +55,9 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		}
 		if p.Problem != "" {
 			lines = append(lines, field("Blocked", p.Problem))
+			if !m.snap.ReadOnly {
+				lines = append(lines, "Fix the configuration, then press Ctrl+R to rescan")
+			}
 		}
 		if m.issues[p.Path] != "" {
 			lines = append(lines, m.issues[p.Path])
@@ -196,7 +199,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 	}
 }
 
-func (m *model) footer(c canvas) {
+func (m *model) footer(c canvas, r row) {
 	y := c.h - 1
 	if m.input != nil {
 		in := m.input
@@ -286,6 +289,23 @@ func (m *model) footer(c canvas) {
 		}
 		return
 	}
+	if m.focus == list && r.kind == "" && m.filter != "" {
+		keys("Esc", "Clear filter", "/", "Edit filter")
+		return
+	}
+	if m.focus == list && !m.snap.ReadOnly && len(m.marked) == 0 {
+		switch {
+		case m.view == projects && (r.kind == "" || r.project.Problem != ""), m.view == workspaces && m.blockedRoot():
+			keys("Ctrl+R", "Rescan", ":", "Views")
+			return
+		case m.view == workspaces && r.kind == "":
+			keys("Ctrl+W", "Reload", "Ctrl+R", "Rescan", ":", "Views")
+			return
+		case m.view == runs && r.kind == "":
+			keys(":workspaces", "Choose a target", ":projects", "Browse")
+			return
+		}
+	}
 	if m.view == sessions {
 		if c.top == 0 {
 			keys("Enter", "History", "/", "Filter", ":", "Views", "3", "Details")
@@ -308,7 +328,7 @@ func (m *model) footer(c canvas) {
 			}
 			pairs = []string{"t", "Table", "[ ]", "Group", "*", scope, "3", "Log"}
 		}
-		if r, ok := m.current(false); ok && !m.snap.ReadOnly {
+		if r.kind == runs && !m.snap.ReadOnly {
 			switch {
 			case r.run.Unresolved:
 				pairs = append(pairs, "!", "Check")
@@ -381,10 +401,8 @@ func (m *model) footer(c canvas) {
 		if m.view == projects {
 			plan = "Plan all"
 			action = "Browse"
-			if r, ok := m.current(false); ok && len(m.marked) == 0 {
-				if n := m.workspaceCount(r); n > 0 {
-					plan += fmt.Sprintf(" %d", n)
-				}
+			if n := m.workspaceCount(r); n > 0 {
+				plan += fmt.Sprintf(" %d", n)
 			}
 		}
 		pairs := []string{"Enter", action, "Space", "Select", "p", plan, "a", "Review", "Ctrl+W", "Reload"}

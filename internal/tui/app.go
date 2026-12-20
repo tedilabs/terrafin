@@ -47,6 +47,7 @@ type model struct {
 	history             string
 	polling, pollRecent bool
 	scan                bool
+	scanID              uint64
 	loading             map[string]bool
 	issues              map[string]string
 
@@ -373,12 +374,20 @@ func (m *model) load(root string) {
 		return
 	}
 	p, ok := m.snap.Session.Project(root)
-	if !ok || p.Problem != "" {
+	if !ok {
+		return
+	}
+	if p.Problem != "" {
+		m.notice("Fix the configuration, then press Ctrl+R to rescan")
 		return
 	}
 	m.loading[root] = true
+	scanID := m.scanID
 	delete(m.issues, root)
 	m.send(d.Request{Op: d.Load, Root: root}, func(_ d.Response, err error) {
+		if scanID != m.scanID {
+			return
+		}
 		delete(m.loading, root)
 		if err != nil {
 			m.issues[root] = err.Error()
@@ -394,18 +403,43 @@ func (m *model) rescan() {
 	}
 	m.scan = true
 	m.send(d.Request{Op: d.Rescan}, func(_ d.Response, err error) {
-		m.scan = false
 		if err != nil {
+			m.scan = false
 			m.warn(err)
 			return
 		}
-		m.issues = map[string]string{}
-		m.expanded = map[string]bool{}
-		m.notice("Projects reloaded")
-		m.refresh()
-		if m.view == workspaces {
-			m.expanded[m.root] = true
-			m.load(m.root)
-		}
+		// A periodic poll may still carry the pre-scan catalog.
+		m.send(d.Request{Op: d.Snapshot}, m.scanned)
 	})
+}
+
+func (m *model) scanned(out d.Response, err error) {
+	m.scan = false
+	if err != nil {
+		m.warn(err)
+		return
+	}
+	m.scanID++
+	clear(m.loading)
+	clear(m.issues)
+	clear(m.expanded)
+	if m.history != "" {
+		return
+	}
+	m.setSnapshot(out.Snapshot)
+	m.marked = nil
+	m.notice("Projects reloaded")
+	if m.view != workspaces {
+		return
+	}
+	_, found := m.snap.Session.Project(m.root)
+	if !found {
+		m.notice("Project no longer found · returned to Projects")
+		m.root = ""
+		delete(m.cursor, workspaces)
+		m.switchTo(projects)
+		return
+	}
+	m.expanded[m.root] = true
+	m.load(m.root)
 }

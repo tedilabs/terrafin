@@ -1,0 +1,71 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v2"
+	d "github.com/tedilabs/terrafin/internal/daemon"
+	"github.com/tedilabs/terrafin/internal/project"
+)
+
+func TestRescanUsesNewCatalog(t *testing.T) {
+	for _, removed := range []bool{false, true} {
+		m := sample()
+		m.snap.Session.All = true
+		fresh := m.snap
+		fresh.Session.Catalog.Projects = append([]project.Project{}, m.snap.Session.Catalog.Projects...)
+		if removed {
+			fresh.Session.Catalog.Projects = fresh.Session.Catalog.Projects[1:]
+		} else {
+			m.snap.Session.Catalog.Projects[0].Problem = "invalid main.tf"
+		}
+		m.polling = true // A regular poll is already in flight.
+		loads := 0
+		var complete func(d.Response, error)
+		m.send = func(r d.Request, reply func(d.Response, error)) {
+			switch r.Op {
+			case d.Rescan:
+				reply(d.Response{}, nil)
+			case d.Snapshot:
+				complete = reply
+			case d.Load:
+				loads++
+			}
+		}
+		press(m, tcell.KeyCtrlR)
+		if complete == nil || loads != 0 {
+			t.Fatal("rescan must wait for its own fresh snapshot")
+		}
+		complete(d.Response{Snapshot: fresh}, nil)
+		if removed && (m.view != projects || m.root != "" || loads != 0) {
+			t.Fatal("reloaded a removed root")
+		}
+		if !removed && (m.view != workspaces || loads != 1) {
+			t.Fatal("repaired project was not loaded")
+		}
+	}
+}
+
+func TestDiscoveryRecoveryHints(t *testing.T) {
+	m := sample()
+	delete(m.snap.Session.Workspaces, m.root)
+	m.snap.Session.Catalog.Projects[0].Problem = "invalid main.tf"
+	for _, size := range [][2]int{{80, 24}, {120, 32}} {
+		for _, view := range []string{projects, workspaces} {
+			m.view = view
+			v := render(t, m, size[0], size[1])
+			if strings.Count(v, "invalid main.tf") != 1 || !strings.Contains(v, "Ctrl+R") || strings.Contains(v, "p Plan") || strings.Contains(v, "d Destroy") {
+				t.Fatal(v)
+			}
+		}
+	}
+	m.filter = "nothing"
+	for _, view := range []string{projects, workspaces, runs} {
+		m.view = view
+		v := render(t, m, 80, 24)
+		if strings.Count(v, "No matches") != 1 || !strings.Contains(v, "Clear filter") || strings.Contains(v, "p Plan") || strings.Contains(v, "t Timeline") {
+			t.Fatal(v)
+		}
+	}
+}

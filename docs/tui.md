@@ -34,7 +34,11 @@ workspace when available. A saved selection takes precedence on resume.
 - Use `Ctrl+R` to rescan the session scope. `Ctrl+W` reloads workspaces or
   refreshes an open state view. From a run or its log, `Ctrl+W` opens
   the run's project and reloads its workspace list. After changing projects
-  on disk, reload before starting more work.
+  on disk, reload before starting more work. If discovery reports a
+  blocked project, correct the configuration and press `Ctrl+R` once.
+  The Workspaces view reloads the repaired project. If the project has
+  disappeared, Terrafin returns to the updated Projects list. Rescanning
+  clears marks.
 
 The explorer opens as a drawer on narrow screens, in Projects, in a
 single project's workspace list and on the run timeline. It follows the

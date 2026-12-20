@@ -45,7 +45,7 @@ func (m *model) draw(s tcell.Screen) {
 		if m.help {
 			m.helpPanel(c)
 		}
-		m.footer(c)
+		m.footer(c, r)
 		return
 	}
 	timeline := m.view == runs && m.timeline
@@ -83,6 +83,7 @@ func (m *model) draw(s tcell.Screen) {
 		c.put(split, 1, 1, "┬", teal)
 		c.put(split, c.h-2, 1, "┴", border)
 	}
+	var current row
 	if !drawer {
 		rows := m.rows(false)
 		if m.focus != preview && c.h >= 15 && m.view != stateView {
@@ -94,6 +95,9 @@ func (m *model) draw(s tcell.Screen) {
 		idx := m.index(rows, false)
 		if len(rows) > 0 {
 			m.cursor[m.view] = rows[idx].id
+			current = rows[idx]
+		} else if m.focus == list {
+			mid = c.h - 2
 		}
 		title := "2 " + titles[m.view]
 		if len(m.marked) > 0 {
@@ -103,8 +107,9 @@ func (m *model) draw(s tcell.Screen) {
 			title = "Resume a session"
 		}
 		if m.view == workspaces && m.root != "" {
-			p, _ := m.snap.Session.Project(m.root)
-			title += "  /  " + name(p)
+			if p, ok := m.snap.Session.Project(m.root); ok {
+				title += "  /  " + name(p)
+			}
 		}
 		if m.view == stateView {
 			title += "  /  " + m.label(m.state.target)
@@ -112,7 +117,11 @@ func (m *model) draw(s tcell.Screen) {
 		if m.history != "" {
 			title += "  /  history"
 		}
-		title += fmt.Sprintf(" · %d", len(rows))
+		if m.view == workspaces && m.blockedRoot() && m.filter == "" {
+			title += " · blocked"
+		} else {
+			title += fmt.Sprintf(" · %d", len(rows))
+		}
 		if timeline {
 			title += "  /  " + m.timelineTitle(rows)
 		}
@@ -144,10 +153,7 @@ func (m *model) draw(s tcell.Screen) {
 			m.table(c, split+1, 3, c.w-split-2, mid-3, rows, idx)
 		}
 		if mid < c.h-2 {
-			var r row
-			if len(rows) > 0 {
-				r = rows[idx]
-			}
+			r := current
 			if m.focus == explorer {
 				r, _ = m.current(true)
 			}
@@ -160,7 +166,7 @@ func (m *model) draw(s tcell.Screen) {
 	if m.help {
 		m.helpPanel(c)
 	}
-	m.footer(c)
+	m.footer(c, current)
 }
 
 func countLabel(n int, noun string) string {
@@ -568,6 +574,11 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 	}
 }
 
+func (m *model) blockedRoot() bool {
+	p, ok := m.snap.Session.Project(m.root)
+	return ok && p.Problem != ""
+}
+
 func (m *model) empty() string {
 	if m.filter != "" {
 		return "No matches · Esc clears the filter"
@@ -578,7 +589,7 @@ func (m *model) empty() string {
 	case runs:
 		return "No runs yet · :workspaces to choose a target, then p to plan."
 	case projects:
-		return "No Terraform projects found in " + m.snap.Session.Catalog.Root + "\nCtrl+R to rescan"
+		return "No Terraform projects found\n" + m.snap.Session.Catalog.Root + "\n\nCtrl+R to rescan"
 	case stateView:
 		if m.state.stale {
 			return "State changed · s to reload"
@@ -591,7 +602,7 @@ func (m *model) empty() string {
 		if p, ok := m.snap.Session.Project(m.root); !ok {
 			return "No project selected · :projects to browse"
 		} else if p.Problem != "" {
-			return p.Problem
+			return "Blocked · " + p.Problem + "\n" + p.Path + "\n\nFix the configuration, then press Ctrl+R to rescan"
 		}
 		if issue := m.issues[m.root]; issue != "" {
 			return issue + "\nCtrl+W to retry"
