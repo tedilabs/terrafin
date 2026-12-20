@@ -22,6 +22,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		if m.view == runs {
 			title = "Run log"
 			add("/", "Filter log entries in this run")
+			add("2", "Return to Runs and quick filters")
 			add("↑ ↓", "Scroll and pause live updates")
 			add("End", "Follow new events")
 			add("Esc", "Clear the log filter, then return to the list")
@@ -216,14 +217,16 @@ func (m *model) keyGuide() (string, []shortcut) {
 	add("Ctrl+W", "Delete the previous word")
 	add("Ctrl+U", "Clear the field")
 	add("↑ ↓ Tab", "Cycle command completions")
-	if m.nerdFont {
+	if m.nerdFont || m.w < 80 {
 		add("", "Status bar")
-		add("\uf03a  \uf017  \uf06e", "Runs, queued, pending review")
-		add("\uf00d  \uf071  \uf04b", "Failed, needs checking, running / limit")
-	} else if m.w < 80 {
-		add("", "Status bar")
-		add("Σ  …  ○", "Runs, queued, pending review")
-		add("×  !  ●", "Failed, needs checking, running / limit")
+		symbols := "Σ…○×!●"
+		if m.nerdFont {
+			symbols = "\uf03a\uf017\uf06e\uf00d\uf071\uf04b"
+		}
+		icons := []rune(symbols)
+		for i, label := range []string{"Runs", "Queued", "Review", "Failed", "Needs check", "Running/limit"} {
+			add(string(icons[i]), label)
+		}
 	}
 	add("", "Detach")
 	add("q Ctrl+C", "Leave the main view · terrafin --resume")

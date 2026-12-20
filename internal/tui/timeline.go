@@ -381,12 +381,7 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 		y := 4 + i - start
 		bg := ocean
 		if i == idx {
-			bg = surface
-			if m.focus == list {
-				bg = selected
-			}
-			c.fill(1, y, w, base.Background(bg))
-			c.put(2, y, 1, "›", teal.Bold(true).Background(bg))
+			bg = c.selectedRow(1, y, w, m.focus == list)
 		}
 		if m.quick == allRuns && !r.run.Open() {
 			c.put(3, y, 1, "A", muted.Bold(true).Background(bg))

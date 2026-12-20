@@ -163,10 +163,6 @@ func (m *model) selectionDetails(cursor row, selected []row) (string, string) {
 }
 
 func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
-	st := border
-	if m.focus == preview {
-		st = teal
-	}
 	var title string
 	var lines, info []string
 	stacked := m.focus == explorer && w-6 < 55
@@ -196,7 +192,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 		}
 		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects)
 	}
-	c.box(x, y, w, h, "3 "+title, st)
+	st := c.pane(x, y, w, h, "3 "+title, m.focus == preview)
 	if y > 1 {
 		c.put(x, y, 1, "├", st)
 		c.put(x+w-1, y, 1, "┤", st)
@@ -318,7 +314,11 @@ func (m *model) footer(c canvas, r row, changed bool) {
 	}
 	if m.focus == preview {
 		if m.view == runs {
-			keys("↑↓", "Scroll", "End", "Follow", "/", "Find", "Esc", "List")
+			if c.w < 49 {
+				keys("2", "Runs", "/", "Find", "End", "Live", "↑↓", "Scroll")
+			} else {
+				keys("2", "Runs & filters", "/", "Find", "↑↓", "Scroll", "End", "Follow", "Esc", "List")
+			}
 		} else {
 			keys("↑↓", "Scroll", "Esc", "List")
 		}

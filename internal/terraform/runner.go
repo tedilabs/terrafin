@@ -276,7 +276,7 @@ func (r Runner) CheckReviews(ctx context.Context, reviews []*Review) error {
 			roots[t.Root] = current
 		}
 		if current.env != v.envHash || current.credential != v.credentialHash {
-			return fmt.Errorf("%s execution environment or credentials changed. Plan and review again", t.Label())
+			return fmt.Errorf("%s execution environment or credentials changed.\nReview kept. Use the original environment or prepare a new review.", t.Label())
 		}
 		if current.source != v.work.hash {
 			return fmt.Errorf("%s project inputs changed. Plan and review again", t.Label())

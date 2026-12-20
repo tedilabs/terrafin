@@ -151,6 +151,27 @@ func TestRejectChangedPlans(t *testing.T) {
 		}
 	}
 }
+func TestTerminalPreferencesStayOutOfExecution(t *testing.T) {
+	r := Runner{Env: []string{"HOME=" + t.TempDir(), "TF_VAR_color=blue", "TFVAULT_CONFIG=profile"}}
+	other := r
+	other.Env = append(slices.Clone(r.Env), "TERRAFIN_NERD_FONT=true", "NO_COLOR=1", "COLORTERM=truecolor")
+	for _, hosted := range []bool{false, true} {
+		if !slices.Equal(r.environment("dev", "job", hosted), other.environment("dev", "job", hosted)) {
+			t.Fatal("terminal display settings leaked to an execution")
+		}
+		if r.fingerprint(hosted) != other.fingerprint(hosted) {
+			t.Fatal("terminal display settings changed review identity")
+		}
+		for _, name := range []string{"TF_VAR_color", "TFVAULT_CONFIG", "AWS_PROFILE", "TF_TOKEN_example_com"} {
+			changed := r
+			changed.Env = append(slices.Clone(r.Env), name+"=other")
+			if r.fingerprint(hosted) == changed.fingerprint(hosted) {
+				t.Fatal("ignored input", name)
+			}
+		}
+	}
+}
+
 func TestBatchPreflightLeavesReviewsIntact(t *testing.T) {
 	r, root := cli(t)
 	ctx := t.Context()
@@ -168,9 +189,18 @@ func TestBatchPreflightLeavesReviewsIntact(t *testing.T) {
 		reviews = append(reviews, out.Review)
 	}
 	other := r
-	other.Env = append(slices.Clone(r.Env), "TERM_SESSION_ID=other", "TERRAFIN_ARCHIVE_AFTER=0s")
+	other.Env = append(slices.Clone(r.Env), "TERM_SESSION_ID=other", "TERRAFIN_ARCHIVE_AFTER=0s",
+		"NO_COLOR=1", "COLORTERM=24bit", "TERRAFIN_NERD_FONT=true")
 	if err := other.CheckReviews(ctx, reviews); err != nil {
 		t.Fatal("terminal metadata invalidated a plan", err)
+	}
+	different := other
+	different.Env = append(slices.Clone(other.Env), "TF_VAR_label=other-input")
+	if err := different.CheckReviews(ctx, reviews); err == nil || !strings.Contains(err.Error(), "Review kept") || strings.Contains(err.Error(), "other-input") {
+		t.Fatal("expected a redacted input mismatch", err)
+	}
+	if err := other.CheckReviews(ctx, reviews); err != nil {
+		t.Fatal("original inputs should still work", err)
 	}
 	write(t, root, "dev.tfvars", `label="changed"`)
 	if err := other.CheckReviews(ctx, reviews); err == nil || !strings.Contains(err.Error(), "inputs changed") {

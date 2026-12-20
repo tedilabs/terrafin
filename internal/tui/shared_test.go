@@ -439,3 +439,76 @@ func TestArchivedTimelineFollowsWorkspaceAcrossPages(t *testing.T) {
 		t.Fatal("timeline navigation replaced a focused log")
 	}
 }
+
+func TestRecordedProjectExplainsCredentialsBeforeLoading(t *testing.T) {
+	m := parallelSample()
+	r := m.snap.Run(2)
+	r.Job.Target.Root = "/" + strings.Repeat("long-directory/", 8) + "payments"
+	r.Job.Target.Location = strings.Repeat("/network", 10)
+	m.openRecorded(r, func() { t.Fatal("loaded a project") })
+	v := render(t, m, 48, 14)
+	if !strings.Contains(v, "this terminal's credentials") || !strings.Contains(v, "payments/dev") || !strings.Contains(v, "Load project") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEnd)
+	if v := render(t, m, 48, 14); !strings.Contains(v, "this terminal's credentials") {
+		t.Fatal(v)
+	}
+}
+
+func TestPlainRunFocusAndFilterHints(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	for _, size := range [][2]int{{38, 9}, {48, 14}, {80, 24}, {118, 32}} {
+		m := parallelSample()
+		for _, key := range []string{"3", "t3"} {
+			typeText(m, key)
+			v := render(t, m, size[0], size[1])
+			if !strings.Contains(v, "▶ 3 Log") || !strings.Contains(v, "2 Runs") || strings.Contains(v, "›") || strings.Contains(v, "9 ISSUES") || strings.Contains(v, "x Act") || strings.Contains(v, "▶ 2 Runs") {
+				t.Fatal(v)
+			}
+			typeText(m, "9x")
+			if m.picker != nil || m.filters.Issues || m.focus != preview {
+				t.Fatal("log keys changed the run list")
+			}
+			typeText(m, "2")
+			v = render(t, m, size[0], size[1])
+			if !strings.Contains(v, "▶ 2 Runs") || !strings.Contains(v, "9 ISSUES") || strings.Contains(v, "▶ 3 Log") {
+				t.Fatal(v)
+			}
+		}
+	}
+}
+
+func TestCompactStatusLegendKeepsSymbolsWithMeanings(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		m := parallelSample()
+		m.nerdFont = nerd
+		typeText(m, "?")
+		render(t, m, 38, 9)
+		press(m, tcell.KeyEnd)
+		v := render(t, m, 38, 9)
+		for range 3 {
+			press(m, tcell.KeyPgUp)
+			v += render(t, m, 38, 9)
+		}
+		symbols := "Σ…○×!●"
+		if nerd {
+			symbols = "\uf03a\uf017\uf06e\uf00d\uf071\uf04b"
+		}
+		for i, label := range []string{"Runs", "Queued", "Review", "Failed", "Needs check", "Running/limit"} {
+			if !strings.Contains(strings.Join(strings.Fields(v), " "), string([]rune(symbols)[i])+" "+label) {
+				t.Fatal(label, v)
+			}
+		}
+	}
+}
+
+func TestPlainFocusKeepsReverseVideo(t *testing.T) {
+	c := canvas{plain: true}
+	want := tcell.StyleDefault.Bold(true).Reverse(true)
+	for _, st := range []tcell.Style{red.Bold(true).Reverse(true), bright.Background(selected)} {
+		if got := c.style(st); got != want {
+			t.Fatal("focused controls must stand out without color", got)
+		}
+	}
+}
