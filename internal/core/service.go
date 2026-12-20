@@ -194,11 +194,13 @@ type ArchiveQuery struct {
 	Column               rune
 	Descending, Timeline bool
 	Search               string
+	Filters              RunFilter
 }
 
 type Revision struct {
 	Generation uint64
 	Archive    ArchiveQuery
+	NextChange time.Time
 }
 
 type Snapshot struct {
@@ -227,10 +229,12 @@ func (a *Client) SnapshotSince(known Revision, query ArchiveQuery) (Snapshot, er
 	if a.scope == nil {
 		return Snapshot{}, errors.New("start a terminal first")
 	}
-	revision := Revision{Generation: c.generation, Archive: query}
-	if known == revision && c.failure == nil {
-		return Snapshot{Revision: revision, Unchanged: true}, nil
+	now := time.Now()
+	if known.Generation == c.generation && known.Archive == query && c.failure == nil &&
+		(known.NextChange.IsZero() || now.Before(known.NextChange)) {
+		return Snapshot{Revision: known, Unchanged: true}, nil
 	}
+	revision := Revision{Generation: c.generation, Archive: query}
 	snap := Snapshot{Scope: *a.scope, Revision: revision, RequestedLimit: a.scope.Settings.MaxParallel, Inventory: a.inventorySnapshot()}
 	snap.Settings.MaxParallel = c.limit
 	snap.Workspaces = maps.Clone(a.scope.Workspaces)
@@ -245,7 +249,8 @@ func (a *Client) SnapshotSince(known Revision, query ArchiveQuery) (Snapshot, er
 		r := &c.runs[i]
 		if r.Open() {
 			open++
-		} else if query.Limit > 0 && r.Matches(query.Search) {
+		} else if query.Limit > 0 && query.Filters.Matches(r, now) && r.Matches(query.Search) {
+			snap.Revision.NextChange = query.Filters.NextChange(r, snap.Revision.NextChange)
 			if query.Timeline && !groups[r.Group] {
 				groups[r.Group] = true
 				snap.ArchiveGroups = append(snap.ArchiveGroups, r.Group)

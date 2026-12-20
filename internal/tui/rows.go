@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tedilabs/terrafin/internal/core"
 	"github.com/tedilabs/terrafin/internal/project"
@@ -190,10 +191,10 @@ func (m *model) rows(tree bool) []row {
 	return rows
 }
 
-// Run order and labels are fixed for the lifetime of one immutable snapshot.
-// Selection, scrolling and event arrivals can all reuse this projection.
+// Reuse a snapshot's rows until the filters change or a run ages out.
 type runView struct {
 	quick      quickFilter
+	filters    core.RunFilter
 	column     rune
 	descending bool
 	filter     string
@@ -202,23 +203,26 @@ type runView struct {
 }
 
 type runList struct {
-	view runView
-	peak int
-	rows []row
+	view       runView
+	nextChange time.Time
+	peak       int
+	rows       []row
 }
 
 func (m *model) runRows() []row {
-	view := runView{m.quick, m.sortColumn, m.descending, m.filter, m.timeline, m.runGroup}
-	if m.runList.rows != nil && view == m.runList.view {
+	view := runView{m.quick, m.filters, m.sortColumn, m.descending, m.filter, m.timeline, m.runGroup}
+	if m.runList.rows != nil && view == m.runList.view && (m.runList.nextChange.IsZero() || m.now.Before(m.runList.nextChange)) {
 		return m.runList.rows
 	}
 	s := &m.snap
+	var nextChange time.Time
 	rows := make([]row, 0, len(s.Runs))
 	for i := len(s.Runs) - 1; i >= 0; i-- {
 		r := &s.Runs[i]
-		if !m.quick.matches(r) || !r.Matches(m.filter) || m.timeline && m.runGroup != 0 && r.Group != m.runGroup {
+		if !m.quick.matches(r) || !m.filters.Matches(r, m.now) || !r.Matches(m.filter) || m.timeline && m.runGroup != 0 && r.Group != m.runGroup {
 			continue
 		}
+		nextChange = m.filters.NextChange(r, nextChange)
 		t := r.Job.Target
 		label := m.label(t)
 		status := r.DisplayStatus()
@@ -230,7 +234,7 @@ func (m *model) runRows() []row {
 	} else if m.timeline {
 		slices.Reverse(rows)
 	}
-	m.runList = runList{view: view, rows: rows}
+	m.runList = runList{view: view, rows: rows, nextChange: nextChange}
 	if m.timeline {
 		m.runList.peak = peakRuns(rows, m.now)
 	}

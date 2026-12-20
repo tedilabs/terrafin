@@ -18,6 +18,18 @@ func (m *model) header(c canvas) {
 	} else if m.snap.Catalog.Root == "" {
 		location = ""
 	}
+	if m.picker != nil {
+		key, hint := "0–6", "Set immediately"
+		if m.picker.action {
+			key, hint = "1–3", "Toggle  0 Any"
+		}
+		right := c.w - width(key+hint) - 2
+		if x+width(location) < right {
+			c.put(x, 0, right-x, location, bright)
+		}
+		c.keys(right, 0, c.w-right, key, hint)
+		return
+	}
 	if c.w < 64 {
 		c.put(x, 0, c.w-x-10, tail(location, c.w-x-10), bright)
 		c.keys(c.w-8, 0, 7, "?", "Keys")
@@ -137,11 +149,6 @@ func (m *model) statusBar(c canvas) {
 		fit(text, it.style)
 	}
 	fit(all, bright)
-	if right-left >= 11 {
-		right -= 10
-		c.put(right, y, 8, " Shared ", sky.Bold(true).Background(selected))
-		c.put(right+8, y, 1, arrow, base.Foreground(selected).Background(surface))
-	}
 	if m.dialog != nil || m.help {
 		return
 	}

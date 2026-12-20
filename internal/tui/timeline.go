@@ -48,7 +48,7 @@ func (m *model) timelineKey(ch rune) bool {
 		for _, r := range m.runRows() {
 			consider(r.run.Group)
 		}
-		if m.quick.includesArchive() && m.snap.Revision.Archive.Search == m.filter {
+		if m.quick.includesArchive() && m.snap.Revision.Archive.Search == m.filter && m.snap.Revision.Archive.Filters == m.filters {
 			for _, group := range m.snap.ArchiveGroups {
 				consider(group)
 			}

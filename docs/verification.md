@@ -31,8 +31,10 @@ inspects and includes one plan, then
 verifies the selected and untouched state paths. It detaches, opens
 `--resume` from another directory at 118×29, checks OPEN, the shared limit,
 the parent plan and the log filter. It discards both remaining reviews
-through `8`, checks the empty result and returns to OPEN with `5`. After
-navigating the timeline it explicitly opens the recorded project, verifies
+through `8`, checks the empty result and resets the filters with `0`.
+It chooses one hour via `w 3`, toggles Plan and Apply with `x`, narrows
+to the single apply, cancels a draft and resets the quick filters.
+After navigating the timeline it opens the recorded project, verifies
 a warm count, follows the workspace into the explorer and inspects its
 state without a desktop key store. It verifies that the State guide
 explains `x`, that `r` stays in State and that discarding a removal preview
@@ -129,7 +131,7 @@ below describe earlier builds with sessions and their original shortcuts.
 | Competing actions | Race two approvals. Expect a single apply. Recheck a queued cancellation after dispatch and a shared limit change against an obsolete value. Both must fail without changing work. |
 | Upgrade | Import overlapping IDs and linked attempts. Check the private backup, event sequence, group membership, original paths and restart. Break a reference after table replacement and verify rollback to the readable old schema. |
 | Archive | Advance the clock to just before and exactly at the deadline. Check disabled archiving, delayed settlement, restart catch-up, sparse IDs, archive paging and retention of linked groups. |
-| UI | Render all four views at widths from 38 to 172 with and without color. Check the fixed last row in dialogs and filters, the six Quick Filters, literal search, table sorting, pasted input and a log pinned across its archive deadline. |
+| UI | Render the main views from 38 to 172 columns with and without color. Check the fixed last row in dialogs and filters, four quick filter groups, literal search, column sorting, pasted input and a log pinned across its archive deadline. |
 
 To repeat the targeted checks, run
 
@@ -144,8 +146,17 @@ Switching groups selected #5 in the same workspace and going back selected
 kept the distinguishing path. Two terminals could inspect the same plan.
 The other terminal saw the consuming apply ID after one approval.
 
-The [workspace](images/workspaces.png), [review](images/review.png) and
-[run table](images/runs.png) captures use a fresh `make demo` sandbox.
+Two tmux terminals opened the same synthetic history with 420 archived
+and three open runs. In the first terminal, ARCHIVED, ISSUES, Apply, 15m
+and `/dev` found #2 and #4 beyond the first 200 archived runs.
+The timeline followed G4, G2 and G4 again. Switching to ALL exposed
+two more matching runs. One open and one archived row then aged out at
+the 15-minute mark without a new event. The second terminal stayed on
+its three OPEN rows throughout.
+
+The [workspace](images/workspaces.png), [review](images/review.png),
+[run table](images/runs.png) and [filtered table](images/run-filters.png)
+captures use a fresh `make demo` sandbox.
 Approving `dev` and `stage` raised the managed count to five while two
 reviews stayed open. The [timeline](images/timeline.png) uses six local
 `terraform_data` applies with short provisioner delays and a shared limit

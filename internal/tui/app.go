@@ -48,6 +48,8 @@ type model struct {
 	snap         core.Snapshot
 	polling      bool
 	quick        quickFilter
+	filters      core.RunFilter
+	picker       *filterPicker
 	archiveLimit int
 	sortColumn   rune
 	descending   bool
