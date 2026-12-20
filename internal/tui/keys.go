@@ -24,7 +24,27 @@ type input struct {
 	choice                    int
 }
 
-func matches(value string) []string {
+// List actions require a full command name. View names may be abbreviated.
+func (m *model) commands() []string {
+	if m.focus != list {
+		return nil
+	}
+	switch m.view {
+	case projects:
+		return []string{"destroy-plan", "fmt"}
+	case workspaces:
+		return []string{"destroy-plan", "fmt", "delete-workspace", "unlock"}
+	case stateView:
+		return []string{"destroy-plan", "forget"}
+	case runs:
+		if r, ok := m.current(false); ok && r.run.Open() && r.run.LockID != "" {
+			return []string{"unlock"}
+		}
+	}
+	return nil
+}
+
+func (m *model) matches(value string) []string {
 	var result []string
 	value = strings.ToLower(value)
 	for _, cmd := range views {
@@ -35,6 +55,11 @@ func matches(value string) []string {
 	// Preserve :p for Projects. :pa completes the limit command.
 	if value != "p" && strings.HasPrefix("parallel", value) {
 		result = append(result, "parallel")
+	}
+	for _, cmd := range m.commands() {
+		if strings.HasPrefix(cmd, value) {
+			result = append(result, cmd)
+		}
 	}
 	return result
 }
@@ -102,13 +127,22 @@ func (m *model) edit(e *tcell.EventKey) {
 				m.switchTo(runs)
 				return
 			}
-			choices := matches(i.value)
+			choices := m.matches(i.value)
 			if len(choices) != 1 {
 				return
 			}
 			if choices[0] == "parallel" {
 				i.value = "parallel "
 				i.matches = nil
+				return
+			}
+			if slices.Contains(m.commands(), choices[0]) {
+				if !strings.EqualFold(i.value, choices[0]) {
+					i.value, i.matches = choices[0], nil
+					return
+				}
+				m.input = nil
+				m.targetAction(choices[0])
 				return
 			}
 			m.switchTo(choices[0])
@@ -120,7 +154,7 @@ func (m *model) edit(e *tcell.EventKey) {
 			return
 		}
 		if i.matches == nil {
-			i.matches = matches(i.value)
+			i.matches = m.matches(i.value)
 			i.choice = -1
 		}
 		n := len(i.matches)
@@ -308,7 +342,7 @@ func (m *model) open(r row) {
 			m.switchTo(workspaces)
 		} else {
 			if len(m.marked) > 0 {
-				m.stateAction('s')
+				m.stateAction("s")
 			} else {
 				m.startState(tf.Job{Target: r.target, Action: tf.State})
 			}
@@ -325,7 +359,7 @@ func (m *model) open(r row) {
 			return
 		}
 		if r.run.Status == "review" && !r.run.Job.Action.IsState() {
-			m.runAction(r.run, 'a')
+			m.runAction(r.run, "a")
 			if p := m.dialog; p != nil && p.review != nil {
 				m.inspectPlan(p, &p.review.items[p.review.cursor])
 			}
@@ -403,6 +437,30 @@ func (m *model) reloadRun() {
 	}
 }
 
+// Use the same motions in lists, help, read-only text and plan reviews.
+func motion(e *tcell.EventKey, page int) int {
+	k, ch := e.Key(), e.Rune()
+	switch {
+	case k == tcell.KeyUp || k == tcell.KeyRune && ch == 'k':
+		return -1
+	case k == tcell.KeyDown || k == tcell.KeyRune && ch == 'j':
+		return 1
+	case k == tcell.KeyCtrlU:
+		return -max(1, page/2)
+	case k == tcell.KeyCtrlD:
+		return max(1, page/2)
+	case k == tcell.KeyPgUp:
+		return -max(1, page)
+	case k == tcell.KeyPgDn:
+		return max(1, page)
+	case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
+		return -1 << 24
+	case k == tcell.KeyEnd:
+		return 1 << 24
+	}
+	return 0
+}
+
 func (m *model) key(e *tcell.EventKey) {
 	// Many terminals encode Alt as Escape followed by another keystroke.
 	// Never treat such a sequence as an unmodified command or approval.
@@ -417,18 +475,12 @@ func (m *model) key(e *tcell.EventKey) {
 		return
 	}
 	if m.w < 38 || m.h < 9 {
-		if !m.paste && (k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q') {
-			m.quit = true
+		if m.paste || !(k == tcell.KeyEsc || k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q') {
+			return
 		}
-		if !m.paste && k == tcell.KeyEsc {
-			if m.input != nil {
-				m.edit(e)
-			}
-			m.dialog = nil
-			m.picker = nil
-			m.help = false
+		if m.input != nil && k == tcell.KeyRune {
+			return
 		}
-		return
 	}
 	if m.dialog != nil {
 		if !m.paste || k == tcell.KeyRune && m.dialog.typing() {
@@ -443,12 +495,8 @@ func (m *model) key(e *tcell.EventKey) {
 		m.edit(e)
 		return
 	}
-	if k == tcell.KeyCtrlC {
-		m.quit = true
-		return
-	}
 	if m.boot {
-		if k == tcell.KeyRune && ch == 'q' {
+		if k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q' {
 			m.quit = true
 		}
 		return
@@ -466,30 +514,16 @@ func (m *model) key(e *tcell.EventKey) {
 		m.help = !m.help
 		m.helpPos = 0
 		return
-	case k == tcell.KeyRune && ch == 'q':
+	case k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q':
 		if m.help {
 			m.escape()
 		} else {
 			m.quit = true
 		}
 		return
-	case k == tcell.KeyUp || k == tcell.KeyRune && ch == 'k':
-		m.move(-1)
-		return
-	case k == tcell.KeyDown || k == tcell.KeyRune && ch == 'j':
-		m.move(1)
-		return
-	case k == tcell.KeyPgUp:
-		m.move(-max(1, m.page))
-		return
-	case k == tcell.KeyPgDn:
-		m.move(max(1, m.page))
-		return
-	case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
-		m.move(-1 << 24)
-		return
-	case k == tcell.KeyEnd:
-		m.move(1 << 24)
+	}
+	if delta := motion(e, m.page); delta != 0 {
+		m.move(delta)
 		return
 	}
 	if m.help {
@@ -544,7 +578,7 @@ func (m *model) key(e *tcell.EventKey) {
 		}
 	case tcell.KeyCtrlR:
 		m.rescan()
-	case tcell.KeyCtrlW:
+	case tcell.KeyCtrlL, tcell.KeyCtrlW:
 		if m.view == modules && m.focus != explorer {
 			m.moduleWorkspaces(true)
 			return
@@ -554,7 +588,7 @@ func (m *model) key(e *tcell.EventKey) {
 			return
 		}
 		if m.view == stateView && m.focus != explorer {
-			m.stateAction('s')
+			m.stateAction("s")
 			return
 		}
 		if r, ok := m.current(m.focus == explorer); ok && r.project.Path != "" {

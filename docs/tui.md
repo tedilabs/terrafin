@@ -37,21 +37,48 @@ open [Runs](#runs) first. Use `:projects` for your own checkout.
 
 - Press `1` for the explorer, `2` for the list and `3` for details. `Tab` and
   `Shift+Tab` rotate focus. Use arrows or `j/k` to move, `h/l` to collapse
-  or expand and `g` and `End` for the ends of a list.
+  or expand. `g` or `Home` jumps to the start and `End` jumps to the end.
+  `Ctrl+D` and `Ctrl+U` move down and up half a page. `PgDn` and `PgUp`
+  move a full page. Use the same motions in help, log and review panels.
 - Type `:wo`, press `Tab` to complete `:workspaces` and press `Enter`.
   Cycle matches with `Tab` or `Shift+Tab`. From a run, `:workspaces` takes
   you to its project and workspace.
 - Press `/` and type a case-insensitive substring. `Enter` keeps the filter.
   `Esc` cancels editing. With the list focused, `Esc` clears marks first,
   then a saved filter. `Ctrl+U` clears input while typing.
-- Use `Ctrl+R` to rescan this terminal's discovery scope. `Ctrl+W` reloads workspaces or
-  refreshes an open state view. From a run or its log, `Ctrl+W` opens
+- `Esc` or `Ctrl+C` backs out of the innermost dialog, picker or text field.
+  `q` closes an overlay, or enters a literal letter when typing. At the main
+  screen, `q` or `Ctrl+C` detaches. Cancel a run explicitly with `c` in Runs.
+- Use `Ctrl+R` to rescan this terminal's discovery scope. `Ctrl+L` reloads workspaces or
+  refreshes an open state view. From a run or its log, `Ctrl+L` opens
   the run's project and reloads its workspace list. After changing projects
   on disk, reload before starting more work. If discovery reports a
   blocked project, correct the configuration and press `Ctrl+R` once.
   The Workspaces view reloads the repaired project. If the project has
   disappeared, Terrafin returns to the updated Projects list. Rescanning
-  clears marks.
+  clears marks. `Ctrl+W` remains a reload alias.
+
+### Commands and shortcut changes
+
+Press `?` in the pane you are using. The guide follows the focus.
+Uppercase letters sort columns. Repeat a sort key to change direction.
+The [shortcut conventions](adr/0011-terminal-shortcuts.md) apply to
+both table and timeline views.
+
+| Previous shortcut | Use now | Where |
+| --- | --- | --- |
+| `Ctrl+D` | `:destroy-plan` | Projects, Workspaces or State |
+| `Ctrl+U` | `:unlock` | One remote workspace or a failed S3 run reporting a lock |
+| `x` | `:delete-workspace` | One empty workspace |
+| `x` | `:forget` | One state binding |
+| `f` | `:fmt` | Projects or Workspaces |
+| `1 h p` | `:projects`, select the project, then `p` | Plan every workspace in a project |
+
+Focus the list with `2` before using a Terraform command. Type `:for` in
+State, then press `Tab` to complete `:forget`. Check the command and
+press `Enter` to prepare the preview. On a partial action name, `Enter`
+only completes a unique match. The final write requires separate approval.
+In Runs, `x` still opens the action filter and `f` finds the next failure.
 
 The explorer opens as a drawer on narrow screens, in Projects and Modules, in a
 single project's workspace list and on the run timeline. It follows the
@@ -93,7 +120,7 @@ location or action confirmation for the full server name.
 - **State** shows `checking`, `checked`, `cached`, `empty` or `error`.
   A dash means unknown. `cached` requires a matching version check.
   `busy` warns that the previous observation may change during a write.
-  Use `Ctrl+W` after external changes. The list does not poll the backend.
+  Use `Ctrl+L` after external changes. The list does not poll the backend.
 - **Run** and **Result** appear once there is work for a visible workspace.
   Active runs, reviews and unresolved operations take precedence over later
   completed reads. Narrow terminals keep the count and result visible.
@@ -125,7 +152,7 @@ Before upgrading a module, find the projects that declare it. Start
 `terrafin -a`, type `:mo`, press `Tab` and then `Enter`. The default scope
 covers the discovery root, usually the Git worktree. Starting without
 `-a` limits discovery to the current project. From `--resume`, first
-press `Ctrl+W` on a run to open its recorded project.
+press `Ctrl+L` on a run to open its recorded project.
 
 ![Modules compares two VPC declarations to the same latest release. The selected constraint covers ten workspaces in three projects.](images/modules.png)
 
@@ -141,7 +168,7 @@ all of its workspaces, including empty ones and those where `count = 0`.
 | `/` | Filter by source, version, latest release, last installed version, call name or project path. Use it inside the scope picker too |
 | `M`, `V`, `L`, `P`, `W` | Sort by module, version, latest release, project count or known workspace count. `D` also sorts by version. Repeat to reverse |
 | `Enter` or `3` | Expand consumers, fetch missing workspace names and scroll with the arrows |
-| `Ctrl+W` | Reload names for the selected module, including failed lookups |
+| `Ctrl+L` | Reload names for the selected module, including failed lookups |
 | `!` | Show projects with an incomplete scan and the reason |
 | `Ctrl+R` | Rescan projects and declarations, then refresh registry versions |
 | `Esc` | Leave details, clear a filter, cancel the picker or return to the previous view |
@@ -186,12 +213,14 @@ again, or `Ctrl+A` to choose the current visible set.
 | --- | --- | --- |
 | `p` | Plan | Plan every workspace |
 | `a` | Review normal plans | Compare normal plans across workspaces |
-| `Ctrl+D` | Prepare destroy plans | Prepare destroy plans for all |
+| `:destroy-plan` | Prepare destroy plans | Prepare destroy plans for all |
 | `d` | Review destruction | Review destroy plans for all |
 | `r` | Review a refresh-only plan | Review refresh-only plans for all |
 | `i` / `u` | Use the parent project | Install or upgrade modules and providers with backend initialization disabled |
-| `f` / `v` | Use the parent project | Format files in place or validate an isolated copy |
-| `s` / `x` / `Ctrl+U` | Inspect state, delete an empty workspace or recover a remote lock | Choose a single workspace first |
+| `:fmt` / `v` | Use the parent project | Format files in place or validate an isolated copy |
+| `s` | Inspect state | Choose one workspace first |
+| `:delete-workspace` | Delete one empty workspace | Choose one workspace first |
+| `:unlock` | Recover a remote lock | Choose one workspace first |
 
 **A project action uses the complete workspace list, even under a filter.**
 Terrafin fetches the list again before confirmation. A failed lookup stops
@@ -353,8 +382,8 @@ on a single run in either view.
   project. Review warns when the latest plan used different project
   files. Replan affected workspaces. Apply still checks the live files.
   Retrying an apply prepares a new plan. If a workspace variable file
-  appeared or disappeared, `Ctrl+W` or `r` reloads the inputs first. Check
-  them and use `p` for a new plan. Unlock always starts again from `Ctrl+U`.
+  appeared or disappeared, `Ctrl+L` or `r` reloads the inputs first. Check
+  them and use `p` for a new plan. Unlock always starts again from `:unlock`.
 - `q` in navigation mode detaches. Approved work continues in the background.
 
 ### Open shared Runs
@@ -366,7 +395,7 @@ first terminal's explorer, search, selection and pending dialogs untouched.
 
 - Press `3` to follow a log even when the checkout is missing. Only the
   terminal that read state can open its in-memory attributes.
-- Press `Ctrl+W` on a run to open its workspace list. Check the full path
+- Press `Ctrl+L` on a run to open its workspace list. Check the full path
   before accepting **Open recorded project**. Loading a checkout can
   contact its backend with the credentials of this terminal.
 - Inspect the exact saved plan in the terminal that will approve it.
@@ -425,13 +454,13 @@ helpers such as tfvault remain separate. For permanent key loss or rotation,
 | Key | Action | What to check |
 | --- | --- | --- |
 | `m` | Move a single binding | Enter the new address in the same state and inspect the dry run |
-| `x` | Forget one binding | The object remains. A subsequent plan can recreate it |
-| `p` / `Ctrl+D` | Target a plan or destroy plan | Selected addresses and dependencies may give only a partial view |
+| `:forget` | Forget one binding | The object remains. A subsequent plan can recreate it |
+| `p` / `:destroy-plan` | Target a plan or destroy plan | Selected addresses and dependencies may give only a partial view |
 | `a` / `d` | Review targeted changes | Follow with a full plan to catch omitted changes |
 | `e` | Plan replacement | Inspect which objects Terraform will destroy and recreate |
 
 On State, `d` reviews destruction of the targeted objects.
-`x` forgets one binding and leaves the object in place. Return
+`:forget` forgets one binding and leaves the object in place. Return
 to Workspaces for a full refresh-only plan or project maintenance.
 
 Pressing `Esc` at the final confirmation leaves the preview pending in
@@ -441,7 +470,7 @@ Move and forget create a [recovery copy](architecture.md#storage) before
 writing. Coordinate with other operators. A second writer can intervene
 between a preview and the CLI taking its lock. Reload stale state with `s`.
 
-Back on Workspaces, `x` deletes one empty workspace after you type its name.
+Back on Workspaces, `:delete-workspace` deletes one empty workspace after you type its name.
 This can erase workspace history. Terrafin rejects `default`, the current
 selection, fixed names, busy targets and workspaces with resource instances
 or root outputs. Zero managed resources alone cannot establish emptiness.
@@ -458,11 +487,11 @@ and automation. Confirm the process has exited, compare the latest backend
 state with any recovery file and account for unfinished writes. A timeout
 alone is insufficient evidence.
 
-1. On **Workspaces**, highlight one remote target and press `Ctrl+U`. Check the
+1. On **Workspaces**, highlight one remote target and enter `:unlock`. Check the
    full location. For S3, enter the exact lock UUID from Terraform's lock
    error. For HCP Terraform or TFE, enter `organization/workspace` using
    the full server name. Alternatively, if a failed S3 run offers
-   `Ctrl+U Review lock`, use it to bring its reported UUID into this prompt.
+   `:unlock Review lock`, use it to bring its reported UUID into this prompt.
    The previous failure records what held the lock then. Verify the
    current lock independently. Press `Tab` and `Enter` to prepare the check.
 2. Read the confirmation. S3 checks the supplied nonce through Terraform at

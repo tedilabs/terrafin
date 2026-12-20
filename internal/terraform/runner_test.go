@@ -386,7 +386,7 @@ func TestWorkspaceInputsMatchListing(t *testing.T) {
 			if out.Review != nil {
 				_ = out.Review.Discard()
 			}
-			if out.Review != nil || err == nil || !strings.Contains(err.Error(), "Ctrl+W") {
+			if out.Review != nil || err == nil || !strings.Contains(err.Error(), "Ctrl+L") {
 				t.Fatalf("plan used a different input file than %q: %v", job.Target.VarFile, err)
 			}
 

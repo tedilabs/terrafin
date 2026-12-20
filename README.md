@@ -27,7 +27,7 @@ The demo creates its own home, local state and run history under
 inside the sandbox. No cloud credentials are needed.
 
 1. Press `Enter` on `api`. The four workspaces manage 0, 1, 2 and 1
-   instances. Press `Ctrl+W` to check again. Populated rows now show `cached`.
+   instances. Press `Ctrl+L` to check again. Populated rows now show `cached`.
 2. Press `Esc` and `p` on `api`. Check all four workspace names, then press
    `Tab` and `Enter` to start the plans. Use `t` to switch between the table
    and the run timeline.
@@ -35,7 +35,7 @@ inside the sandbox. No cloud credentials are needed.
    inspect the plan, then `Space` to include it. Repeat for `stage`.
 4. Press `Tab`. Check that only `api/dev` and `api/stage` appear, with one
    update and one addition in total. Press `Enter` to apply them. After both
-   succeed, press `Ctrl+W` to see five managed instances.
+   succeed, press `Ctrl+L` to see five managed instances.
 5. Press `q` to detach. Use the printed `make demo DEMO=…` command to return
    to the same sandbox. Resuming preserves the state you created.
 
@@ -110,7 +110,7 @@ Terrafin honors the Terraform CLI's [credentials helper](docs/adr/0006-credentia
 for hosted workspaces. If you use [tfvault](https://github.com/tedilabs/tfvault),
 check `tfvault status` in the terminal where you run `terrafin`. Keep your
 existing profile. Approve any password manager prompt for your request,
-then use `Ctrl+W` to retry a failed lookup.
+then use `Ctrl+L` to retry a failed lookup.
 
 **Up to 10 jobs run across all terminals by default.** Start the daemon with
 `terrafin --max-parallel 6` or confirm [`:parallel 6`](docs/tui.md#change-the-run-limit)

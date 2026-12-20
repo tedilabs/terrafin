@@ -264,25 +264,8 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 	case k == tcell.KeyRune && ch == ' ':
 		p.focused = false
 		m.include(p, item)
-	case k == tcell.KeyRune && ch == 'q':
-		m.dialog = p.parent
 	default:
-		p.focused = false
-		switch {
-		case k == tcell.KeyUp || k == tcell.KeyRune && ch == 'k':
-			c.cursor--
-		case k == tcell.KeyDown || k == tcell.KeyRune && ch == 'j':
-			c.cursor++
-		case k == tcell.KeyPgUp:
-			c.cursor -= p.page
-		case k == tcell.KeyPgDn:
-			c.cursor += p.page
-		case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
-			c.cursor = 0
-		case k == tcell.KeyEnd:
-			c.cursor = len(c.items) - 1
-		}
-		c.cursor = max(0, min(c.cursor, len(c.items)-1))
+		c.cursor = max(0, min(c.cursor+motion(e, p.page), len(c.items)-1))
 	}
 }
 

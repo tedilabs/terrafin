@@ -39,7 +39,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("← h", "Collapse a project or move to its parent")
 		add("Esc", "Return to the list")
 		add("2", "Return to the list for Terraform actions")
-		add("Ctrl+W", "Reload workspaces for this project")
+		add("Ctrl+L", "Reload workspaces for this project")
 	case m.view == modules:
 		if m.modules.choosing {
 			add("Enter", "Choose a project or directory")
@@ -54,7 +54,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("s", "Choose scope")
 		if hasRow {
-			add("Ctrl+W", "Reload workspace names")
+			add("Ctrl+L", "Reload workspace names")
 		}
 		add("Ctrl+R", "Rescan and refresh versions")
 		if len(m.modules.issues) > 0 {
@@ -114,21 +114,21 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("3", "Open the selected log")
 		add(":parallel N", "Confirm a new limit for all terminals")
-		add("Ctrl+W", "Open this run’s project and reload workspaces")
+		add("Ctrl+L", "Open this run’s project and reload workspaces")
 		if r.run.Open() {
 			add("!", "Acknowledge a reconciled write")
 			if r.run.LockID != "" {
-				add("Ctrl+U", "Review the reported S3 lock")
+				add(":unlock", "Review the reported S3 lock")
 			}
 		}
 	case m.view == stateView:
 		if len(m.state.resources) > 0 && !m.state.stale {
 			add("Enter", "Inspect instance attributes")
 			add("d", "Destroy targeted objects after review")
-			add("x", "Forget one binding and keep the object")
+			add(":forget", "Forget one binding and keep the object")
 			add("m", "Move one binding to a new address")
 			add("e", "Replace selected instances after review")
-			add("Ctrl+D", "Destroy plan only for selected instances")
+			add(":destroy-plan", "Destroy plan only for selected instances")
 			add("p", "Plan selected instances and dependencies")
 			add("a", "Review targeted changes")
 			add("Space", "Toggle a target")
@@ -140,7 +140,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		if blocked {
 			add("Ctrl+R", "Rescan after correcting the project")
 		} else if m.view == workspaces {
-			add("Ctrl+W", "Reload workspaces")
+			add("Ctrl+L", "Reload workspaces")
 			add("Ctrl+R", "Rescan projects")
 		} else {
 			add("Ctrl+R", "Look for Terraform projects again")
@@ -157,20 +157,20 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("p", "Plan changes")
 		add("a", "Review plans and apply a selection")
 		add("d", "Review infrastructure destruction")
-		add("Ctrl+D", "Destroy plan only")
+		add(":destroy-plan", "Destroy plan only")
 		add("r", "Review a refresh-only plan")
 		if m.view == workspaces {
 			if rows := m.selection(); len(rows) == 1 {
 				t := rows[0].target
 				if !t.Current && t.Workspace != "default" {
-					add("x", "Delete one empty workspace")
+					add(":delete-workspace", "Delete one empty workspace")
 				}
 				if t.Hosted() || t.Backend == "s3" {
-					add("Ctrl+U", "Inspect a remote state lock")
+					add(":unlock", "Inspect a remote state lock")
 				}
 			}
 		}
-		add("Ctrl+W", "Reload workspaces")
+		add("Ctrl+L", "Reload workspaces")
 		add("Ctrl+R", "Rescan projects")
 		add("Esc", "Clear marks or filter, then go back")
 	}
@@ -182,8 +182,10 @@ func (m *model) keyGuide() (string, []shortcut) {
 	add(":modules", "Browse module versions and consumers")
 	add(":projects", "Browse Terraform roots")
 	add(":workspaces", "Open the workspace list")
-	add("Tab", "Cycle panels or complete a command")
+	add("Tab ⇧Tab", "Next or previous pane or command match")
 	add("1 2 3", "Explorer, list and details")
+	add("Ctrl+D/U", "Move half a page down or up")
+	add("Esc Ctrl+C", "Dismiss the innermost prompt or overlay")
 	if m.focus != preview && hasRow {
 		add("Ctrl+U", "Clear the query while typing")
 		add("↑ ↓  j k", "Move one row")
@@ -194,17 +196,20 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("", "Project maintenance")
 		add("i", "Initialize dependencies")
 		add("u", "Upgrade dependencies")
-		add("f", "Format files in place")
+		add(":fmt", "Format files in place")
 		add("v", "Validate an isolated copy")
 	}
-	add("q", "Detach and return with terrafin --resume")
+	add("q Ctrl+C", "Detach from the main view · terrafin --resume")
 	return title, items
 }
 
 func (m *model) helpPanel(c canvas) {
 	title, items := m.keyGuide()
 	w := min(76, c.w)
-	const keys = 13
+	keys := 13
+	for _, item := range items {
+		keys = max(keys, width(item.key)+1)
+	}
 	var lines []shortcut
 	for _, item := range items {
 		if item.key == "" {

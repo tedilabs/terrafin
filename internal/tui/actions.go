@@ -15,14 +15,9 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-const (
-	destroyPlanKey = '\x04' // Ctrl+D
-	unlockKey      = '\x15' // Ctrl+U
-)
-
-var actions = map[rune]tf.Action{
-	'p': tf.Plan, 'a': tf.Plan, 'd': tf.Destroy, destroyPlanKey: tf.Destroy, 'r': tf.Refresh,
-	'i': tf.Init, 'u': tf.Upgrade, 'f': tf.Format, 'v': tf.Validate,
+var actions = map[string]tf.Action{
+	"p": tf.Plan, "a": tf.Plan, "d": tf.Destroy, "destroy-plan": tf.Destroy, "r": tf.Refresh,
+	"i": tf.Init, "u": tf.Upgrade, "fmt": tf.Format, "v": tf.Validate,
 }
 
 // A reload can remove a workspace or rebind its name to a different state.
@@ -95,32 +90,41 @@ func (m *model) action(e *tcell.EventKey) bool {
 		}
 		return true
 	}
-	switch k {
-	case tcell.KeyCtrlD:
-		ch = destroyPlanKey
-	case tcell.KeyCtrlU:
-		ch = unlockKey
-	case tcell.KeyRune:
-		if ch == destroyPlanKey || ch == unlockKey {
-			return false
-		}
-	default:
+	if k != tcell.KeyRune {
 		return false
 	}
+	if ch == 'x' && m.view == stateView {
+		m.notice("Use :forget to review removing one binding")
+		return true
+	}
+	if m.view == workspaces || m.view == projects {
+		switch ch {
+		case 'x':
+			m.notice("Use :delete-workspace on one empty workspace")
+			return true
+		case 'f':
+			m.notice("Use :fmt to review formatting files in place")
+			return true
+		}
+	}
+	return m.targetAction(string(ch))
+}
+
+func (m *model) targetAction(key string) bool {
 	if m.view == runs {
 		if r, ok := m.current(false); ok {
-			return m.runAction(r.run, ch)
+			return m.runAction(r.run, key)
 		}
 		return false
 	}
-	if len(m.marked) > 0 && (actions[ch] != "" || strings.ContainsRune("sxme", ch) || ch == unlockKey) && len(m.selection()) == 0 {
+	if len(m.marked) > 0 && (actions[key] != "" || key == "s" || key == "m" || key == "e" || key == "forget" || key == "delete-workspace" || key == "unlock") && len(m.selection()) == 0 {
 		m.notice("Selection changed · Esc to clear and select again")
 		return true
 	}
-	if m.stateAction(ch) {
+	if m.stateAction(key) {
 		return true
 	}
-	action, ok := actions[ch]
+	action, ok := actions[key]
 	if !ok {
 		return false
 	}
@@ -147,7 +151,7 @@ func (m *model) action(e *tcell.EventKey) bool {
 		m.maintenance(jobs)
 		return true
 	}
-	review := ch == 'a' || ch == 'd' || ch == 'r'
+	review := key == "a" || key == "d" || key == "r"
 	if rows[0].kind == projects {
 		m.expandProjects(rows, action, review)
 	} else {
@@ -441,31 +445,31 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 	})
 }
 
-func (m *model) runAction(r *core.Run, ch rune) bool {
-	if ch != 'c' && ch != 'a' && ch != 'r' && ch != '!' && ch != unlockKey {
+func (m *model) runAction(r *core.Run, key string) bool {
+	if key != "c" && key != "a" && key != "r" && key != "!" && key != "unlock" {
 		return false
 	}
 	if !r.Open() {
 		m.notice("Archived runs are read-only · 3 Log")
 		return true
 	}
-	if (ch == 'r' || ch == unlockKey) && !r.Unresolved && (r.Status == core.Failed || r.Status == core.Canceled || r.Status == core.Interrupted) && m.needsLoad(r) {
-		m.openRecorded(r, func() { m.runAction(r, ch) })
+	if (key == "r" || key == "unlock") && !r.Unresolved && (r.Status == core.Failed || r.Status == core.Canceled || r.Status == core.Interrupted) && m.needsLoad(r) {
+		m.openRecorded(r, func() { m.runAction(r, key) })
 		return true
 	}
-	switch ch {
-	case unlockKey:
+	switch key {
+	case "unlock":
 		t := r.Job.Target
 		if r.Status != core.Failed || r.LockID == "" || t.Backend != "s3" {
-			m.notice("Select a failed S3 lock attempt or use Ctrl+U on one workspace")
+			m.notice("Select a failed S3 lock attempt or use :unlock on one workspace")
 			return true
 		}
 		if !slices.Contains(m.snap.Workspaces[t.Root], t) {
-			m.notice("Workspace changed · Ctrl+W to reload before reviewing a lock")
+			m.notice("Workspace changed · Ctrl+L to reload before reviewing a lock")
 			return true
 		}
 		m.unlock(t, r)
-	case 'a':
+	case "a":
 		if r.Job.Action.IsState() && r.Status == core.Pending {
 			m.inspectState(r)
 			return true
@@ -487,7 +491,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 				break
 			}
 		}
-	case 'c':
+	case "c":
 		var title, body string
 		switch r.Status {
 		case core.Queued:
@@ -514,7 +518,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 			})
 		})
 		m.dialog.cancelRun = r
-	case '!':
+	case "!":
 		if !r.Unresolved {
 			m.notice("No recovery acknowledgement needed")
 			return true
@@ -530,7 +534,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 			})
 		})
 		m.dialog.challenge = fmt.Sprintf("checked %d", r.ID)
-	case 'r':
+	case "r":
 		if r.ReloadInputs {
 			m.reloadRun()
 			return true
@@ -540,7 +544,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 			return true
 		}
 		if r.Job.Action == tf.Unlock {
-			m.notice("Use Ctrl+U on the workspace to inspect its current lock")
+			m.notice("Use :unlock on the workspace to inspect its current lock")
 			return true
 		}
 		if r.Status != core.Failed && r.Status != core.Canceled && r.Status != core.Interrupted {

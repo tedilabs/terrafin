@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/tedilabs/terrafin/internal/core"
@@ -94,7 +95,7 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		case t.Problem != "":
 			lines = append(lines, field("Blocked", t.Problem))
 		case r.inventory.Problem != "":
-			lines = append(lines, field("State", r.inventory.Problem+" · Ctrl+W to retry"))
+			lines = append(lines, field("State", r.inventory.Problem+" · Ctrl+L to retry"))
 		case r.inventory.Ready:
 			status := "No state yet"
 			if !r.inventory.Empty {
@@ -214,7 +215,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 				style = sky.Bold(true)
 			case strings.HasPrefix(line, "  module."):
 				style = muted
-			case strings.Contains(line, "Ctrl+W to retry"), strings.HasPrefix(line, "Latest unavailable"):
+			case strings.Contains(line, "Ctrl+L to retry"), strings.HasPrefix(line, "Latest unavailable"):
 				style = amber
 			}
 		}
@@ -280,7 +281,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 				c.put(x+3, y, c.w-x-4, hint, muted.Background(surface))
 				return
 			}
-			options := matches(in.value)
+			options := m.matches(in.value)
 			if in.matches != nil {
 				options = in.matches
 			}
@@ -292,8 +293,12 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			if len(options) == 0 {
 				c.put(x, y, c.w-x-1, "Unknown command", red.Background(surface))
 			}
-			if len(options) == 1 && in.value == options[0] {
-				c.put(x, y, c.w-x-1, "Enter Open · Esc Cancel", muted.Background(surface))
+			if len(options) == 1 && strings.EqualFold(in.value, options[0]) {
+				hint := "Enter Open · Esc Cancel"
+				if slices.Contains(m.commands(), options[0]) {
+					hint = "Enter Review · Esc Cancel"
+				}
+				c.put(x, y, c.w-x-1, hint, muted.Background(surface))
 			} else {
 				for _, option := range options {
 					st := muted
@@ -324,7 +329,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 	if m.view == modules && m.focus != explorer {
 		switch {
 		case m.focus == preview:
-			keys("↑↓", "Scroll", "Ctrl+W", "Reload names", "Esc", "List")
+			keys("↑↓", "Scroll", "Ctrl+L", "Reload names", "Esc", "List")
 		case m.modules.choosing:
 			keys("Enter", "Choose scope", "/", "Filter", "Esc", "Back")
 		case len(m.modules.issues) > 0:
@@ -358,7 +363,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			keys("Ctrl+R", "Rescan", ":", "Views")
 			return
 		case m.view == workspaces && r.kind == "":
-			keys("Ctrl+W", "Reload", "Ctrl+R", "Rescan", ":", "Views")
+			keys("Ctrl+L", "Reload", "Ctrl+R", "Rescan", ":", "Views")
 			return
 		case m.view == runs && r.kind == "":
 			keys("0", "Reset filters", "w", "Time", "x", "Action", "/", "Filter", ":", "Views")
@@ -427,9 +432,9 @@ func (m *model) footer(c canvas, r row, changed bool) {
 					pairs = append(pairs, "c", "Cancel #"+r.id)
 				}
 			case r.run.LockID != "":
-				pairs = append(pairs, "Ctrl+U", "Review lock", "r", "Retry")
+				pairs = append(pairs, ":unlock", "Review lock", "r", "Retry")
 			case r.run.ReloadInputs:
-				pairs = append(pairs, "Ctrl+W", "Reload inputs")
+				pairs = append(pairs, "Ctrl+L", "Reload inputs")
 			case r.run.Job.Action != tf.Unlock && (r.run.Status == core.Failed || r.run.Status == core.Canceled):
 				pairs = append(pairs, "r", "Retry")
 			}
@@ -445,7 +450,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 				}
 			}
 			if !r.run.ReloadInputs {
-				pairs = append(pairs, "Ctrl+W", "Workspaces")
+				pairs = append(pairs, "Ctrl+L", "Workspaces")
 			}
 		}
 		pairs = append(pairs, "/", "Filter", ":", "Views")
@@ -456,7 +461,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		if r.kind == "" {
 			keys("Esc", "Workspaces", "s", "Reload")
 		} else {
-			keys("Enter", "Inspect", "m", "Move", "x", "Forget", "d", "Destroy", "p", "Target", "e", "Replace", "Esc", "Back", "s", "Reload")
+			keys("Enter", "Inspect", "m", "Move", ":forget", "Unbind", "d", "Destroy", "p", "Target", "e", "Replace", "Esc", "Back", "s", "Reload")
 		}
 		return
 	}
@@ -466,7 +471,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			if m.view == projects {
 				scope = countLabel(n, "project")
 			}
-			keys("p", "Plan "+scope, "a", fmt.Sprintf("Review %d", n), "Esc", "Clear", "Space", "Toggle", "Ctrl+A", "All visible", "Ctrl+D", "Destroy plans")
+			keys("p", "Plan "+scope, "a", fmt.Sprintf("Review %d", n), "Esc", "Clear", "Space", "Toggle", "Ctrl+A", "All visible", ":destroy-plan", "Plan only")
 			return
 		}
 		action = "State"
@@ -478,7 +483,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 				plan += fmt.Sprintf(" %d", n)
 			}
 		}
-		pairs := []string{"Enter", action, "Space", "Select", "p", plan, "a", "Review", "Ctrl+W", "Reload"}
+		pairs := []string{"Enter", action, "Space", "Select", "p", plan, "a", "Review", "Ctrl+L", "Reload"}
 		if c.w < 110 {
 			pairs = append(pairs, "1", "Explorer")
 		}

@@ -113,7 +113,7 @@ func (m *model) pickerKey(e *tcell.EventKey) {
 	}
 	k, ch := e.Key(), e.Rune()
 	switch {
-	case k == tcell.KeyEsc:
+	case k == tcell.KeyEsc || k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q':
 		m.picker = nil
 		return
 	case k == tcell.KeyLeft || k == tcell.KeyUp || ch == 'h' || ch == 'k':

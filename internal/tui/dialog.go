@@ -84,11 +84,7 @@ func (m *model) closeDialog() {
 func (m *model) dialogKey(e *tcell.EventKey) {
 	p := m.dialog
 	k, ch := e.Key(), e.Rune()
-	if k == tcell.KeyCtrlC {
-		m.quit = true
-		return
-	}
-	if k == tcell.KeyEscape {
+	if k == tcell.KeyEscape || k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q' && !p.typing() {
 		if p.review != nil && p.focused {
 			p.focused = false
 			p.offset = 0
@@ -161,30 +157,13 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 	switch {
 	case k == tcell.KeyRune && ch == ' ' && p.inspect != nil:
 		p.inspect()
-	case k == tcell.KeyRune && ch == 'q':
-		m.closeDialog()
 	default:
 		p.scroll(e)
 	}
 }
 
 func (p *dialog) scroll(e *tcell.EventKey) {
-	k, ch := e.Key(), e.Rune()
-	switch {
-	case k == tcell.KeyDown || k == tcell.KeyRune && ch == 'j':
-		p.offset++
-	case k == tcell.KeyUp || k == tcell.KeyRune && ch == 'k':
-		p.offset--
-	case k == tcell.KeyPgDn:
-		p.offset += p.page
-	case k == tcell.KeyPgUp:
-		p.offset -= p.page
-	case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
-		p.offset = 0
-	case k == tcell.KeyEnd:
-		p.offset = p.limit
-	}
-	p.offset = max(0, min(p.offset, p.limit))
+	p.offset = max(0, min(p.offset+motion(e, p.page), p.limit))
 }
 
 func (m *model) drawDialog(c canvas) {

@@ -441,7 +441,7 @@ func (m *model) moduleDetails(r row, w int) (string, string) {
 		case p.loading:
 			count, names = "…", "Listing workspaces…"
 		case p.err != "":
-			count, names = "!", p.err+" · Ctrl+W to retry"
+			count, names = "!", p.err+" · Ctrl+L to retry"
 		case !p.Listed:
 			count, names = "?", "Enter to list workspaces"
 		case names == "":
