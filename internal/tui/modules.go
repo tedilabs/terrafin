@@ -293,6 +293,28 @@ func (m *model) moduleRows() []row {
 	return matches
 }
 
+// Resolve the command preview and Enter against the same project. A
+// directory can lead back to a previous project only within its scope.
+func (m *model) moduleWorkspaceProject() (row, bool) {
+	scope := m.modules.scope
+	if m.modules.choosing {
+		r, ok := m.current(false)
+		if !ok {
+			return row{}, false
+		}
+		scope = moduleScope{r.status, r.details}
+	}
+	root := m.root
+	if scope.kind == "Project" {
+		root = scope.path
+	}
+	p, ok := m.snap.Project(root)
+	if !ok || !scope.includes(root) {
+		return row{}, false
+	}
+	return m.projectRow(p), true
+}
+
 func (m *model) missingModuleScope() bool {
 	scope := m.modules.scope
 	if scope.kind != "Project" && scope.kind != "Directory" {

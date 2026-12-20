@@ -52,7 +52,9 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		if p.Candidate {
 			lines = append(lines, "Local root or reusable module. Confirm before running.")
 		}
-		if p.Problem != "" {
+		if p.MissingConfig() {
+			lines = append(lines, "No Terraform files here · "+scanHint)
+		} else if p.Problem != "" {
 			lines = append(lines, field("Blocked", p.Problem))
 			lines = append(lines, "Fix the configuration, then press Ctrl+R to rescan")
 		}
@@ -94,6 +96,13 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 				result = r.status
 			}
 			lines = append(lines, field(fmt.Sprintf("Run #%d", r.run.ID), string(r.run.Action)+" · "+result))
+			for i := len(s.Runs) - 1; i >= 0; i-- {
+				older := &s.Runs[i]
+				if older.ID < r.run.ID && older.Status == core.Pending && older.Job.Target.Key == t.Key {
+					lines = append(lines, field("Older review", fmt.Sprintf(":runs #%d · %s", older.ID, older.Action)))
+					break
+				}
+			}
 		}
 		switch {
 		case t.Problem != "":
@@ -290,6 +299,14 @@ func (m *model) footer(c canvas, r row, changed bool) {
 	}
 	keys := func(pairs ...string) {
 		c.keys(1, y, c.w-2, pairs...)
+	}
+	if m.focus == list && m.view != runs && m.snap.Catalog.Root == "" && m.filter == "" {
+		if m.snap.Total > 0 {
+			keys(":runs", "Open history", "q", "Detach")
+		} else {
+			keys("q", "Detach", "?", "Keys")
+		}
+		return
 	}
 	if m.view == modules && m.focus != explorer {
 		switch {

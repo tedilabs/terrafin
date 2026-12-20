@@ -21,6 +21,14 @@ func (m *model) commandBar(c canvas, x, y int) {
 		}
 		c.put(x, y, c.w-x-1, label, st.Background(surface))
 	}
+	if id, ok := runLookup(in.value); ok {
+		if id > 0 {
+			hint(fmt.Sprintf("Enter Open #%d", id), muted)
+		} else {
+			hint("Use :runs #12", amber)
+		}
+		return
+	}
 	if n, ok := parallelLimit(in.value); ok {
 		current := m.snap.Settings.MaxParallel
 		action := "Type a positive integer"
@@ -104,11 +112,25 @@ func (m *model) commandDescription(cmd string) string {
 	case projects:
 		return "Project roots"
 	case workspaces:
+		if m.view == modules && m.focus != explorer && len(m.snap.Catalog.Projects) > 0 {
+			p, ok := m.moduleWorkspaceProject()
+			if !ok {
+				return "Choose project"
+			}
+			prefix := "Open "
+			if p.project.Path == m.root {
+				prefix = "Return to "
+			}
+			if width(prefix+p.name) > m.w-24 {
+				prefix = "→ "
+			}
+			return prefix + tail(p.name, m.w-24-width(prefix))
+		}
 		return "Workspaces"
 	case modules:
 		return "Module usage"
 	case runs:
-		return "Runs and logs"
+		return "Runs or #ID"
 	case "parallel":
 		return fmt.Sprintf("Run limit · %d", m.snap.Settings.MaxParallel)
 	case "fmt":

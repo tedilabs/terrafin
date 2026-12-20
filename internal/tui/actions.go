@@ -257,6 +257,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	var lines []string
 	lastRoot := ""
 	skipped := 0
+	verifyInputs := false
 	multi := slices.ContainsFunc(jobs, func(j tf.Job) bool { return j.Target.Root != jobs[0].Target.Root })
 	roots := 0
 	candidate := false
@@ -304,6 +305,12 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		line = fmt.Sprintf("%d.  %s  ·  %s\n    %s", len(items), note, line, location(t))
 		if len(j.Addresses) > 0 {
 			line += "\n    " + strings.Join(j.Addresses, ", ")
+		}
+		if r.id != 0 {
+			if warning := m.inputWarning(m.snap.Run(r.id)); warning != "" {
+				line += "\n    Warning · " + warning
+				verifyInputs = true
+			}
 		}
 		lines = append(lines, line)
 	}
@@ -373,6 +380,9 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	}
 	m.confirm(title, note+"\n\n"+strings.Join(lines, "\n"), button, action == tf.Destroy || action == tf.Replace, proceed)
 	m.dialog.scope = fmt.Sprintf("%s · %d new · %d saved", scope, len(create), len(items)-len(create)-skipped)
+	if verifyInputs {
+		m.dialog.scope += " · Check inputs"
+	}
 	m.dialog.context = m.label(tf.Target{Root: lastRoot})
 	if multi {
 		m.dialog.context = countLabel(roots, "project")

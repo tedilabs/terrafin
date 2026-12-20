@@ -12,6 +12,12 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
+var errNoConfig = errors.New("no Terraform configuration in this directory")
+
+// MissingConfig distinguishes an empty project root from a parse error
+// using the diagnostic carried by the project catalog.
+func (p Project) MissingConfig() bool { return p.Problem == errNoConfig.Error() }
+
 // Config contains only the static routing information needed for a run.
 // Never serialize full Terraform backend attributes or credentials.
 type Config struct {
@@ -59,7 +65,7 @@ func rootBlocks(dir string) (hcl.Blocks, error) {
 		blocks = append(blocks, root.Blocks...)
 	}
 	if len(parser.Files()) == 0 {
-		return nil, errors.New("no Terraform configuration in this directory")
+		return nil, errNoConfig
 	}
 	return blocks, nil
 }

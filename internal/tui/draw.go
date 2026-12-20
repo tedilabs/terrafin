@@ -550,6 +550,16 @@ func (m *model) blockedRoot() bool {
 	return ok && p.Problem != ""
 }
 
+// A resumed client has no directory to rescan until it opens a run.
+func (m *model) resumeHint() string {
+	if m.snap.Total == 0 && len(m.snap.Runs) == 0 {
+		return "No runs · q then terrafin -a"
+	}
+	return "Select a run in :runs · Ctrl+L"
+}
+
+const scanHint = "q then run terrafin -a"
+
 func (m *model) empty() string {
 	if m.view == modules && !m.modules.choosing && m.missingModuleScope() {
 		return "Scope missing · s Scope"
@@ -561,6 +571,9 @@ func (m *model) empty() string {
 	if m.filter != "" {
 		return "No matches · Esc clears the filter"
 	}
+	if m.snap.Catalog.Root == "" {
+		return m.resumeHint()
+	}
 	switch m.view {
 	case modules:
 		switch {
@@ -569,15 +582,12 @@ func (m *model) empty() string {
 		case m.modules.err != "":
 			return m.modules.err
 		case len(m.snap.Catalog.Projects) == 0:
-			return "Open a project from :runs with Ctrl+L or start terrafin in its directory."
+			return "No projects · Ctrl+R to rescan"
 		case len(m.modules.issues) > 0:
 			return "Incomplete scan · " + strings.Join(m.modules.issues, "\n")
 		}
 		return "No module declarations in this scope · s Scope"
 	case projects:
-		if m.snap.Catalog.Root == "" {
-			return "Open a project from :runs with Ctrl+L or start terrafin in its directory."
-		}
 		return "No Terraform projects found\n" + m.snap.Catalog.Root + "\n\nCtrl+R to rescan"
 	case stateView:
 		if m.state.stale {
@@ -590,6 +600,8 @@ func (m *model) empty() string {
 		}
 		if p, ok := m.snap.Project(m.root); !ok {
 			return "No project selected · :projects to browse"
+		} else if p.MissingConfig() {
+			return "No Terraform files here\n" + scanHint + "\n" + p.Path
 		} else if p.Problem != "" {
 			return "Blocked · " + p.Problem + "\n" + p.Path + "\n\nFix the configuration, then press Ctrl+R to rescan"
 		}

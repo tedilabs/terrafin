@@ -206,6 +206,7 @@ func TestModulesNoCheckoutAndPlainSearch(t *testing.T) {
 	press(m, tcell.KeyEsc)
 	press(m, tcell.KeyEsc)
 	m.snap.Catalog = project.Catalog{}
+	m.snap.Total = 1 // A recorded run can provide the checkout.
 	m.view = runs
 	typeText(m, ":modules")
 	press(m, tcell.KeyEnter)
@@ -437,5 +438,51 @@ func TestWideConsumerWithLongProject(t *testing.T) {
 	m.projectNames = map[string]string{p.Root: strings.Repeat("region-", 9) + "orders"}
 	if got := render(t, m, 80, 24); !strings.Contains(got, "orders") || !strings.Contains(got, "dev") {
 		t.Fatal(got)
+	}
+}
+
+func TestModuleWorkspaceCommandUsesTheDisplayedProject(t *testing.T) {
+	for _, tc := range []struct {
+		scope moduleScope
+		want  string
+	}{
+		{moduleScope{"Project", "/infra/apps/www"}, "/infra/apps/www"},
+		{moduleScope{}, "/infra/apps-old/api"},
+		{moduleScope{"Project", "/infra/removed"}, ""},
+		{moduleScope{"Directory", "/infra/apps"}, ""},
+	} {
+		m, _ := moduleFixture(t)
+		m.root = "/infra/apps-old/api"
+		m.cursor[workspaces] = "dev"
+		m.modules.scope = tc.scope
+		m.groupModules()
+		var load string
+		base := m.send
+		m.send = func(req d.Request, reply func(d.Response, error)) {
+			if req.Op == d.Load {
+				load = req.Root
+				return
+			}
+			base(req, reply)
+		}
+		typeText(m, ":workspaces")
+		v := render(t, m, 48, 14)
+		preview := "Choose project"
+		if tc.want != "" {
+			preview = m.projectName(tc.want)
+		}
+		if !slices.ContainsFunc(strings.Split(v, "\n"), func(line string) bool {
+			return strings.Contains(line, ":workspaces") && strings.Contains(line, preview)
+		}) {
+			t.Fatal("missing destination", preview, v)
+		}
+		press(m, tcell.KeyEnter)
+		if tc.want == "" {
+			if m.view != projects || load != "" {
+				t.Fatal("silently changed project", m.view, load)
+			}
+		} else if m.view != workspaces || m.root != tc.want || load != tc.want || m.cursor[projects] != tc.want {
+			t.Fatal(m.view, m.root, load, m.cursor)
+		}
 	}
 }

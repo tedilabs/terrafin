@@ -56,8 +56,10 @@ func (m *model) emptyRuns() (string, []string) {
 		return message, []string{"0", "Reset filters"}
 	case m.quick == archivedRuns:
 		return "No archived runs · 4 ALL", []string{"4", "All"}
+	case m.snap.Catalog.Root == "":
+		return m.resumeHint(), []string{"q", "Detach", "?", "Keys"}
 	case len(m.snap.Catalog.Projects) == 0:
-		return "No runs yet · Start terrafin in a Terraform project.", nil
+		return "No projects · Ctrl+R to rescan", []string{"Ctrl+R", "Rescan"}
 	default:
 		return "No runs yet · :workspaces to choose a target, then p to plan.", nil
 	}

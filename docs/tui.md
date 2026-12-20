@@ -6,7 +6,7 @@ Terrafin borrows panel navigation from [lazygit](https://github.com/jesseduffiel
 and commands and filters from [k9s](https://k9scli.io/topics/commands/).
 The top row shows the same build as `terrafin --version` beside the app
 name. Press `:` to see commands. The bottom bar starts with the view name
-and the discovery directory. Runs shows `All projects`, or `All` on a small
+and the discovery directory. Runs shows `All projects`, or `Global` on a small
 screen. The counters on the right cover all terminals, even when a filter narrows
 the list. The parallel limit applies to that same queue.
 The row above it contains shortcuts, prompts and notices.
@@ -28,6 +28,12 @@ or its nearest enclosing project. The scan still covers the whole Git
 worktree. On first entry, Workspaces highlights Terraform's current
 workspace when available. Live jobs, pending reviews or unresolved writes
 open [Runs](#runs) first. Use `:projects` for your own checkout.
+
+If the current directory contains no Terraform files, press `q` and run
+`terrafin -a` to search the repository or the directory tree outside Git.
+If `--resume` opens an empty history, start `terrafin` in a project or
+`terrafin -a` in the checkout. With existing history, choose a run and
+press `Ctrl+L` to open its recorded project.
 
 | View | What you see | Enter on a list row |
 | --- | --- | --- |
@@ -151,8 +157,11 @@ location or action confirmation for the full server name.
   `busy` warns that the previous observation may change during a write.
   Use `Ctrl+L` after external changes. The list does not poll the backend.
 - **Run** and **Result** appear once there is work for a visible workspace.
-  Active runs, reviews and unresolved operations take precedence over later
-  completed reads. Narrow terminals keep the count and result visible.
+  A completed state read leaves a pending review visible. A newer plan
+  shows its own result, including a failure or a clean plan. If an older
+  review remains, its ID appears in workspace details. Type the displayed
+  command, for example `:runs #3`, to visit it. Active runs and unresolved
+  writes take priority. Narrow terminals keep the count and result visible.
 
 Local inventories use the original state path and file metadata to avoid
 reopening unchanged state. HCP Terraform and TFE checks use the host and
@@ -193,6 +202,7 @@ all of its workspaces, including empty ones and those where `count = 0`.
 | Key | Action |
 | --- | --- |
 | `m` in Projects or Workspaces | Open Modules for that project |
+| `:workspaces` | Open the project named in the command menu. An exact project scope takes priority. Wider scopes return to the previous project if it is in scope, otherwise you choose a project |
 | `s`, then `Enter` | Choose all projects, a directory and its descendants, or one exact project |
 | `/` | Filter by source, version, latest release, last installed version, call name, project path or known workspace name. Use it inside the scope picker too |
 | `M`, `V`, `L`, `P`, `W` | Sort by module, version, latest release, project count or known workspace count. `D` also sorts by version. Repeat to reverse |
@@ -276,8 +286,10 @@ can modify `.terraform`, `.terraform.lock.hcl` or source files.
 
 The plan confirmation keeps the scope and counts visible while scrolling.
 Each numbered target shows its workspace, optional variable file and
-state location. `saved #4` reuses plan run 4. For seven workspaces with
-one saved plan, `Start 6 plans` prepares the other six. Press `Tab` to
+state location. `p` requests fresh plans. During review, `saved #4` reuses
+plan run 4. For seven workspaces with one saved plan, `Start 6 plans`
+prepares the other six. If the scope says `Check inputs`, scroll to the
+saved plan to see which run used different project files. Press `Tab` to
 focus the action. A `›` beside the button means `Enter` will confirm.
 Press `Esc` to go back without submitting.
 
@@ -308,9 +320,10 @@ Press `Esc` to go back without submitting.
    prompt while scrolling. Forgetting leaves the object in place.
 4. Press `Tab` to see **only the included plans**. Check the list of IDs
    and targets. Scroll to the directory, state location, inputs and individual
-   addresses. A warning beside a plan means another snapshot has different
-   project inputs. Replan before applying. Press `Esc` or `Tab` to revise
-   the selection, or `Enter` to apply. If preflight rejects the batch,
+   addresses. A warning compares two recorded snapshots. The files might
+   have changed again since then. Verify the current inputs and prepare a
+   new plan if they differ from the saved plan. Press `Esc` or `Tab` to
+   revise the selection, or `Enter` to apply. If preflight rejects the batch,
    `Esc` returns to the comparison with the selections intact. Inspect the
    highlighted warning, if any, and confirm the revised selection explicitly.
    An unchecked plan stays pending until discarded, invalidated or expired.
@@ -326,6 +339,12 @@ The apply in `G5` has its own ID `#6` and its log header says `apply #4`.
 The other two plans in `review` have no apply yet.
 
 ### Find a run
+
+From any main view, type `:runs #6` and press `Enter` to select run 6.
+Terrafin also checks history beyond the current archive page. It opens the
+matching timeline group, keeps compatible filters and names any filters
+cleared. Archived runs stay read-only. If the ID is missing, your selection
+stays in place. Use `/` for a substring search such as `/prod`.
 
 The bottom bar counts all retained runs. The remaining counts describe
 open work across every project, including rows hidden by your filters.
@@ -457,7 +476,8 @@ on a single run in either view.
   retry from Runs to include it in its own group.
   Editing a single `.tfvars` file can invalidate other plans for the same
   project. Review warns when the latest plan used different project
-  files. Replan affected workspaces. Apply still checks the live files.
+  files. Check whether those changes still apply. Approval verifies the
+  live files before any job starts.
   If a workspace variable file appeared or disappeared, `Ctrl+L` or `r`
   reloads the inputs first. Check them and use `p` for a new plan.
   Unlock always starts again from `:unlock`.

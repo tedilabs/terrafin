@@ -160,7 +160,7 @@ func (m *model) inputWarning(r *core.Run) string {
 			continue
 		}
 		if next.Job.SourceHash != r.Job.SourceHash {
-			return fmt.Sprintf("Project inputs differ from #%d · replan before applying", next.ID)
+			return fmt.Sprintf("#%d used different inputs · check files", next.ID)
 		}
 		break
 	}
