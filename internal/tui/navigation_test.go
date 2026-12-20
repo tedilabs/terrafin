@@ -154,6 +154,36 @@ func TestWorkspaceOverviewAcrossViews(t *testing.T) {
 	}
 }
 
+func TestCompactWorkspaceTitleKeepsProjectAndMarks(t *testing.T) {
+	m := sample()
+	m.snap.Inventory = map[string]map[string]core.InventoryStatus{m.root: {}}
+	for _, target := range m.snap.Workspaces[m.root] {
+		m.snap.Inventory[m.root][target.Workspace] = core.InventoryStatus{Ready: true, Empty: true}
+	}
+	for _, w := range []int{38, 48, 60, 80} {
+		for _, keys := range []string{"", " "} {
+			typeText(m, keys)
+			title := strings.Split(render(t, m, w, 12), "\n")[1]
+			if !strings.Contains(title, "network") || keys != "" && !strings.Contains(title, "1 selected") {
+				t.Fatal("lost the project or selection", title)
+			}
+			press(m, tcell.KeyEsc)
+		}
+	}
+}
+
+func TestProjectInstructionsFollowFocus(t *testing.T) {
+	m := sample()
+	m.switchTo(projects)
+	for _, focus := range []pane{explorer, preview} {
+		m.setFocus(focus)
+		v := render(t, m, 80, 24)
+		if strings.Contains(v, "plan all workspaces") || focus == preview && strings.Contains(v, "Browse workspaces") {
+			t.Fatal("advertised a shortcut on the wrong pane", v)
+		}
+	}
+}
+
 func TestOnlyFocusedPanelPointsAtAnActionTarget(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	m := sample()

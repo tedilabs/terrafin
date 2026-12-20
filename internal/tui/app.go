@@ -413,10 +413,8 @@ func (m *model) scanned(out d.Response, err error) {
 	clear(m.issues)
 	clear(m.expanded)
 	m.setSnapshot(out.Snapshot)
-	m.marked = nil
-	if m.input != nil {
-		m.input.marked = nil
-	}
+	// Keep marked identities. A missing or rebound target blocks the batch
+	// until the operator clears the selection or selects the visible set.
 	m.notice("Projects reloaded")
 	if m.view == modules {
 		m.focus = list
@@ -431,6 +429,10 @@ func (m *model) scanned(out d.Response, err error) {
 	if !found {
 		m.notice("Project no longer found · returned to Projects")
 		m.root = ""
+		if m.input != nil {
+			// Keep text entry active, without carrying a workspace selection over.
+			m.input = &input{prefix: m.input.prefix}
+		}
 		delete(m.cursor, workspaces)
 		m.switchTo(projects)
 		return

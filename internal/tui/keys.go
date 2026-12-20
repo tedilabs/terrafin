@@ -145,7 +145,13 @@ func (m *model) edit(e *tcell.EventKey) {
 				m.targetAction(choices[0])
 				return
 			}
-			m.switchTo(choices[0])
+			if choices[0] == m.view && (m.view == projects || m.view == workspaces && m.focus != explorer) {
+				m.setFocus(list)
+			} else {
+				m.switchTo(choices[0])
+			}
+		} else if len(i.marked) > 0 && !strings.EqualFold(i.previous, i.value) {
+			m.notice("Filter applied · " + countLabel(len(i.marked), "mark") + " cleared")
 		}
 		m.input = nil
 		return
@@ -191,6 +197,9 @@ func (m *model) edit(e *tcell.EventKey) {
 		m.scroll = 0
 	} else if i.prefix == '/' {
 		m.marked = nil
+		if strings.EqualFold(i.previous, i.value) {
+			m.marked, m.cursor[m.view] = i.marked, i.original
+		}
 		m.filter = i.value
 		m.scroll = 0
 		if m.view == runs {

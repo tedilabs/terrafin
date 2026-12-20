@@ -35,6 +35,74 @@ func TestCancelFilterKeepsMarkedScope(t *testing.T) {
 	}
 }
 
+func TestEditingAFilterWithoutChangingItKeepsThePlanScope(t *testing.T) {
+	for _, query := range []string{"", "e"} {
+		m := sample()
+		m.filter = query
+		render(t, m, 80, 24)
+		typeText(m, "j j")
+		cursor := m.cursor[workspaces]
+		m.send = func(r d.Request, _ func(d.Response, error)) { t.Fatalf("unconfirmed request %s", r.Op) }
+		typeText(m, "/")
+		press(m, tcell.KeyBackspace2)
+		if query != "" {
+			typeText(m, "default")
+			render(t, m, 80, 24)
+			press(m, tcell.KeyCtrlU)
+			typeText(m, strings.ToUpper(query))
+		}
+		press(m, tcell.KeyEnter)
+		if rows := m.selection(); len(rows) != 1 || rows[0].id != "dev" || m.cursor[workspaces] != cursor || !m.marked.contains(rows[0]) {
+			t.Fatal("a no-op edit changed the selected target or cursor", query, m.cursor[workspaces])
+		}
+		typeText(m, "p")
+		if m.dialog == nil || !strings.Contains(m.dialog.body, "dev") || strings.Contains(m.dialog.body, cursor+"/") {
+			t.Fatal("expected only the marked workspace in the plan confirmation")
+		}
+	}
+}
+
+func TestChangedFilterWarnsBeforeClearingMarks(t *testing.T) {
+	m := sample()
+	typeText(m, "j j/prod")
+	if !strings.Contains(render(t, m, 38, 9), "Enter clears 1 mark") {
+		t.Fatal("no warning about changing the plan scope")
+	}
+	press(m, tcell.KeyEnter)
+	if len(m.marked) != 0 || !strings.Contains(m.banner, "1 mark cleared") {
+		t.Fatal("changing the filter should explicitly clear the marks")
+	}
+}
+
+func TestRescanAndSameViewCommandsRetainMarkedIdentities(t *testing.T) {
+	m := sample()
+	typeText(m, "j j")
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		switch req.Op {
+		case d.Rescan:
+			reply(d.Response{}, nil)
+		case d.Snapshot:
+			reply(d.Response{Snapshot: m.snap}, nil)
+		case d.Load:
+		default:
+			t.Fatalf("unexpected request %s", req.Op)
+		}
+	}
+	press(m, tcell.KeyCtrlR)
+	command(m, "wo")
+	typeText(m, "p")
+	if m.dialog == nil || !strings.Contains(m.dialog.body, "dev") || strings.Contains(m.dialog.body, "prod") {
+		t.Fatal("rescan or same-view navigation lost the marked target")
+	}
+	press(m, tcell.KeyEsc)
+	m.snap.Workspaces[m.root][1].Key = "another-state"
+	press(m, tcell.KeyCtrlR)
+	typeText(m, "p")
+	if m.dialog != nil || !strings.Contains(m.banner, "Selection changed") {
+		t.Fatal("rescan rebound a marked workspace")
+	}
+}
+
 func TestSelectionCannotShrinkOrChangeIdentityOnReload(t *testing.T) {
 	for _, removed := range []bool{false, true} {
 		m := sample()

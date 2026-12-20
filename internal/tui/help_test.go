@@ -49,6 +49,19 @@ func TestGuideFollowsFocusAndArchive(t *testing.T) {
 	check(m, 100, 32, []string{"archived runs", ":runs", "Open the selected log"}, []string{"Review the reported", "Cancel one", ":sessions"})
 }
 
+func TestEmptyTimelineHasAnExitHint(t *testing.T) {
+	m := sample()
+	m.switchTo(runs)
+	typeText(m, "t")
+	if !strings.Contains(render(t, m, 38, 9), "t Table") {
+		t.Fatal("empty timeline hides its return shortcut")
+	}
+	typeText(m, "?")
+	if !strings.Contains(render(t, m, 80, 24), "Return to the run table") {
+		t.Fatal("missing exit from the empty timeline in help")
+	}
+}
+
 func TestGuideMapsEachSortKeyToItsColumn(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	check := func(m *model, labels map[string]string) {
