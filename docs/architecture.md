@@ -88,6 +88,28 @@ or directly to storage. Send the API token only to the configured HTTPS
 host and port at `/api/state-versions/<version-id>/hosted_state` for the
 requested version. Strip `Authorization` and `Referer` on every redirect.
 
+### Provider cache during init
+
+Each workspace initializes its own `TF_DATA_DIR`. A CLI configuration
+with only credentials or a helper such as tfvault needs no installation
+lock. For a [shared plugin cache](https://developer.hashicorp.com/terraform/cli/config/config-file#provider-plugin-cache),
+Terrafin checks the exact provider versions and platform directories
+selected by the staged `.terraform.lock.hcl`.
+
+- If all packages are present, link each package into the run's data
+  directory. Release the cache lock before starting `terraform init`.
+  Terraform checks the hashes with `-lockfile=readonly`. A private
+  `TF_PLUGIN_CACHE_DIR` receives new installs, including replacements
+  for packages that fail verification.
+- On a miss, one init populates the shared cache. Waiting runs check
+  again after the writer finishes. An ambiguous cache location, an
+  unreadable lock file and explicit project init or upgrade also keep
+  exclusive access when a shared cache may be in use.
+
+This lock coordinates Terrafin jobs in one daemon. It cannot protect
+against another program writing the same cache. State locks and the
+per-session run limit apply independently.
+
 ## Plans and approvals
 
 | Phase | Contract |
@@ -171,7 +193,7 @@ A review can instead end as `stale`, `expired` or `canceled`.
 | --- | --- | --- |
 | `terrafin.db` | Sessions, targets, groups, attempts and sanitized events | 30 days since last activity by default. Protect attached, busy and unresolved sessions |
 | `inventory.db` | [Workspace inventories and encrypted details](adr/0007-state-cache.md), key fingerprint and encryption counter | Disposable, one revision per physical state |
-| `work/<session-id>-<run-id>/` | `source/`, `data/` and a possible `plan.tfplan` | Uses the original review run ID through apply. Disposed after use or expiry unless recovery needs it |
+| `work/<session-id>-<run-id>/` | `source/`, `data/`, optional `plugin-cache/` and saved `plan.tfplan` when present | Uses the original review run ID through apply. Disposed after use or expiry unless recovery needs it |
 | `work/run-*/` | Temporary copies for discovery | Removed after lookup |
 | `recovery/backup-*/before.tfstate` | State before a move or forget, plus a CLI backup where applicable | Retained separately from session history |
 | `recovery/upload-*/errored.tfstate` | State rescued after a failed upload | Retained until the operator verifies recovery and removes the file |

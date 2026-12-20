@@ -272,6 +272,12 @@ to save it. `Esc` cancels the edit.
 - Lowering the limit leaves running jobs alone. For example, after
   `:parallel 2` the next job waits until fewer than two are running.
 
+When runs appear to start one at a time, open a run log with `3`.
+`Waiting for the shared provider cache` means another init holds the
+[provider cache lock](architecture.md#provider-cache-during-init).
+After the first install, independent workspaces can initialize together.
+A backend state lock still protects its own workspace.
+
 Only the controlling terminal can change this setting. It survives
 `terrafin --resume`, even if the session predates the new default.
 Other sessions and your [configuration file](design.md#configuration)
