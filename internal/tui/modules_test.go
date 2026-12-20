@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -15,6 +16,12 @@ import (
 func moduleFixture(t *testing.T) (*model, *[]string) {
 	t.Helper()
 	m := sample()
+	m.lookupVersions = func(_ context.Context, packages []string, report func(string, string, error)) {
+		if !slices.Equal(packages, []string{"registry.terraform.io/team/network/aws"}) {
+			t.Fatalf("expected a single query across declarations and projects: %v", packages)
+		}
+		report(packages[0], "2.10.0", nil)
+	}
 	m.snap.All = true
 	m.view = projects
 	m.snap.Catalog.Projects = nil
@@ -71,7 +78,7 @@ func TestModuleBrowser(t *testing.T) {
 	}
 	for _, size := range [][2]int{{38, 9}, {60, 18}, {80, 24}, {124, 32}} {
 		v := render(t, m, size[0], size[1])
-		for _, term := range []string{"MODULES", "1.0.0", "2.0.0"} {
+		for _, term := range []string{"MODULES", "VERSION", "LATEST", "1.0.0", "2.0.0", "2.10.0"} {
 			if !strings.Contains(v, term) {
 				t.Fatal(v)
 			}
@@ -88,7 +95,7 @@ func TestModuleBrowser(t *testing.T) {
 	}
 	press(m, tcell.KeyCtrlW)
 	v := render(t, m, 113, 32)
-	for _, term := range []string{"apps/api", "apps/www", "apps-old/api", "dev", "prod", "stage", "5 workspaces", "module.vpc", "module.mirror", "Last init 1.0.0"} {
+	for _, term := range []string{"apps/api", "apps/www", "apps-old/api", "dev", "prod", "stage", "5 workspaces", "module.vpc", "module.mirror", "Last init 1.0.0", "Latest 2.10.0"} {
 		if !strings.Contains(v, term) {
 			t.Fatalf("missing %q\n%s", term, v)
 		}
@@ -103,11 +110,11 @@ func TestModuleBrowser(t *testing.T) {
 		t.Fatal("alias search")
 	}
 	press(m, tcell.KeyEsc)
-	typeText(m, "D")
+	typeText(m, "V")
 	if m.rows(false)[0].module.version != "1.0.0" {
 		t.Fatal("version sort")
 	}
-	typeText(m, "D")
+	typeText(m, "V")
 	if m.rows(false)[0].module.version != "2.0.0" {
 		t.Fatal("reverse version sort")
 	}
@@ -191,9 +198,9 @@ func TestLateModuleResponsesCannotReplaceAnotherScope(t *testing.T) {
 
 func TestModulesNoCheckoutAndPlainSearch(t *testing.T) {
 	m, _ := moduleFixture(t)
-	typeText(m, "/12!MDPW")
+	typeText(m, "/12!MVLPW")
 	press(m, tcell.KeyEnter)
-	if m.filter != "12!MDPW" || m.modules.column != 0 || m.dialog != nil {
+	if m.filter != "12!MVLPW" || m.modules.column != 0 || m.dialog != nil {
 		t.Fatal("query changed actions")
 	}
 	press(m, tcell.KeyEsc)
@@ -246,5 +253,81 @@ func TestModuleEscapeFromFilteredRunLog(t *testing.T) {
 	press(m, tcell.KeyEsc)
 	if m.focus != list || m.view != modules || m.logFilter != "warning" {
 		t.Fatal("Esc in Consumers should return to Modules without changing a Runs filter")
+	}
+}
+
+func TestModuleRegistryScopeAndRetry(t *testing.T) {
+	m := sample()
+	m.view = projects
+	m.cursor[projects] = m.root
+	a := project.ModuleCall{Name: "net", Source: "team/network/aws", Version: "~> 1.0"}
+	b := project.ModuleCall{Name: "dns", Source: a.Source + "//modules/dns", Version: "2.0.0"}
+	c := project.ModuleCall{Name: "b", Source: "other/team/aws", Version: "2.9.0"}
+	local := project.ModuleCall{Name: "labels", Source: "/infra/lib", Version: "local"}
+	base := m.send
+	m.send = func(req d.Request, accept func(d.Response, error)) {
+		if req.Op == d.Modules {
+			accept(d.Response{Modules: []core.ModuleProject{
+				{Root: m.root, Calls: []project.ModuleCall{a, b, local}, Listed: true},
+				{Root: "/infra/서울", Calls: []project.ModuleCall{a, c}, Listed: true},
+			}}, nil)
+			return
+		}
+		base(req, accept)
+	}
+	var requested []string
+	var ctx context.Context
+	var complete func(string, string, error)
+	m.lookupVersions = func(batch context.Context, packages []string, report func(string, string, error)) {
+		ctx, complete = batch, report
+		requested = append(requested, packages...)
+	}
+	typeText(m, "m")
+	const network = "registry.terraform.io/team/network/aws"
+	if !slices.Equal(requested, []string{network}) {
+		t.Fatalf("should only query selected project %v", requested)
+	}
+	if v := render(t, m, 90, 24); !strings.Contains(v, "…") || !strings.Contains(v, "—") || strings.Contains(v, "DECLARED") {
+		t.Fatal(v)
+	}
+	complete(network, "2.10.0", nil)
+	typeText(m, "s")
+	press(m, tcell.KeyHome)
+	press(m, tcell.KeyEnter)
+	const other = "registry.terraform.io/other/team/aws"
+	if !slices.Equal(requested, []string{network, other}) {
+		t.Fatal("duplicated or missing lookups", requested)
+	}
+	complete(other, "2.9.0", nil)
+	typeText(m, "L")
+	if m.rows(false)[0].module.source != c.Source {
+		t.Fatal("latest version order")
+	}
+	typeText(m, "L")
+	if !strings.HasPrefix(m.rows(false)[0].module.source, a.Source) {
+		t.Fatal("reverse latest order")
+	}
+	typeText(m, "/2.10.0")
+	press(m, tcell.KeyEnter)
+	if len(m.rows(false)) != 2 {
+		t.Fatal("missing submodule or version in literal filter")
+	}
+	press(m, tcell.KeyEsc)
+	before, stale := ctx, complete
+	m.loadModules(moduleScope{}, projects)
+	if before.Err() == nil {
+		t.Fatal("prior registry query not canceled on rescan")
+	}
+	stale(other, "77.0.0", nil)
+	complete(network, "", errors.New("registry returned HTTP 503"))
+	typeText(m, "/team/network")
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 85, 24); !strings.Contains(v, "HTTP 503") || !strings.Contains(v, "Ctrl+R") || strings.Contains(v, "77.0.0") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	press(m, tcell.KeyEsc)
+	if ctx.Err() == nil {
+		t.Fatal("open lookup after leaving Modules")
 	}
 }

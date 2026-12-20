@@ -39,6 +39,24 @@ known bucket and key. Locking remains mandatory for executable targets.
 Do not initialize a backend, fetch state, evaluate inputs or schedule a
 run to build the inventory.
 
+### Registry versions
+
+Starting 2026-12-21, show **VERSION** from the declaration beside
+**LATEST** from the [registry version list](https://developer.hashicorp.com/terraform/internals/module-registry-protocol).
+Select the highest stable semantic version across all releases. A release
+outside a constraint is useful when planning an upgrade. Keep the
+constraint, consumer count and installed version independent of this lookup.
+
+The terminal requests metadata when the operator opens Modules. Reuse one
+lookup per registry package across versions and subdirectories until the
+operator leaves the view or rescans. Discard late responses. Use anonymous
+requests for the public registry. For other hosts, discover `modules.v1`
+via [service discovery](https://developer.hashicorp.com/terraform/internals/remote-service-discovery)
+and use the [terminal's credentials](0006-credentials-helpers.md). Require
+a same-host HTTPS endpoint and reject redirects to avoid forwarding
+credentials. Registries that delegate to another host remain unavailable.
+A lookup failure leaves local declarations and consumer lists usable.
+
 ## Alternatives and consequences
 
 Counting entries in state would miss inactive calls. Grouping by the

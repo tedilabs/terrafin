@@ -23,7 +23,8 @@ dependencies before the tests start.
 
 `make smoke` builds the executable and drives it through a private tmux socket.
 It starts inside a nested Git directory at 80×24, completes `:modules`,
-checks two calls grouped into one row, opens the scope picker and returns
+checks an offline registry response and two calls grouped into one row,
+opens the scope picker and returns
 to Projects. It checks the empty inventory and plans all three workspaces.
 It checks the default run limit of 10, confirms a shared limit of two,
 inspects and includes one plan, then
@@ -92,7 +93,14 @@ projects and 12 workspaces. Scoping to `api` left four. The project plan
 and selective apply still completed. In a separate Git fixture, the
 [Modules capture](images/modules.png) shows a constraint shared by three
 projects with ten workspaces. The manifest versions in that fixture are
-synthetic. No registry downloads were required.
+synthetic. The latest versions in the capture came from public registry
+metadata. No module packages were downloaded.
+
+The terminal smoke test routes registry requests to a failing loopback
+proxy. A failed lookup keeps consumers visible. Transport tests cover
+unsorted releases, prereleases, unavailable metadata, cancellation, private
+service discovery, host isolation and one credential helper call per host
+per batch.
 
 Rendering and key tests cover 38×9 through 124×32, sibling directories
 with a common prefix, incomplete scans, retry, literal filters and delayed

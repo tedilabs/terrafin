@@ -488,8 +488,17 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 				if r.project.Problem != "" {
 					st = amber
 				}
-			case "DECLARED":
+			case "VERSION":
 				st = sky
+			case "LATEST":
+				switch value {
+				case "—", "…":
+					st = muted
+				case "!":
+					st = amber
+				default:
+					st = teal
+				}
 			case "WS", "WORKSPACES":
 				if r.kind == modules {
 					st = teal

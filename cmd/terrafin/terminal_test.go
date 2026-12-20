@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,9 +78,14 @@ module "worker" {
 	write("api/terraform.tfvars", []byte("service = \"api\"\n"))
 	write("api/dev.tfvars", []byte("zones = [\"west\"]\n"))
 
+	// Exercise the offline registry indication without calling a public service.
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer proxy.Close()
 	command := func(name string, args ...string) *exec.Cmd {
 		cmd := exec.CommandContext(t.Context(), name, args...)
-		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "LANG=en_US.UTF-8", "TERM=xterm-256color", "CHECKPOINT_DISABLE=1"}
+		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "LANG=en_US.UTF-8", "TERM=xterm-256color", "CHECKPOINT_DISABLE=1", "HTTPS_PROXY=" + proxy.URL}
 		return cmd
 	}
 	if out, err := command("git", "init", "-q", repo).CombinedOutput(); err != nil {
@@ -126,6 +133,10 @@ module "worker" {
 	show("", "gateway")
 	show(":mo Tab Enter", "Modules · 1")
 	show("", "example/network/aws")
+	show("", "VERSION")
+	show("", "LATEST")
+	show("", "Latest unavailable")
+	show("", "Ctrl+R to retry")
 	show("Enter", "module.web, module.worker")
 	show("", "1 project · 1 workspace")
 	show("Escape", "Enter Consumers")

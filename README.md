@@ -78,8 +78,10 @@ See the [terminal guide](docs/tui.md) for approvals, cancellation and recovery.
 
 Use [`:modules`](docs/tui.md#browse-modules) across the checkout or press
 `m` on a project or workspace to see its direct dependencies. Each source
-and declared version appears once. Every workspace in a declaring project
-counts, including ones where a condition disables the module.
+and declared version appears once. Compare **VERSION** from your code
+with the registry's latest stable release in **LATEST**. Every workspace
+in a declaring project counts, including ones where a condition disables
+the module.
 
 Opening a project checks each loaded workspace in the background.
 [Managed counts and state revisions](docs/tui.md#read-the-workspace-list)

@@ -27,7 +27,7 @@ open [Runs](#runs) first. Use `:projects` for your own checkout.
 | --- | --- | --- |
 | `:projects` | Roots, backend, readiness and managed counts for opened projects | Browse workspaces |
 | `:workspaces` | Managed instances, state versions, variables and activity | Read state |
-| [`:modules`](#browse-modules) | Module sources, declared versions and consumer counts | List the declaring projects and all their workspaces |
+| [`:modules`](#browse-modules) | Module sources, versions, latest releases and consumer counts | List the declaring projects and all their workspaces |
 | `:runs` | Shared work across projects, newest first | Inspect a pending plan, open an available state result or focus the log |
 
 - Press `1` for the explorer, `2` for the list and `3` for details. `Tab` and
@@ -119,7 +119,7 @@ covers the discovery root, usually the Git worktree. Starting without
 `-a` limits discovery to the current project. From `--resume`, first
 press `Ctrl+W` on a run to open its recorded project.
 
-![Modules shows two VPC versions. The selected constraint covers ten workspaces in three projects. The api project calls this module twice.](images/modules.png)
+![Modules compares two VPC declarations to the same latest release. The selected constraint covers ten workspaces in three projects.](images/modules.png)
 
 Here, `apps/api` declares both `module.vpc` and `module.peer` with
 `~> 5.0`. Its four workspaces count once. The other two projects contribute
@@ -130,19 +130,26 @@ all of its workspaces, including empty ones and those where `count = 0`.
 | --- | --- |
 | `m` in Projects or Workspaces | Open Modules for that project |
 | `s`, then `Enter` | Choose all projects, a directory and its descendants, or one exact project |
-| `/` | Filter by source, declaration, last installed version, call name or project path. Use it inside the scope picker too |
-| `M`, `D`, `P`, `W` | Sort by module, declared text, project count or known workspace count. Repeat to reverse |
+| `/` | Filter by source, version, latest release, last installed version, call name or project path. Use it inside the scope picker too |
+| `M`, `V`, `L`, `P`, `W` | Sort by module, version, latest release, project count or known workspace count. Repeat to reverse |
 | `Enter` or `3` | Expand consumers, fetch missing workspace names and scroll with the arrows |
 | `Ctrl+W` | Reload names for the selected module, including failed lookups |
 | `!` | Show projects with an incomplete scan and the reason |
-| `Ctrl+R` | Rescan projects and declarations in the current scope |
+| `Ctrl+R` | Rescan projects and declarations, then refresh registry versions |
 | `Esc` | Leave details, clear a filter, cancel the picker or return to the previous view |
 
-**DECLARED** shows a registry version or constraint (`any` if omitted),
+**VERSION** shows a registry version or constraint (`any` if omitted),
 a Git ref (`HEAD` if omitted), `local` for a local directory or `—` for
-other unversioned downloads. **Last init** in details comes from a local
-Terraform manifest and can be stale. See [ADR 0010](adr/0010-module-inventory.md)
-for the grouping rules and the limits of static analysis.
+other unversioned downloads. **Last init** comes from a local Terraform
+manifest and can be stale.
+
+**LATEST** shows the highest stable version published in the registry.
+It can fall outside the constraint in VERSION. Opening Modules queries
+registries in the background and leaves your files untouched. A `…`
+indicates a pending lookup, `—` a non-registry source and `!` an
+unavailable release. Select the row to see the reason and press `Ctrl+R`
+to retry. Private registries can invoke your [Terraform credentials helper](adr/0006-credentials-helpers.md).
+See [ADR 0010](adr/0010-module-inventory.md) for the lookup and grouping rules.
 
 Opening the table reads direct declarations and reuses known workspace
 names. A `?` means a list is missing. A count such as `≥4` means at least

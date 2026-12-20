@@ -48,9 +48,9 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("Enter / 3", "List every workspace in the declaring projects")
 		add("s", "Choose all projects, a directory or a project")
-		add("M D P W", "Sort by module, declaration, projects or workspaces")
+		add("M V L P W", "Sort by module, version, latest, projects or workspaces")
 		add("Ctrl+W", "Reload workspace names for this module")
-		add("Ctrl+R", "Rescan projects and declarations")
+		add("Ctrl+R", "Rescan projects and refresh registry versions")
 		if len(m.modules.issues) > 0 {
 			add("!", "Inspect incomplete declarations")
 		}

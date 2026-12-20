@@ -2,6 +2,7 @@ package tui
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/tedilabs/terrafin/internal/core"
 	d "github.com/tedilabs/terrafin/internal/daemon"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+	"golang.org/x/mod/semver"
 )
 
 type moduleScope struct{ kind, path string }
@@ -37,12 +40,30 @@ type moduleUse struct {
 	installed []string
 }
 
+type moduleRelease struct{ version, problem string }
+
+func (release *moduleRelease) label() string {
+	switch {
+	case release == nil:
+		return "—"
+	case release.problem != "":
+		return "!"
+	case release.version == "":
+		return "…"
+	}
+	return release.version
+}
+
 type moduleGroup struct {
+	latest          *moduleRelease
 	source, version string
 	uses            []moduleUse
 }
 
 type modulePage struct {
+	ctx                        context.Context
+	cancel                     context.CancelFunc
+	releases                   map[string]*moduleRelease
 	projects                   []*moduleProject
 	scope                      moduleScope
 	back, savedFilter, savedID string
@@ -54,8 +75,17 @@ type modulePage struct {
 	err                        string
 }
 
+func (m *model) closeModules() {
+	if m.modules != nil {
+		m.modules.cancel()
+		m.modules = nil
+	}
+}
+
 func (m *model) loadModules(scope moduleScope, back string) {
-	page := &modulePage{scope: scope, back: back}
+	m.closeModules()
+	ctx, cancel := context.WithCancel(context.Background())
+	page := &modulePage{scope: scope, back: back, ctx: ctx, cancel: cancel, releases: map[string]*moduleRelease{}}
 	m.modules = page
 	if len(m.snap.Catalog.Projects) == 0 {
 		return
@@ -90,6 +120,7 @@ func (m *model) groupModules() {
 	page.rows = nil
 	page.issues = nil
 	index := map[string]*moduleGroup{}
+	var missing []string
 	for _, p := range page.projects {
 		if !page.scope.includes(p.Root) {
 			continue
@@ -103,6 +134,13 @@ func (m *model) groupModules() {
 			if g == nil {
 				g = &moduleGroup{source: call.Source, version: call.Version}
 				index[id] = g
+				if pkg := tf.RegistryPackage(call.Source); pkg != "" {
+					if page.releases[pkg] == nil {
+						page.releases[pkg] = &moduleRelease{}
+						missing = append(missing, pkg)
+					}
+					g.latest = page.releases[pkg]
+				}
 				label := call.Source
 				if filepath.IsAbs(label) {
 					if rel, err := filepath.Rel(m.snap.Catalog.Root, label); err == nil {
@@ -135,6 +173,21 @@ func (m *model) groupModules() {
 		page.rows[i].details = strings.ToLower(strings.Join(parts, " "))
 	}
 	page.sortRows()
+	if len(missing) > 0 {
+		m.lookupVersions(page.ctx, missing, func(pkg, version string, err error) {
+			if m.modules != page {
+				return
+			}
+			release := page.releases[pkg]
+			release.version = version
+			if err != nil {
+				release.problem = err.Error()
+			}
+			if page.column == 'L' {
+				page.sortRows()
+			}
+		})
+	}
 }
 
 func (page *modulePage) sortRows() {
@@ -142,8 +195,18 @@ func (page *modulePage) sortRows() {
 		x, y := a.module, b.module
 		var order int
 		switch page.column {
-		case 'D':
-			order = cmp.Compare(x.version, y.version)
+		case 'V':
+			order = cmp.Or(semver.Compare("v"+x.version, "v"+y.version), cmp.Compare(x.version, y.version))
+		case 'L':
+			vx, vy := x.latest.label(), y.latest.label()
+			validX, validY := semver.IsValid("v"+vx), semver.IsValid("v"+vy)
+			if validX != validY {
+				if validX {
+					return -1
+				}
+				return 1
+			}
+			order = semver.Compare("v"+vx, "v"+vy)
 		case 'P':
 			order = cmp.Compare(len(x.uses), len(y.uses))
 		case 'W':
@@ -197,7 +260,7 @@ func (m *model) moduleRows() []row {
 		if page.choosing {
 			text = strings.ToLower(r.name + " " + r.status + " " + r.details)
 		}
-		if strings.Contains(text, needle) {
+		if strings.Contains(text, needle) || r.module != nil && r.module.latest != nil && strings.Contains(strings.ToLower(r.module.latest.version), needle) {
 			matches = append(matches, r)
 		}
 	}
@@ -234,7 +297,10 @@ func (m *model) moduleKey(ch rune) bool {
 		}
 		m.scroll = 0
 		return true
-	case !page.choosing && strings.ContainsRune("MDPW", ch):
+	case !page.choosing && strings.ContainsRune("MDVLPW", ch):
+		if ch == 'D' {
+			ch = 'V'
+		}
 		page.descending = page.column == ch && !page.descending
 		page.column = ch
 		page.sortRows()
@@ -303,28 +369,37 @@ func (m *model) moduleColumns(w int) []column {
 			}},
 		}
 	}
-	declared, longest := 10, 0
+	version, latest, longest := 10, 10, 0
 	for _, r := range m.modules.rows {
-		declared = max(declared, width(r.module.version)+2)
+		version = max(version, width(r.module.version)+2)
+		latest = max(latest, width(r.module.latest.label())+2)
 		longest = max(longest, width(r.name)+1)
 	}
-	declared = min(declared, max(10, w/4))
+	version = min(version, max(10, w/5))
+	latest = min(latest, max(10, w/6))
 	proj, pw, ws, ww := "PROJECTS", 11, "WORKSPACES", 13
-	if w < 68 || longest+declared+pw+ww+4 > w {
+	if w < 76 || longest+version+latest+pw+ww+4 > w {
 		proj, pw, ws, ww = "PROJ", 7, "WS", 6
 	}
-	if w < 49 {
+	if w < 56 {
 		pw = 0
 	}
-	remaining := w - 4 - declared - pw - ww
+	if w < 44 {
+		ww = 0
+	}
+	remaining := w - 4 - version - latest - pw - ww
 	cols := []column{
 		{"MODULE", remaining, func(r row) string { return tail(r.name, remaining-1) }},
-		{"DECLARED", declared, func(r row) string { return r.module.version }},
+		{"VERSION", version, func(r row) string { return r.module.version }},
+		{"LATEST", latest, func(r row) string { return r.module.latest.label() }},
 	}
 	if pw > 0 {
 		cols = append(cols, column{proj, pw, func(r row) string { return strconv.Itoa(len(r.module.uses)) }})
 	}
-	return append(cols, column{ws, ww, func(r row) string { return r.module.count() }})
+	if ww > 0 {
+		cols = append(cols, column{ws, ww, func(r row) string { return r.module.count() }})
+	}
+	return cols
 }
 
 func (m *model) moduleDetails(r row, w int) (string, string) {
@@ -342,6 +417,13 @@ func (m *model) moduleDetails(r row, w int) (string, string) {
 	}
 	title := fmt.Sprintf("Consumers  /  %s · %s", countLabel(len(g.uses), "project"), total)
 	lines := []string{r.name + "  ·  " + g.version}
+	if g.latest != nil {
+		if g.latest.problem != "" {
+			lines = append(lines, "Latest unavailable · "+g.latest.problem+" · Ctrl+R to retry")
+		} else {
+			lines[0] += "  ·  Latest " + g.latest.label()
+		}
+	}
 	if r.name != g.source && m.focus == preview {
 		lines = append(lines, g.source)
 	}
