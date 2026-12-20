@@ -27,11 +27,11 @@ type Config struct {
 	Tags                     map[string]string
 }
 
-func Inspect(dir string) (Config, error) {
-	c := Config{Kind: "local", Path: "terraform.tfstate", WorkspaceDir: "terraform.tfstate.d"}
+func rootBlocks(dir string) (hcl.Blocks, error) {
+	var blocks hcl.Blocks
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return c, err
+		return nil, err
 	}
 	parser := hclparse.NewParser()
 	for _, e := range entries {
@@ -39,7 +39,7 @@ func Inspect(dir string) (Config, error) {
 			continue
 		}
 		if !e.Type().IsRegular() {
-			return c, fmt.Errorf("%s is not a regular file", e.Name())
+			return nil, fmt.Errorf("%s is not a regular file", e.Name())
 		}
 		file := filepath.Join(dir, e.Name())
 		parse := parser.ParseHCLFile
@@ -48,49 +48,72 @@ func Inspect(dir string) (Config, error) {
 		}
 		f, d := parse(file)
 		if d.HasErrors() {
-			return c, fmt.Errorf("cannot parse %s: %s", e.Name(), d[0].Summary)
+			return nil, fmt.Errorf("cannot parse %s: %s", e.Name(), d[0].Summary)
 		}
 		root, _, d := f.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
 			{Type: "terraform"}, {Type: "module", LabelNames: []string{"name"}},
 		}})
 		if d.HasErrors() {
-			return c, fmt.Errorf("invalid root in %s", e.Name())
+			return nil, fmt.Errorf("invalid root in %s", e.Name())
 		}
-		for _, block := range root.Blocks {
-			if block.Type == "module" {
-				attrs, err := values(block.Body, "source")
-				if err != nil {
-					return c, err
-				}
-				source := attrs["source"]
-				if strings.HasPrefix(source, "../") || strings.HasPrefix(source, "./") {
-					c.Modules = append(c.Modules, source)
-				}
-				continue
-			}
-			backends, _, diags := block.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
-				{Type: "backend", LabelNames: []string{"kind"}}, {Type: "cloud"},
-			}})
-			if diags.HasErrors() {
-				return c, fmt.Errorf("invalid backend in %s", e.Name())
-			}
-			for _, b := range backends.Blocks {
-				if c.Explicit {
-					return c, errors.New("multiple backend declarations")
-				}
-				c.Explicit = true
-				c.Kind = b.Type
-				if b.Type == "backend" {
-					c.Kind = b.Labels[0]
-				}
-				if err := c.readBackend(b.Body); err != nil {
-					return c, err
-				}
-			}
-		}
+		blocks = append(blocks, root.Blocks...)
 	}
 	if len(parser.Files()) == 0 {
-		return c, errors.New("no Terraform configuration in this directory")
+		return nil, errors.New("no Terraform configuration in this directory")
+	}
+	return blocks, nil
+}
+
+func Inspect(dir string) (Config, error) {
+	return inspect(dir, true)
+}
+
+// InspectBackend reads workspace routing even when unrelated module sources
+// cannot be evaluated. Use Inspect before preparing any executable target.
+func InspectBackend(dir string) (Config, error) {
+	return inspect(dir, false)
+}
+
+func inspect(dir string, includeModules bool) (Config, error) {
+	c := Config{Kind: "local", Path: "terraform.tfstate", WorkspaceDir: "terraform.tfstate.d"}
+	blocks, err := rootBlocks(dir)
+	if err != nil {
+		return c, err
+	}
+	for _, block := range blocks {
+		if block.Type == "module" {
+			if !includeModules {
+				continue
+			}
+			attrs, err := values(block.Body, "source")
+			if err != nil {
+				return c, err
+			}
+			source := attrs["source"]
+			if strings.HasPrefix(source, "../") || strings.HasPrefix(source, "./") {
+				c.Modules = append(c.Modules, source)
+			}
+			continue
+		}
+		backends, _, diags := block.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
+			{Type: "backend", LabelNames: []string{"kind"}}, {Type: "cloud"},
+		}})
+		if diags.HasErrors() {
+			return c, fmt.Errorf("invalid backend in %s", filepath.Base(block.TypeRange.Filename))
+		}
+		for _, b := range backends.Blocks {
+			if c.Explicit {
+				return c, errors.New("multiple backend declarations")
+			}
+			c.Explicit = true
+			c.Kind = b.Type
+			if b.Type == "backend" {
+				c.Kind = b.Labels[0]
+			}
+			if err := c.readBackend(b.Body); err != nil {
+				return c, err
+			}
+		}
 	}
 	return c, nil
 }
@@ -104,8 +127,12 @@ func values(body hcl.Body, names ...string) (map[string]string, error) {
 	if d.HasErrors() {
 		return nil, errors.New("ambiguous Terraform settings")
 	}
+	return attributeValues(content.Attributes)
+}
+
+func attributeValues(attrs hcl.Attributes) (map[string]string, error) {
 	out := map[string]string{}
-	for name, a := range content.Attributes {
+	for name, a := range attrs {
 		v, diags := a.Expr.Value(nil)
 		if diags.HasErrors() || !v.IsKnown() || v.IsNull() {
 			return nil, fmt.Errorf("%s must be static", name)

@@ -13,6 +13,7 @@
 | [0007](0007-state-cache.md) | Cache workspace inventories and encrypt resource details with an OS-managed key | Accepted |
 | [0008](0008-shared-runs.md) | Share runs across terminals and archive completed work after 12 hours by default | Accepted |
 | [0009](0009-concurrent-provider-init.md) | Initialize independent workspaces in parallel and coordinate shared cache writes | Accepted |
+| [0010](0010-module-inventory.md) | Group direct module declarations and list every workspace of the declaring projects | Accepted |
 
 Accepted records define agreed constraints. Proposed records describe choices
 to validate during development. Implementation status belongs in the release

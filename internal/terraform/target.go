@@ -41,6 +41,48 @@ func (t Target) Label() string {
 	return filepath.Base(t.Root) + "/" + t.Workspace
 }
 
+func (r Runner) ModuleCalls(root string) ([]project.ModuleCall, error) {
+	return project.ReadModules(root, r.sourceDataDir(root))
+}
+
+// Never initialize a backend for the module browser. Even an unselected
+// Terraform init can download the default workspace's state.
+func (r Runner) ModuleWorkspaces(ctx context.Context, root string) ([]string, error) {
+	c, err := project.InspectBackend(root)
+	if err != nil {
+		return nil, err
+	}
+	switch c.Kind {
+	case "local":
+		return c.LocalWorkspaces(root)
+	case "s3":
+		if c.S3.Unsupported {
+			return nil, errors.New("open Workspaces first for this S3 configuration")
+		}
+		return r.s3WorkspaceNames(ctx, root, c)
+	}
+	host, err := r.hosted(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := host.list(ctx, root, map[string]serverWorkspace{})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(targets))
+	for _, t := range targets {
+		names = append(names, t.WorkspaceLabel())
+	}
+	return names, nil
+}
+
+func (t Target) WorkspaceLabel() string {
+	if t.Workspace == "default" && t.ServerName != "" && t.ServerName != t.Workspace {
+		return t.Workspace + " → " + t.ServerName
+	}
+	return t.Workspace
+}
+
 func (r Runner) List(ctx context.Context, root string) ([]Target, error) {
 	return (&Discovery{Runner: r}).List(ctx, root)
 }
@@ -61,9 +103,6 @@ func (r *Discovery) setup(ctx context.Context, root string) error {
 	r.once.Do(func() {
 		r.root = root
 		r.conf, r.err = project.Inspect(root)
-		if r.conf.Kind == "s3" && r.conf.S3.Endpoint == "" && r.get("AWS_ENDPOINT_URL_S3") == "" {
-			r.conf.S3.Endpoint = r.get("AWS_S3_ENDPOINT")
-		}
 		if r.err == nil && (r.conf.Kind == "cloud" || r.conf.Kind == "remote") {
 			r.host, r.err = r.hosted(ctx, r.conf)
 		}
@@ -91,11 +130,7 @@ func (r *Discovery) List(ctx context.Context, root string) ([]Target, error) {
 		// Even unselected init downloads the default state. Use the read-only
 		// object listing for discovery and leave run preflight to Terraform.
 		if !c.S3.Unsupported {
-			res, e := r.s3Probe(ctx, root, s3Request{Config: c.S3, Bucket: c.Bucket, Key: c.Key, ListPrefix: &c.Prefix})
-			if e != nil {
-				return nil, errors.New("cannot list S3 workspaces. Check the AWS profile, region and ListBucket access")
-			}
-			names = res.Names
+			names, err = r.s3WorkspaceNames(ctx, root, c)
 			break
 		}
 		w, e := r.stage(ctx, root, c)
@@ -179,9 +214,27 @@ func (r Runner) selected(root string) string {
 	return current
 }
 
-func checkS3(c project.Config) error {
+func (r Runner) s3WorkspaceNames(ctx context.Context, root string, c project.Config) ([]string, error) {
+	if err := checkS3Location(c); err != nil {
+		return nil, err
+	}
+	res, err := r.s3Probe(ctx, root, s3Request{Config: c.S3, Bucket: c.Bucket, Key: c.Key, ListPrefix: &c.Prefix})
+	if err != nil {
+		return nil, errors.New("cannot list S3 workspaces. Check the AWS profile, region and ListBucket access")
+	}
+	return res.Names, nil
+}
+
+func checkS3Location(c project.Config) error {
 	if c.Bucket == "" || c.Key == "" {
 		return errors.New("S3 requires a complete bucket and key in the project")
+	}
+	return nil
+}
+
+func checkS3(c project.Config) error {
+	if err := checkS3Location(c); err != nil {
+		return err
 	}
 	if !c.Lockfile && c.LockTable == "" {
 		return errors.New("S3 state locking is required. Enable use_lockfile in the backend")

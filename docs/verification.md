@@ -22,9 +22,11 @@ resources and loopback services with test credentials. Go may download module
 dependencies before the tests start.
 
 `make smoke` builds the executable and drives it through a private tmux socket.
-It starts inside a nested Git directory at 80×24, checks the empty inventory
-and plans all three workspaces. It checks the default run limit of 10,
-confirms a shared limit of two, inspects and includes one plan, then
+It starts inside a nested Git directory at 80×24, completes `:modules`,
+checks two calls grouped into one row, opens the scope picker and returns
+to Projects. It checks the empty inventory and plans all three workspaces.
+It checks the default run limit of 10, confirms a shared limit of two,
+inspects and includes one plan, then
 verifies the selected and untouched state paths. It detaches, opens
 `--resume` from another directory at 118×29, checks OPEN, the shared limit,
 the parent plan and the log filter. It discards both remaining reviews
@@ -82,6 +84,31 @@ an empty directory. Check that each archive contains one executable named
 `terrafin`, that its CPU and OS match the filename, and that the native
 binary reports the expected version. Repeat `make dist` with the same
 toolchain and checkout and compare manifests.
+
+## Module consumers on 2026-12-21
+
+A new `make demo` sandbox showed one shared local module across three
+projects and 12 workspaces. Scoping to `api` left four. The project plan
+and selective apply still completed. In a separate Git fixture, the
+[Modules capture](images/modules.png) shows a constraint shared by three
+projects with ten workspaces. The manifest versions in that fixture are
+synthetic. No registry downloads were required.
+
+Rendering and key tests cover 38×9 through 124×32, sibling directories
+with a common prefix, incomplete scans, retry, literal filters and delayed
+responses after navigation. Parser tests cover HCL, JSON, overrides,
+aliases, SSH and HTTPS refs, local paths, URL credentials and stale
+manifests. A dynamic source leaves other consumers available. Loopback tests
+check hosted workspace labels and verify that S3 listing neither reads
+state objects nor writes to the bucket. A bucket without configured
+locking permits a name lookup and still blocks executable targets.
+Unsupported S3 options trigger a prompt to open Workspaces.
+
+In a `NO_COLOR` terminal with two local workspaces and a loopback S3
+backend, opening Modules showed `≥2` with no HTTP requests. Opening
+Consumers listed five workspaces. Adding a workspace to the fixture and
+pressing `Ctrl+W` showed six. The server observed exactly two bucket list
+requests. The run history remained empty.
 
 ## Shared Runs and status bar on 2026-12-21
 

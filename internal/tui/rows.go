@@ -17,6 +17,7 @@ type row struct {
 	project                project.Project
 	target                 tf.Target
 	run                    *core.Run
+	module                 *moduleGroup
 	inventory              core.InventoryStatus
 }
 
@@ -103,13 +104,7 @@ func (m *model) workspaceRow(p project.Project, t tf.Target) row {
 	if t.Problem != "" {
 		status = "blocked"
 	}
-	label := t.Workspace
-	// Prefix selectors already supply the short CLI name. A fixed-name
-	// remote backend needs its server name to disambiguate "default".
-	if label == "default" && t.ServerName != "" && t.ServerName != label {
-		label += " → " + t.ServerName
-	}
-	return row{id: t.Workspace, kind: workspaces, name: label, status: status, project: p, target: t, run: last,
+	return row{id: t.Workspace, kind: workspaces, name: t.WorkspaceLabel(), status: status, project: p, target: t, run: last,
 		inventory: m.snap.Inventory[t.Root][t.Workspace]}
 }
 
@@ -174,6 +169,8 @@ func (m *model) rows(tree bool) []row {
 		for _, resource := range m.state.resources {
 			rows = append(rows, row{id: resource.Address, kind: stateView, name: resource.Address, details: resource.Details, project: p, target: m.state.target})
 		}
+	case modules:
+		return m.moduleRows()
 	case runs:
 		return m.runRows()
 	}

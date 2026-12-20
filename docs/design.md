@@ -127,6 +127,15 @@ zero. Keep state freshness separate from the latest run result. Reuse
 [validated state metadata](adr/0007-state-cache.md) across terminals and
 request the OS key only when inspecting resource details.
 
+## Module inventory
+
+[Modules](tui.md#browse-modules) answers which projects and workspaces
+declare a dependency before a version change. Group direct calls by source
+and declared version. Show the calling projects, aliases and every workspace
+in those projects. Scope the result to the current checkout, a directory
+subtree or an exact project. Keep partial counts visible while remote names
+are unknown. [ADR 0010](adr/0010-module-inventory.md) defines consumer identity.
+
 ## Configuration
 
 **Explicit flags override environment variables, which override YAML and
@@ -212,7 +221,7 @@ nonzero counts for checks, failures, reviews and the queue. Use compact
 labels as space runs out. Leave the header for navigation and location.
 
 ```text
- terrafin  All projects        :projects :workspaces [:runs]   ? Keys   q Detach
+ terrafin  All projects  :projects :workspaces :modules [:runs]  ? Keys q Detach
  Quick Filter   4 ALL   [5 OPEN]   6 ARCHIVED   7 ACTIVE   8 REVIEW   9 ISSUES
 
     RUN    GROUP   TARGET              ACTION    STATUS        ELAPSED

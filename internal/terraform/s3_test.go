@@ -182,6 +182,10 @@ func TestS3ReadOnlyDiscovery(t *testing.T) {
 	if err != nil || len(targets) != 3 {
 		t.Fatal(targets, err)
 	}
+	names, err := r.ModuleWorkspaces(t.Context(), root)
+	if err != nil || !slices.Equal(names, []string{"default", "dev", "prod"}) {
+		t.Fatal(names, err)
+	}
 	s.Lock()
 	defer s.Unlock()
 	if len(s.writes) != 0 {
@@ -189,6 +193,39 @@ func TestS3ReadOnlyDiscovery(t *testing.T) {
 	}
 	if len(s.downloads) != 0 {
 		t.Fatal("discovery downloaded state", s.downloads)
+	}
+}
+
+func TestModuleWorkspacesListNamesWithoutExecutionLock(t *testing.T) {
+	r, root, s := s3Backend(t, false, "")
+	s.data["env:/dev/network.tfstate"] = []byte("unused")
+	names, err := r.ModuleWorkspaces(t.Context(), root)
+	if err != nil || !slices.Equal(names, []string{"default", "dev"}) {
+		t.Fatal(names, err)
+	}
+	if _, err := r.List(t.Context(), root); err == nil || !strings.Contains(err.Error(), "locking is required") {
+		t.Fatal("a name lookup must not relax execution requirements", err)
+	}
+	s.Lock()
+	defer s.Unlock()
+	if len(s.downloads)+len(s.writes) != 0 {
+		t.Fatal("touched state objects", s.downloads, s.writes)
+	}
+}
+
+func TestModuleWorkspacesNeverFallBackToInit(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "backend.tf", `terraform {
+  backend "s3" {
+    bucket = "test-bucket"
+    key = "infra.tfstate"
+    allowed_account_ids = ["000000000000"]
+    use_lockfile = true
+  }
+}`)
+	r := Runner{Data: t.TempDir(), Env: []string{"HOME=" + t.TempDir(), "PATH="}}
+	if _, err := r.ModuleWorkspaces(t.Context(), root); err == nil || !strings.Contains(err.Error(), "open Workspaces first") {
+		t.Fatalf("expected an explicit lookup through Workspaces, got %v", err)
 	}
 }
 

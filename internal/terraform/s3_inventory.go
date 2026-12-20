@@ -82,6 +82,9 @@ func (r *Discovery) s3Source(ctx context.Context, t Target) (StateSource, error)
 // The SDK reads profiles, SSO, environment and credential_process from the
 // process environment. Never change the shared daemon's environment.
 func (r Runner) s3Probe(ctx context.Context, root string, q s3Request) (s3Result, error) {
+	if q.Config.Endpoint == "" && r.get("AWS_ENDPOINT_URL_S3") == "" {
+		q.Config.Endpoint = r.get("AWS_S3_ENDPOINT")
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return s3Result{}, errStateAccess

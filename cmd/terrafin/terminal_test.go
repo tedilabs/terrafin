@@ -63,6 +63,16 @@ func TestTerminalWorkflow(t *testing.T) {
 	}
 	write("api/main.tf", fixture)
 	write("gateway/main.tf", fixture)
+	write("gateway/modules.tf", []byte(`module "web" {
+  source = "example/network/aws"
+  version = "1.2.3"
+}
+module "worker" {
+  source = "registry.terraform.io/example/network/aws"
+  version = "1.2.3"
+  count = 0
+}
+`))
 	write("api/terraform.tfvars", []byte("service = \"api\"\n"))
 	write("api/dev.tfvars", []byte("zones = [\"west\"]\n"))
 
@@ -114,6 +124,14 @@ func TestTerminalWorkflow(t *testing.T) {
 
 	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, bin, "-a")
 	show("", "gateway")
+	show(":mo Tab Enter", "Modules · 1")
+	show("", "example/network/aws")
+	show("Enter", "module.web, module.worker")
+	show("", "1 project · 1 workspace")
+	show("Escape", "Enter Consumers")
+	show("s", "Choose scope")
+	show("Escape", "Enter Consumers")
+	show("Escape", "2 Projects")
 	show("Enter", "0 managed")
 	show("Escape", "2 Projects")
 	show("p", "All 3 workspaces")

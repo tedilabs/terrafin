@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -10,7 +11,7 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-var titles = map[string]string{projects: "Projects", workspaces: "Workspaces", runs: "Runs", stateView: "State"}
+var titles = map[string]string{projects: "Projects", modules: "Modules", workspaces: "Workspaces", runs: "Runs", stateView: "State"}
 
 func (m *model) draw(s tcell.Screen) {
 	c := surfaceFor(s)
@@ -51,7 +52,7 @@ func (m *model) draw(s tcell.Screen) {
 		return
 	}
 	timeline := m.view == runs && m.timeline
-	compact := c.w < 100 || timeline || m.view == projects || m.view == workspaces && len(m.snap.Catalog.Projects) == 1
+	compact := c.w < 100 || timeline || m.view == modules || m.view == projects || m.view == workspaces && len(m.snap.Catalog.Projects) == 1
 	drawer := m.focus == explorer && compact
 	tree := len(m.snap.Catalog.Projects) > 0
 	split := 0
@@ -124,6 +125,15 @@ func (m *model) draw(s tcell.Screen) {
 		} else {
 			title += fmt.Sprintf(" · %d", len(rows))
 		}
+		if m.view == modules {
+			if m.modules.choosing {
+				title = "2 Scope · " + strconv.Itoa(len(rows))
+			}
+			if n := len(m.modules.issues); n > 0 {
+				title += fmt.Sprintf(" · !%d partial", n)
+			}
+			title += "  /  " + m.moduleScopeName()
+		}
 		if m.view == runs && m.quick.includesArchive() && m.snap.MoreArchives {
 			title += "+"
 		}
@@ -145,7 +155,7 @@ func (m *model) draw(s tcell.Screen) {
 		}
 		if m.filter != "" {
 			total := map[string]int{projects: len(m.snap.Catalog.Projects), workspaces: len(m.snap.Workspaces[m.root]), runs: max(m.snap.Total, len(m.snap.Runs)), stateView: len(m.state.resources)}
-			if timeline || m.view == runs && m.sortColumn != 0 {
+			if m.view == modules || timeline || m.view == runs && m.sortColumn != 0 {
 				title += "  /" + m.filter
 			} else {
 				title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
@@ -316,6 +326,8 @@ func (m *model) columns(w int, rows []row) []column {
 	short := w < 60
 	status := column{"STATUS", 11, func(r row) string { return r.status }}
 	switch m.view {
+	case modules:
+		return m.moduleColumns(w)
 	case projects:
 		if !short {
 			after = append(after, column{"WORKSPACES", 11, func(r row) string {
@@ -417,6 +429,14 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			}
 			st = teal.Bold(true)
 		}
+		if m.view == modules && !m.modules.choosing && m.modules.column == rune(col.title[0]) {
+			if m.modules.descending {
+				label += "↓"
+			} else {
+				label += "↑"
+			}
+			st = teal.Bold(true)
+		}
 		c.put(pos, y-1, col.size-1, label, st)
 		pos += col.size
 	}
@@ -462,8 +482,18 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 				}
 			case "STATE":
 				st = inventoryColor(value)
-			case "PROJECT", "WORKSPACE", "ROOT", "TARGET":
+			case "PROJECT", "WORKSPACE", "ROOT", "TARGET", "MODULE", "SCOPE":
 				st = st.Bold(idx == k)
+			case "KIND":
+				if r.project.Problem != "" {
+					st = amber
+				}
+			case "DECLARED":
+				st = sky
+			case "WS", "WORKSPACES":
+				if r.kind == modules {
+					st = teal
+				}
 			case "RUN":
 				st = sky
 			case "CHANGES":
@@ -493,6 +523,18 @@ func (m *model) empty() string {
 		return "No matches · Esc clears the filter"
 	}
 	switch m.view {
+	case modules:
+		switch {
+		case m.modules.loading:
+			return "Reading module declarations…"
+		case m.modules.err != "":
+			return m.modules.err
+		case len(m.snap.Catalog.Projects) == 0:
+			return "Open a project from :runs with Ctrl+W or start terrafin in its directory."
+		case len(m.modules.issues) > 0:
+			return "Incomplete scan · " + strings.Join(m.modules.issues, "\n")
+		}
+		return "No module declarations in this scope · s Scope"
 	case runs:
 		if m.timeline && m.runGroup != 0 {
 			return "No matches in this group · * All groups"

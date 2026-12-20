@@ -40,6 +40,21 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("Esc", "Return to the list")
 		add("p", "Plan a workspace or every workspace in a project")
 		add("Ctrl+W", "Reload workspaces for this project")
+	case m.view == modules:
+		if m.modules.choosing {
+			add("Enter", "Choose a project or directory")
+			add("Esc", "Return to Modules")
+			break
+		}
+		add("Enter / 3", "List every workspace in the declaring projects")
+		add("s", "Choose all projects, a directory or a project")
+		add("M D P W", "Sort by module, declaration, projects or workspaces")
+		add("Ctrl+W", "Reload workspace names for this module")
+		add("Ctrl+R", "Rescan projects and declarations")
+		if len(m.modules.issues) > 0 {
+			add("!", "Inspect incomplete declarations")
+		}
+		add("Esc", "Return to the previous view")
 	case m.view == runs:
 		add("4 5 6", "All, open or archived runs")
 		add("7 8 9", "Active jobs, reviews or issues")
@@ -133,6 +148,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("/", "Filter the list")
 	}
 	add(":runs", "Follow runs and logs")
+	add(":modules", "Browse module versions and consumers")
 	add(":projects", "Browse Terraform roots")
 	add(":workspaces", "Open the workspace list")
 	add("Tab", "Cycle panels or complete a command")
@@ -143,6 +159,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("g End", "First or last row")
 	}
 	if browse && !blocked && hasRow {
+		add("m", "Browse modules declared in this project")
 		add("", "Project maintenance")
 		add("i", "Initialize dependencies")
 		add("u", "Upgrade dependencies")

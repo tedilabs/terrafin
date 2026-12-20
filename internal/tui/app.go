@@ -31,6 +31,7 @@ const (
 )
 const (
 	projects   = "projects"
+	modules    = "modules"
 	workspaces = "workspaces"
 	runs       = "runs"
 	stateView  = "state"
@@ -54,6 +55,7 @@ type model struct {
 
 	view, root       string
 	state            stateTable
+	modules          *modulePage
 	focus            pane
 	cursor           map[string]string
 	expanded         map[string]bool
@@ -392,6 +394,12 @@ func (m *model) scanned(out d.Response, err error) {
 		m.input.marked = nil
 	}
 	m.notice("Projects reloaded")
+	if m.view == modules {
+		m.focus = list
+		m.filter = ""
+		m.loadModules(m.modules.scope, m.modules.back)
+		return
+	}
 	if m.view != workspaces {
 		return
 	}
