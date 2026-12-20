@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
 // Jobs lose their execution context with the daemon. A surviving child may
@@ -26,6 +28,7 @@ func (c *Core) restore() {
 				return
 			}
 			path := filepath.Join(c.dir, "work", slot)
+			alreadyInterrupted := r.Status == Interrupted
 			switch r.Status {
 			case Queued, Pending:
 				if r.Status == Pending {
@@ -36,11 +39,22 @@ func (c *Core) restore() {
 				if err := os.RemoveAll(path); err != nil {
 					_ = c.fail(err)
 				}
-			case Running, Canceling:
-				r.Status = Interrupted
-				r.Unresolved = true
+			case Running, Canceling, Interrupted:
+				// Older daemons blocked even read-only inspections. Repair only
+				// those records, without acknowledging or replaying a write.
+				if alreadyInterrupted && !r.Unresolved {
+					continue
+				}
+				inspection := r.interruptedInspection(path)
+				if alreadyInterrupted && !inspection {
+					continue
+				}
+				r.Status, r.Unresolved = Interrupted, !inspection
 				r.Result = "Daemon stopped during execution. Verify Terraform processes, state and locks"
-				if _, err := os.Lstat(path); err == nil {
+				if inspection {
+					r.Result = "State inspection interrupted. Read state again for current details"
+				}
+				if _, err := os.Lstat(path); err == nil && r.Recovery == "" {
 					r.Recovery = path
 				}
 			default:
@@ -50,10 +64,39 @@ func (c *Core) restore() {
 			if r.Ended.IsZero() {
 				r.Ended = now
 			}
-			s.Updated = now
+			if !alreadyInterrupted {
+				s.Updated = now
+			}
 			_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: now, Line: r.Result})
 		}
 	}
+}
+
+// A work directory alone is not a failed upload. Preserve the block if
+// the journal or the staged tree contains evidence of a possible write.
+func (r *Run) interruptedInspection(path string) bool {
+	if r.Commit || r.Action != tf.State || r.Job.Action != tf.State {
+		return false
+	}
+	if r.Backup != "" || r.Recovery != "" && r.Recovery != path {
+		return false
+	}
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return true
+	}
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	return filepath.WalkDir(path, func(_ string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Name() == "errored.tfstate" {
+			return errors.New("possible failed state upload")
+		}
+		return nil
+	}) == nil
 }
 
 // An acknowledgement records a human reconciliation. It never modifies the

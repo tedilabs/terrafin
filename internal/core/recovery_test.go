@@ -137,3 +137,105 @@ func TestJournalLossDrainsQueue(t *testing.T) {
 		t.Error("core cannot exit")
 	}
 }
+
+func TestProjectPlanAfterStateInspection(t *testing.T) {
+	for _, status := range []Status{Running, Canceling, Interrupted} {
+		t.Run(string(status), func(t *testing.T) {
+			z := setup(t)
+			prev := record("previous")
+			path := filepath.Join(z.dir, "work", "previous-1")
+			if err := os.MkdirAll(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			r := &prev.Runs[0]
+			r.Job, r.Action, r.Status = z.job(0, tf.State), tf.State, status
+			if status == Interrupted {
+				// Older daemons marked every interruption as a possible write.
+				r.Unresolved, r.Recovery, r.Ended = true, path, prev.Updated
+			}
+			before := prev.Updated
+			z.sessions[prev.ID] = prev
+			if err := z.history.save(prev, prev.Runs); err != nil {
+				t.Fatal(err)
+			}
+			z.restore()
+			z.restore()
+			if events, err := z.history.events(prev.ID, 1, 0); err != nil || len(events) != 1 {
+				t.Fatalf("expected one interruption notice across restarts: %v, %v", events, err)
+			}
+			a := z.client("new", 3)
+			z.send(a, "inspect", z.job(2, tf.State))
+			z.next().done <- nil
+			z.wait(a, 1, Succeeded)
+			if err := a.Load(t.Context(), z.root); err != nil {
+				t.Fatal(err)
+			}
+			ids := z.send(a, "project plan", z.job(0, tf.Plan), z.job(1, tf.Plan), z.job(2, tf.Plan))
+			if len(ids) != 3 {
+				t.Fatalf("expected all three plans, got %v", ids)
+			}
+			for range ids {
+				z.next().done <- nil
+			}
+			for _, id := range ids {
+				z.wait(a, id, Pending)
+			}
+			history, err := z.history.load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved := history[prev.ID].Run(1)
+			if saved.Status != Interrupted || saved.Unresolved || saved.Recovery != path {
+				t.Fatalf("lost interrupted inspection: %+v", saved)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Fatal(err)
+			}
+			if status == Interrupted && (!saved.Ended.Equal(before) || !history[prev.ID].Updated.Equal(before)) {
+				t.Error("existing history moved to the top of the session list")
+			}
+		})
+	}
+}
+
+func TestInterruptedWriteStillBlocksWholePlan(t *testing.T) {
+	z := setup(t)
+	prev := record("previous")
+	job := z.job(1, tf.Move)
+	prev.Runs = []Run{
+		{ID: 1, Job: job, Action: tf.Move, Status: Used},
+		{ID: 2, Parent: 1, Job: job, Action: tf.Move, Commit: true, Status: Interrupted, Unresolved: true},
+	}
+	z.sessions[prev.ID] = prev
+	z.restore()
+	a := z.client("new", 3)
+	jobs := []tf.Job{z.job(0, tf.Plan), z.job(1, tf.Plan)}
+	ids, err := a.Submit(t.Context(), Batch{Request: "batch", Jobs: jobs, Confirmed: true})
+	if err == nil || len(ids) != 0 || len(a.session.Runs) != 0 || !prev.Run(2).Unresolved {
+		t.Fatalf("queued a partial group or cleared an uncertain write: %v, %v", ids, err)
+	}
+}
+
+func TestInspectionWithRecoveryEvidenceStaysBlocked(t *testing.T) {
+	z := setup(t)
+	prev := record("previous")
+	r := &prev.Runs[0]
+	r.Job, r.Action = z.job(0, tf.State), tf.State
+	z.sessions[prev.ID] = prev
+	source := filepath.Join(z.dir, "work", "previous-1", "source", "app")
+	if err := os.MkdirAll(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(source, "errored.tfstate")
+	if err := os.WriteFile(file, []byte("preserve"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	z.restore()
+	z.restore()
+	if !r.Unresolved || z.allowed(z.job(0, tf.Plan)) == nil {
+		t.Fatal("ignored a possible failed upload")
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "preserve" {
+		t.Fatal("recovery file changed", err)
+	}
+}

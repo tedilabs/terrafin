@@ -362,6 +362,11 @@ alone is insufficient evidence.
 
 ## Reconcile an interrupted run
 
+A **check** on one workspace can stop a whole project plan before it
+starts. A read-only state inspection interrupted by a daemon restart
+stays in history as **interrupted**. You can read state again or start
+a new plan. If a **check** remains, investigate it before retrying.
+
 Open the affected session and run. Check the Terraform processes and backend
 locks and inspect any reported [recovery path](architecture.md#storage).
 Keep failed uploads until you have separately reconciled the correct state
