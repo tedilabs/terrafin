@@ -147,6 +147,13 @@ module "worker" {
 	show("Escape", "Enter Consumers")
 	show("Escape", "2 Projects")
 	show("Enter", "0 managed")
+	show("j Space j 3 2 p", "Start 1 plan")
+	show("", "dev.tfvars")
+	if screen, err := tmux("capture-pane", "-t", "ui", "-p"); err != nil || strings.Contains(screen, "prod") {
+		t.Fatal("details changed the marked plan target", err, screen)
+	}
+	show("Escape", "outside selection")
+	show("Escape", "Space Select")
 	show("Escape", "2 Projects")
 	show("p", "All 3 workspaces")
 	show("Tab Enter", "3 review")

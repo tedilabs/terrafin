@@ -78,3 +78,63 @@ func TestMarkedProjectAndLongTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestPanelNavigationPreservesTheActionTarget(t *testing.T) {
+	for _, panel := range []string{"1", "3"} {
+		m := sample()
+		typeText(m, "j j"+panel)
+		m.send = func(r d.Request, _ func(d.Response, error)) { t.Fatalf("unexpected %s outside the list", r.Op) }
+		press(m, tcell.KeyEsc)
+		if m.focus != list || len(m.marked) != 1 || m.cursor[workspaces] != "prod" {
+			t.Fatal("returning from a panel lost the marked dev target")
+		}
+		typeText(m, panel+"2p")
+		if m.dialog == nil || !strings.Contains(m.dialog.body, "dev") || strings.Contains(m.dialog.body, "prod") {
+			t.Fatal("plan did not confirm the original marked workspace")
+		}
+	}
+}
+
+func TestExplorerCannotDispatchListActions(t *testing.T) {
+	for _, view := range []string{runs, projects, workspaces, stateView} {
+		m := parallelSample()
+		m.view = view
+		typeText(m, "1")
+		m.cursor["tree"] = m.root + "\x00dev"
+		m.send = func(r d.Request, _ func(d.Response, error)) { t.Fatalf("%s explorer sent %s", view, r.Op) }
+		for _, key := range []string{"p", "d", "x", "a", "m", "i", "v", "u", "f", "r", "s", "e"} {
+			typeText(m, key)
+			if m.focus != explorer || m.dialog != nil || m.view != view {
+				t.Fatalf("%s explorer dispatched %q", view, key)
+			}
+		}
+	}
+	m := sample()
+	typeText(m, "3")
+	m.send = func(r d.Request, _ func(d.Response, error)) { t.Fatalf("details sent %s", r.Op) }
+	typeText(m, "l")
+	press(m, tcell.KeyRight)
+}
+
+func TestModifiedKeysCannotFocusOrConfirmActions(t *testing.T) {
+	m := sample()
+	m.send = func(r d.Request, _ func(d.Response, error)) { t.Fatalf("modified command sent %s", r.Op) }
+	for _, ch := range "p1x" {
+		m.key(tcell.NewEventKey(tcell.KeyRune, ch, tcell.ModCtrl|tcell.ModShift))
+	}
+	if m.focus != list || m.dialog != nil {
+		t.Fatal("modified key reached the list")
+	}
+	m.confirm("Confirm", "test", "Confirm", true, func(string) { t.Fatal("modified Enter confirmed") })
+	m.key(tcell.NewEventKey(tcell.KeyTab, 0, tcell.ModCtrl))
+	if m.dialog.focused {
+		t.Fatal("modified Tab changed focus")
+	}
+	press(m, tcell.KeyTab)
+	for _, mod := range []tcell.ModMask{tcell.ModCtrl, tcell.ModAlt, tcell.ModShift} {
+		m.key(tcell.NewEventKey(tcell.KeyEnter, 0, mod))
+	}
+	if !m.dialog.focused {
+		t.Fatal("modifier changed dialog")
+	}
+}

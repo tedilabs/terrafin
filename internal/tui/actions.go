@@ -61,20 +61,20 @@ func (m *model) selection() []row {
 }
 
 func (m *model) action(e *tcell.EventKey) bool {
-	if m.focus == preview {
+	if m.focus != list {
 		return false
 	}
 	k, ch := e.Key(), e.Rune()
-	if m.view == modules && m.focus == list {
+	if m.view == modules {
 		return k == tcell.KeyRune && m.moduleKey(ch)
 	}
-	if k == tcell.KeyRune && ch == 'm' && (m.focus == explorer || m.view == projects || m.view == workspaces) {
-		if r, ok := m.current(m.focus == explorer); ok {
+	if k == tcell.KeyRune && ch == 'm' && (m.view == projects || m.view == workspaces) {
+		if r, ok := m.current(false); ok {
 			m.switchToScope(modules, moduleScope{"Project", r.project.Path})
 		}
 		return true
 	}
-	if m.focus == list && (k == tcell.KeyCtrlA || k == tcell.KeyRune && ch == ' ') {
+	if k == tcell.KeyCtrlA || k == tcell.KeyRune && ch == ' ' {
 		if m.view == runs {
 			return false
 		}
@@ -107,7 +107,7 @@ func (m *model) action(e *tcell.EventKey) bool {
 	default:
 		return false
 	}
-	if m.view == runs && m.focus == list {
+	if m.view == runs {
 		if r, ok := m.current(false); ok {
 			return m.runAction(r.run, ch)
 		}
@@ -124,7 +124,7 @@ func (m *model) action(e *tcell.EventKey) bool {
 	if !ok {
 		return false
 	}
-	if m.view == stateView && m.focus == list {
+	if m.view == stateView {
 		m.notice("Whole-project or workspace action · return to Workspaces first")
 		return true
 	}
@@ -248,7 +248,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	var create []tf.Job
 	var lines []string
 	lastRoot := ""
-	skipped, hidden := 0, 0
+	skipped := 0
 	multi := slices.ContainsFunc(jobs, func(j tf.Job) bool { return j.Target.Root != jobs[0].Target.Root })
 	roots := 0
 	candidate := false
@@ -257,9 +257,6 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		note := "new plan"
 		if p, ok := m.snap.Project(j.Target.Root); ok && p.Candidate {
 			candidate = true
-		}
-		if all && m.view == workspaces && m.filter != "" && (m.root != j.Target.Root || !strings.Contains(strings.ToLower(j.Target.Workspace+" "+j.Target.ServerName), strings.ToLower(m.filter))) {
-			hidden++
 		}
 		if j.Target.Problem != "" {
 			r.skip = j.Target.Problem
@@ -339,9 +336,6 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		if len(jobs) == 1 {
 			scope = "Only workspace"
 		}
-	}
-	if hidden > 0 {
-		scope += fmt.Sprintf(" · %d hidden by filter", hidden)
 	}
 	if skipped > 0 {
 		scope += fmt.Sprintf(" · %d blocked", skipped)

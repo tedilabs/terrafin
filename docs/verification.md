@@ -25,7 +25,9 @@ dependencies before the tests start.
 It starts inside a nested Git directory at 80×24, completes `:modules`,
 checks an offline registry response and two calls grouped into one row,
 opens the scope picker and returns
-to Projects. It checks the empty inventory and plans all three workspaces.
+to Projects. It checks the empty inventory, marks `dev`, moves to `prod`,
+visits details and verifies that the plan prompt still names only `dev`.
+It backs out, clears the mark and plans all three workspaces.
 It checks the default run limit of 10, confirms a shared limit of two,
 inspects and includes one plan, then
 verifies the selected and untouched state paths. It detaches, opens

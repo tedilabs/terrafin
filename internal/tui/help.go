@@ -38,7 +38,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("→ l", "Expand a project or open a workspace")
 		add("← h", "Collapse a project or move to its parent")
 		add("Esc", "Return to the list")
-		add("p", "Plan a workspace or every workspace in a project")
+		add("2", "Return to the list for Terraform actions")
 		add("Ctrl+W", "Reload workspaces for this project")
 	case m.view == modules:
 		if m.modules.choosing {
