@@ -87,6 +87,12 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 		return
 	}
 	if k == tcell.KeyEscape {
+		if p.review != nil && p.focused {
+			p.focused = false
+			p.offset = 0
+			p.error = ""
+			return
+		}
 		m.closeDialog()
 		return
 	}

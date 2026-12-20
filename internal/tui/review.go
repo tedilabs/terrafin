@@ -38,6 +38,12 @@ func (m *model) compare(items []reviewItem) {
 		return
 	}
 	p := &dialog{title: "Review  /  " + string(items[0].job.Action), review: &comparison{items: items}}
+	for i := range items {
+		if m.ready(&items[i]) {
+			p.review.cursor = i
+			break
+		}
+	}
 	m.dialog = p
 	m.marked = nil
 }
@@ -45,6 +51,14 @@ func (m *model) compare(items []reviewItem) {
 func (m *model) ready(item *reviewItem) bool {
 	r := m.snap.Session.Run(item.id)
 	return r != nil && r.Status == core.Pending && r.Expires.After(m.now) && r.Job.Target == item.job.Target
+}
+
+// A pending plan can update outputs or state without any resource actions.
+func planImpact(n tf.Counts) string {
+	if n == (tf.Counts{}) {
+		return "state change"
+	}
+	return n.String()
 }
 
 func selectedRisks(n tf.Counts) string {
@@ -77,7 +91,7 @@ func (m *model) include(p *dialog, item *reviewItem) {
 		return
 	}
 	r := m.snap.Session.Run(item.id)
-	message := m.target(item.job) + "\n\n" + r.Counts.String()
+	message := m.target(item.job) + "\n\n" + planImpact(r.Counts)
 	if r.Counts.Remove > 0 || item.job.Action == tf.Destroy {
 		message += "\n\nThis plan may permanently destroy objects."
 	}
@@ -201,6 +215,20 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 		m.dispatch(d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: choices}}, nil)
 	case p.focused:
 		p.scroll(e)
+	case k == tcell.KeyRune && (ch == '[' || ch == ']'):
+		step := 1
+		if ch == '[' {
+			step = -1
+		}
+		n := len(c.items)
+		for i := 1; i < n; i++ {
+			next := (c.cursor + i*step + n) % n
+			if m.ready(&c.items[next]) {
+				c.cursor = next
+				return
+			}
+		}
+		p.error = "No other pending plans"
 	case k == tcell.KeyRune && ch == ' ':
 		p.focused = false
 		m.include(p, item)
@@ -251,7 +279,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	}
 	title := fmt.Sprintf("%s  ·  %s  ·  %d included", p.title, countLabel(len(state.items), "target"), len(choices))
 	if len(choices) > 0 && !stale {
-		title += "  ·  " + total.String()
+		title += "  ·  " + planImpact(total)
 	}
 	if width(title) > c.w-6 {
 		title = fmt.Sprintf("%s · %d included of %d", p.title, len(choices), len(state.items))
@@ -290,9 +318,11 @@ func (m *model) drawReview(c canvas, p *dialog) {
 			bg = selected
 			c.fill(1, y, c.w-2, base.Background(bg))
 		}
-		mark := "[ ]"
+		mark := "   "
 		if item.included {
 			mark = "[x]"
+		} else if m.ready(item) {
+			mark = "[ ]"
 		}
 		run := m.snap.Session.Run(item.id)
 		id, changes, status, expiry := "—", "—", "queued", "—"
@@ -311,7 +341,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 				} else {
 					status = "expired"
 				}
-				changes = run.Counts.String()
+				changes = planImpact(run.Counts)
 			}
 		}
 		if i == state.cursor {
@@ -329,7 +359,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 			if file == "" {
 				file = "—"
 			}
-			c.put(pos, y, inputs-1, file, muted.Background(bg))
+			c.put(pos, y, inputs-1, tail(file, inputs-1), muted.Background(bg))
 			pos += inputs
 		}
 		c.changes(pos, y, 13, changes, bg)
@@ -372,7 +402,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		c.put(3, y+4, c.w-6, chosen.skip, red)
 	case ready:
 		c.put(3, y+4, 10, "This plan", muted)
-		c.changes(13, y+4, c.w-16, run.Counts.String(), ocean)
+		c.changes(13, y+4, c.w-16, planImpact(run.Counts), ocean)
 	case run != nil && run.Status == core.Pending:
 		c.put(3, y+4, c.w-6, "Plan unavailable · plan again", red)
 	case run != nil:
@@ -382,7 +412,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	case stale:
 		c.put(3, y+5, c.w-6, staleSelection, red.Bold(true))
 	case len(choices) != 0:
-		summary := total.String()
+		summary := planImpact(total)
 		if risks != "" {
 			summary = risks
 		}
@@ -408,7 +438,11 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		}
 		keys = append(keys, "Tab", label)
 	}
-	c.keys(1, c.h-1, c.w-2, append(keys, "Esc", "Close")...)
+	keys = append(keys, "Esc", "Close")
+	if len(state.items) > 1 {
+		keys = append(keys, "[ ]", "Pending")
+	}
+	c.keys(1, c.h-1, c.w-2, keys...)
 }
 
 func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Counts) {
@@ -425,20 +459,14 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 			lastRoot = t.Root
 			lines = append(lines, wrap(t.Root+"  ·  "+t.Backend, c.w-6)...)
 		}
-		label := fmt.Sprintf("  #%d   %s", item.id, m.label(t))
+		label := fmt.Sprintf("  #%d   %s   %s", item.id, planImpact(m.snap.Session.Run(item.id).Counts), m.label(t))
 		if t.ServerName != "" && t.ServerName != t.Workspace {
 			label += " → " + t.ServerName
 		}
-		if m.ready(&item) {
-			n := m.snap.Session.Run(item.id).Counts
-			label += "   " + n.String()
-		} else {
-			label += "   unavailable"
-		}
+		lines = append(lines, wrapText(label, c.w-6, true)...)
 		if t.VarFile != "" {
-			label += "   " + t.VarFile
+			lines = append(lines, wrap("       "+t.VarFile, c.w-6)...)
 		}
-		lines = append(lines, wrap(label, c.w-6)...)
 		lines = append(lines, wrap("       "+location(t), c.w-6)...)
 		for _, address := range item.job.Addresses {
 			lines = append(lines, wrap("       "+address, c.w-6)...)
@@ -446,7 +474,7 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 	}
 	c = c.reviewFrame(len(lines) + 10)
 	c.box(0, 1, c.w, c.h-2, "Confirm apply  /  "+string(p.review.items[0].job.Action), st)
-	c.put(3, 3, c.w-6, fmt.Sprintf("%d selected   ·   %s", count, total.String()), st.Bold(true))
+	c.put(3, 3, c.w-6, fmt.Sprintf("%d selected   ·   %s", count, planImpact(total)), st.Bold(true))
 	c.rule(3, 4, c.w-6, border)
 	p.page = c.h - 10
 	p.limit = max(0, len(lines)-p.page)
@@ -464,10 +492,10 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 	if p.limit > 0 {
 		c.put(3, c.h-2, 24, fmt.Sprintf(" %d–%d of %d ", p.offset+1, p.offset+p.page, len(lines)), muted)
 	}
-	btn := fmt.Sprintf("[ Apply %d ]", count)
+	btn := fmt.Sprintf("› [ Apply %d ]", count)
 	if total.RemovesBindings() {
 		c.put(3, c.h-4, c.w-width(btn)-7, selectedRisks(total), red.Bold(true))
 	}
 	c.put(c.w-width(btn)-3, c.h-4, width(btn), btn, st.Bold(true).Reverse(true))
-	c.keys(1, c.h-1, c.w-2, "Enter", "Apply selected", "Tab", "Return", "Esc", "Cancel", "↑↓", "Scroll")
+	c.keys(1, c.h-1, c.w-2, "Enter", "Apply selected", "Esc", "Back", "Tab", "Return", "↑↓", "Scroll")
 }

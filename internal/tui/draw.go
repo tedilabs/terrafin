@@ -482,6 +482,9 @@ func (m *model) columns(w int, rows []row) []column {
 }
 
 func counts(r *core.Run) string {
+	if r.Status == core.Pending && !r.Job.Action.IsState() {
+		return planImpact(r.Counts)
+	}
 	if r.Status == core.Clean {
 		return "no changes"
 	}

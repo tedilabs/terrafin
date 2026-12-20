@@ -446,7 +446,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 		}
 		m.compare(items)
 		for i, entry := range items {
-			if entry.id == r.ID {
+			if entry.id == r.ID && r.Status == core.Pending {
 				m.dialog.review.cursor = i
 				break
 			}

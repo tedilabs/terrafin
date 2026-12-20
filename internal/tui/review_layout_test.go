@@ -6,8 +6,49 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
+
+func TestMixedReviewKeepsPendingSelection(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	m := sample()
+	file := "production-west-europe-search-long-name-01.tfvars"
+	m.snap.Session.Workspaces[m.root][1].VarFile = file
+	addPlans(m, tf.Plan, 4)
+	m.snap.Session.Runs[0].Status = core.Clean
+	m.snap.Session.Runs[2].Status = core.Failed
+	m.view = runs
+	m.cursor[runs] = "1"
+	typeText(m, "a")
+	p := m.dialog
+	v := render(t, m, 120, 25)
+	if p.review.cursor != 1 || strings.Contains(v, "[ ] #1") || strings.Contains(v, "[ ] #3") || !strings.Contains(v, "state change") || !strings.Contains(v, "01.tfvars") {
+		t.Fatal(v)
+	}
+	typeText(m, "]")
+	if p.review.cursor != 3 {
+		t.Fatal("did not skip a failed plan")
+	}
+	typeText(m, "[")
+	p.review.items[1].seen = true
+	typeText(m, " ")
+	press(m, tcell.KeyTab)
+	v = render(t, m, 80, 24)
+	for _, text := range []string{file, "state change", "› [ Apply 1 ]", "Esc Back"} {
+		if !strings.Contains(v, text) {
+			t.Fatal(v)
+		}
+	}
+	press(m, tcell.KeyEsc)
+	if m.dialog != p || p.focused || p.review.cursor != 1 || !p.review.items[1].included {
+		t.Fatal("back lost the comparison")
+	}
+	press(m, tcell.KeyEsc)
+	if m.dialog != nil {
+		t.Fatal("second Escape should close comparison")
+	}
+}
 
 func TestReviewKeepsTheTargetBesideItsTable(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
