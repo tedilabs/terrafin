@@ -27,10 +27,12 @@ and plans all three workspaces. It checks the default run limit of 10,
 sets `:parallel 2`, inspects and includes one plan, then
 verifies the selected and untouched state paths. It detaches, resumes at
 118×29, checks the saved limit, parent plan and log
-filter and discards both remaining plan reviews. It then opens the selected
+filter and discards both remaining plan reviews. It checks the timeline
+guide and returns to the selected group. It then opens the selected
 workspace, verifies a warm count, follows the workspace into the explorer
 and inspects its state without a desktop key store. It verifies that
-discarding a removal preview leaves the exact state file intact.
+the State guide distinguishes forgetting a binding, that `r` stays in
+State and that discarding a removal preview leaves the state file intact.
 Finally it waits for daemon shutdown. Allow about a minute.
 If a run fails with a live daemon, inspect the temporary path
 in the failure message before removing any files.
@@ -66,6 +68,42 @@ an empty directory. Check that each archive contains one executable named
 `terrafin`, that its CPU and OS match the filename, and that the native
 binary reports the expected version. Repeat `make dist` with the same
 toolchain and checkout and compare manifests.
+
+## Ten terminal test rounds on 2026-12-20
+
+Two agents independently used each build. One focused on Terraform
+operations and the other on interaction design. Each round started with
+the previous build and used real terminal input through tmux. The tests
+used Terraform CLI 1.16.3, disposable homes, local backends and synthetic
+data. The next build addressed the observed problems. The evidence below
+includes follow-up checks on the fixes. These exercises did not touch live
+cloud infrastructure.
+
+| Round | What got in the way | What the follow-up verified |
+| --- | --- | --- |
+| [1 · Startup](https://github.com/tedilabs/terrafin/pull/66) | A nested launch focused an unrelated module, and the cursor disagreed with Terraform's current workspace. | `-a` kept the full catalog, opened on the enclosing project and highlighted `stage`. Reload and resume kept an explicit selection. |
+| [2 · Recovery](https://github.com/tedilabs/terrafin/pull/67) | Fixing invalid HCL left the old error on screen. | One `Ctrl+R` loaded four workspaces. Removing the root returned to the remaining projects. |
+| [3 · Selection](https://github.com/tedilabs/terrafin/pull/68) | Canceling a filter lost marks. Removing a marked workspace could submit only the surviving subset. | Canceling `/prod` kept `dev` marked. Reloading after a marked target disappeared and pressing `p` created zero runs. |
+| [4 · Plan scope](https://github.com/tedilabs/terrafin/pull/69) | A long confirmation lost its project and made button focus hard to see without color. | A two-project, 26-workspace confirmation at 80×24 kept scope, counts and a visible action pointer through the last page. |
+| [5 · Review](https://github.com/tedilabs/terrafin/pull/70) | Clean rows looked actionable and an output-only plan looked empty. Backing out lost included plans. | The comparison skipped non-pending rows. A plan with zero resource actions showed `state change`. Returning from confirmation kept the inclusion. |
+| [6 · Deletion](https://github.com/tedilabs/terrafin/pull/71) | Zero managed instances could still leave live outputs in a workspace. | Outputs blocked deletion both at preview and when added after preview. The state file stayed byte-identical. A client connected to an older daemon submitted no delete. |
+| [7 · Failures](https://github.com/tedilabs/terrafin/pull/72) | Distinct projects, input errors and filtered logs were hard to tell apart. | `F` stayed in the selected group. A malformed expression and a type mismatch gave distinct categories with a basename and line. The log filter stayed visible. |
+| [8 · Parallel work](https://github.com/tedilabs/terrafin/pull/73) | A queued cancellation could turn into an interrupt. A clean retry was invisible from the original failure. | A stale removal request was refused after the job started. All four applies finished. A separate queued cancellation left the canceled workspace untouched. `<` and `>` followed retry links across groups. |
+| [9 · Sessions](https://github.com/tedilabs/terrafin/pull/74) | Three roots shared one basename. A viewer could not tell when control became available. | Full-path search located the right session. Two observers requested control after the controller left. Exactly one succeeded and had to inspect pending plans again. |
+| [10 · Keyboard guide](tui.md#navigate) | Help mixed up `r` on Runs and Workspaces and buried the distinction between `d` and `D` on State. | At 68×20 both state actions appeared together. `r` on a state row started no run. A viewer saw navigation and permitted actions. Closing help restored the filter, cursor and focused panel. |
+
+### Repeat the end-to-end check
+
+Follow the [demo walkthrough](../README.md#try-it-locally). Open `?` on
+the timeline, then again after focusing the log with `3`. The first guide
+describes group navigation. The second describes log filtering and follow.
+At 64×18 filter Workspaces to a nonexistent target. Help should start with
+`Esc` to clear the filter. The first `Esc` closes help without changing the
+query. The second restores the list.
+
+In the seeded demo, applying only `dev` and `stage` raised the managed count
+from four to five. Resuming at 118×32 and discarding the remaining two
+reviews left the three local state files byte-for-byte unchanged.
 
 ## Results on 2026-12-19
 

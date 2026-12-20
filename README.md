@@ -59,8 +59,9 @@ Change to a trusted Terraform directory and choose a scope.
 | `terrafin -a` or `terrafin --all` | Projects under the Git root, or under the current directory outside Git |
 | `terrafin --resume` | A session picker with saved locations and run history |
 
-Press `?` for shortcuts, `:` for views, `/` to filter, `1` for the explorer
+Press `?` for the focused panel's shortcuts, `:` for views, `/` to filter, `1` for the explorer
 and `3` for details. In `:runs`, use `/review` to find plans waiting for you.
+Use `F` to visit failures in the current group and `>` to see the latest retry.
 See the [terminal guide](docs/tui.md) for approvals, cancellation and recovery.
 
 Opening a project checks each loaded workspace in the background.

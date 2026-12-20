@@ -308,9 +308,10 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		c.put(1, y, c.w-2, m.banner, style)
 		return
 	}
-	if m.help {
-		c.keys(1, y, c.w-2, "↑↓", "Scroll", "Esc", "Close")
-		return
+	if c.top == 0 {
+		// There is no view bar at this size or in the session picker.
+		c.keys(c.w-7, y, 6, "?", "Keys")
+		c.w -= 8
 	}
 	if m.picker {
 		switch {
@@ -333,7 +334,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		c.keys(1, y, c.w-2, "Esc", "Clear filter", "/", "Edit filter", "↑↓", "Scroll", "G", "Follow")
 		return
 	}
-	if m.history != "" {
+	if m.history != "" && m.focus != preview {
 		if m.timeline {
 			c.keys(1, y, c.w-2, "t", "Table", "[ ]", "Group", "*", "Scope", "3", "Log", "/", "Filter", "q", "Detach")
 		} else {
@@ -343,7 +344,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 	}
 	keys := func(pairs ...string) {
 		if c.top == 0 {
-			pairs = append(pairs, "?", "Keys", "q", "Detach")
+			pairs = append(pairs, "q", "Detach")
 		}
 		c.keys(1, y, c.w-2, pairs...)
 	}
@@ -471,10 +472,12 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		return
 	}
 	if m.view == stateView {
-		if r.kind == "" {
+		if m.snap.ReadOnly {
+			keys("Enter", "Inspect", "/", "Filter", "Esc", "Back")
+		} else if r.kind == "" {
 			keys("Esc", "Workspaces", "s", "Reload")
 		} else {
-			keys("Enter", "Inspect", "m", "Move", "D", "Forget", "p", "Target", "R", "Replace", "Esc", "Back", "s", "Reload")
+			keys("Enter", "Inspect", "m", "Move", "D", "Forget", "d", "Destroy", "p", "Target", "R", "Replace", "Esc", "Back", "s", "Reload")
 		}
 		return
 	}
@@ -503,62 +506,5 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		keys(append(pairs, "Ctrl+A", "All visible", "d", "Destroy", "r", "Refresh")...)
 		return
 	}
-	c.keys(1, y, c.w-2, ":", "Views", "/", "Filter", "Enter", action, "?", "Keys", "q", "Detach", "1", "Explorer", "Tab", "Focus", "^R", "Rescan", "^W", "Reload")
-}
-
-func (m *model) helpPanel(c canvas) {
-	w, h := min(76, c.w-4), min(23, c.h-4)
-	x, y := (c.w-w)/2, (c.h-h)/2
-	c.box(x, y, w, h, "Keyboard guide  /  "+titles[m.view], teal)
-	text := `Actions · on projects, include all workspaces
-  p  a           Plan / review and apply
-  d  P  r        Destroy / destroy plan only / refresh
-  Space  Ctrl+A  Select row / select visible
-  i  u  f  v     Init / upgrade / format / validate
-  a  c  r  !     Runs · review / cancel / retry / check
-  t              Runs · toggle table and timeline
-  :parallel N    Set the run limit for this session
-  [  ]  *        Timeline · previous / next group / session
-  U              Runs · review the reported S3 lock
-  3  /           Focus log, then filter entries
-  s  X  U        Inspect state / delete empty / unlock
-  m  D           State · move / forget one binding
-  p  P  a  d  R   State · target / destroy plan / review / destroy / replace
-
-Browse
-  1  2  3        Explorer, list, details
-  Tab  Shift+Tab Cycle panels
-  j/k  ↑↓        Move up or down
-  h/l  ←→        Collapse or expand
-  g/G  PgUp/Dn   Jump, page or resume log follow
-  Enter          Open the focused item
-  Tree markers   ● active   ○ review   ✓ done   ! check
-  Ctrl+R / W     Rescan projects / reload workspaces
-
-Find
-  :              projects, workspaces, runs, sessions
-  Tab            Complete or cycle commands
-  /              Filter the visible list
-  Esc            Back, close or clear a filter
-
-Session
-  q  Ctrl+C      Detach and let submitted runs finish
-  --resume       Choose a session at startup`
-	lines := wrap(text, w-6)
-	m.helpMax = max(0, len(lines)-(h-2))
-	m.helpPos = min(m.helpPos, m.helpMax)
-	m.page = h - 2
-	if m.helpMax > 0 {
-		c.put(x+w-13, y+h-1, 11, fmt.Sprintf(" %d / %d ", m.helpPos+1, m.helpMax+1), muted)
-	}
-	for i, line := range lines[m.helpPos:] {
-		if i >= h-2 {
-			break
-		}
-		style := base
-		if !strings.HasPrefix(line, " ") {
-			style = teal.Bold(true)
-		}
-		c.put(x+3, y+1+i, w-6, line, style)
-	}
+	keys(":", "Views", "/", "Filter", "Enter", action, "1", "Explorer", "Tab", "Focus")
 }

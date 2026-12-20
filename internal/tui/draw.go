@@ -34,6 +34,10 @@ func (m *model) draw(s tcell.Screen) {
 		c.put(2, c.h/2, c.w-4, "Opening session…", teal)
 		return
 	}
+	if m.help {
+		m.helpPanel(c)
+		return
+	}
 	if c.h >= 19 && c.w >= 64 && !m.picker && m.history == "" {
 		m.viewBar(c)
 		c.top++
@@ -42,9 +46,6 @@ func (m *model) draw(s tcell.Screen) {
 	if m.focus == preview && c.h < 15 {
 		r, _ := m.current(false)
 		m.details(c, 0, 1, c.w, c.h-2, r, nil)
-		if m.help {
-			m.helpPanel(c)
-		}
 		m.footer(c, r, false)
 		return
 	}
@@ -170,9 +171,6 @@ func (m *model) draw(s tcell.Screen) {
 		if split > 0 {
 			c.put(split, c.h-2, 1, "┴", border)
 		}
-	}
-	if m.help {
-		m.helpPanel(c)
 	}
 	m.footer(c, current, changed)
 }
