@@ -283,6 +283,10 @@ Press `Esc` to go back without submitting.
    `PgUp/PgDn` or `g` and `End`.
    A pending plan with no resource actions says `state change`. Inspect
    the saved plan for changes to outputs or refreshed state.
+   If another terminal uses or discards the plan, the inspection or typed
+   challenge closes. The comparison keeps the plan ID and any observed
+   outcome, including the completed apply. An `unavailable` plan cannot
+   be included. Check its history with `4 ALL` in Runs.
 3. Press `Space` in the plan to include it, or `Esc` to go back without
    including it. `Space` on an inspected row toggles inclusion. Each destroy
    plan, deletion or `forget` count requires typing the displayed phrase and
@@ -327,7 +331,14 @@ Brackets mark selections. Each terminal starts with OPEN and no other filters.
 
 Use the arrow keys to move in a picker, `Space` to choose an item and
 `Esc` to cancel. On the list, `0` resets all four groups. It keeps your
-text search, sort order and timeline group.
+text search, sort order and timeline group. In a timeline limited to
+one group, press `*` to see other groups. An empty result shows recovery
+keys for the current selection. Active work and pending reviews stay in
+OPEN. Press `5` to see them again while keeping the rest of the filters.
+
+In `4 ALL`, an `A` in front of an ID (for example `A#58`) marks an
+archived run. The status still shows the original outcome. On narrow
+terminals, `Global` in the bottom bar means runs span all projects.
 
 **Combine filters.** Selecting ACTIVE and REVIEW shows either status.
 Adding the Plan filter keeps only plans in those statuses. Clearing all

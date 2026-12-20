@@ -146,6 +146,10 @@ func (m *model) watch(id int) {
 }
 
 func (m *model) observeState() {
+	if p := m.dialog; p != nil && p.plan != nil && !m.ready(p.plan) {
+		m.dialog = p.parent
+		m.dialog.error = fmt.Sprintf("Plan #%d changed · check its status", p.plan.id)
+	}
 	if m.state.run > 0 && !slices.Contains(m.snap.StateReads, m.state.run) {
 		m.state.invalidate()
 	}

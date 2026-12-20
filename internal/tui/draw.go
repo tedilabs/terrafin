@@ -484,6 +484,9 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			c.fill(x, ty, w, base.Background(bg))
 			c.put(x+1, ty, 1, "›", teal.Background(bg).Bold(true))
 		}
+		if r.kind == runs && m.quick == allRuns && !r.run.Open() {
+			c.put(x+2, ty, 1, "A", muted.Bold(true).Background(bg))
+		}
 		if len(m.marked) > 0 {
 			if m.marked.contains(r) {
 				c.put(x+3, ty, 3, "[x]", teal.Bold(true).Background(bg))
@@ -551,6 +554,10 @@ func (m *model) blockedRoot() bool {
 }
 
 func (m *model) empty() string {
+	if m.view == runs {
+		message, _ := m.emptyRuns()
+		return message
+	}
 	if m.filter != "" {
 		return "No matches · Esc clears the filter"
 	}
@@ -567,34 +574,6 @@ func (m *model) empty() string {
 			return "Incomplete scan · " + strings.Join(m.modules.issues, "\n")
 		}
 		return "No module declarations in this scope · s Scope"
-	case runs:
-		if m.timeline && m.runGroup != 0 {
-			return "No matches in this group · * All groups"
-		}
-		if m.filters != (core.RunFilter{}) {
-			message := "No matching runs"
-			if m.quick == openRuns {
-				switch m.filters {
-				case core.RunFilter{Review: true}:
-					message = "No pending reviews"
-				case core.RunFilter{Active: true}:
-					message = "No active runs"
-				case core.RunFilter{Issues: true}:
-					message = "No open issues"
-				}
-			}
-			return message + " · 0 Reset filters"
-		}
-		if m.quick == archivedRuns {
-			return "No archived runs · 4 ALL"
-		}
-		if m.quick == openRuns && m.snap.Total > 0 {
-			return "No open runs · 4 ALL"
-		}
-		if len(m.snap.Catalog.Projects) == 0 {
-			return "No runs yet · Start terrafin in a Terraform project."
-		}
-		return "No runs yet · :workspaces to choose a target, then p to plan."
 	case projects:
 		if m.snap.Catalog.Root == "" {
 			return "Open a project from :runs with Ctrl+L or start terrafin in its directory."

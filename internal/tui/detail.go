@@ -320,11 +320,8 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		if m.timeline {
 			mode = "Table"
 		}
-		if m.filter != "" {
-			keys("Esc", "Clear filter", "t", mode, "/", "Edit filter")
-		} else {
-			keys("0", "Reset filters", "t", mode, "w", "Time", "x", "Action", "/", "Filter", ":", "Views")
-		}
+		_, hints := m.emptyRuns()
+		keys(append(hints, "t", mode, "w", "Time", "x", "Action", "/", "Filter", ":", "Views")...)
 		return
 	}
 	if m.focus == list && r.kind == "" && m.filter != "" {

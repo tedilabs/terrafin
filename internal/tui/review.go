@@ -18,6 +18,7 @@ type reviewItem struct {
 	id               int
 	revision         uint64
 	skip             string
+	final, result    string
 	seen, included   bool
 	challenge, typed string
 }
@@ -46,7 +47,37 @@ func (m *model) compare(items []reviewItem) {
 		}
 	}
 	m.dialog = p
+	m.rememberReview()
 	m.marked = nil
+}
+
+// An archived plan may leave the live snapshot while another terminal
+// has its comparison open. Remember only outcomes, never approval data.
+func (m *model) rememberReview() {
+	p := m.dialog
+	for p != nil && p.review == nil {
+		p = p.parent
+	}
+	if p == nil {
+		return
+	}
+	applies := map[int]*core.Run{}
+	for i := range m.snap.Runs {
+		r := &m.snap.Runs[i]
+		if r.Commit && r.Action == tf.Apply && !r.Status.Active() {
+			applies[r.Parent] = r
+		}
+	}
+	for i := range p.review.items {
+		item := &p.review.items[i]
+		if r := m.snap.Run(item.id); r != nil && !r.NeedsAttention() && item.final == "" {
+			item.final, item.result = r.DisplayStatus(), r.Result
+		}
+		if apply := applies[item.id]; apply != nil {
+			item.final = string(core.Used)
+			item.result = fmt.Sprintf("Apply #%d · %s", apply.ID, apply.DisplayStatus())
+		}
+	}
 }
 
 func (m *model) ready(item *reviewItem) bool {
@@ -112,6 +143,7 @@ func (m *model) include(p *dialog, item *reviewItem) {
 		item.included = true
 		item.typed = input
 	})
+	m.dialog.plan = item
 	m.dialog.challenge = item.challenge
 	risk := selectedRisks(r.Counts)
 	if risk == "" {
@@ -161,7 +193,7 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 			p.error = err.Error()
 			return
 		}
-		if !m.ready(item) {
+		if !m.ready(item) || m.snap.Run(item.id).Revision != out.Details.Revision {
 			p.error = "Plan no longer available"
 			return
 		}
@@ -184,6 +216,7 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 		} else {
 			m.dialog.scope = "This plan  " + planImpact(r.Counts)
 		}
+		m.dialog.plan = item
 		m.dialog.button = item.toggleLabel()
 		m.dialog.deadline = r.Expires
 		m.dialog.inspect = func() {
@@ -351,17 +384,25 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		if item.skip != "" {
 			status = "blocked"
 		}
+		if item.id > 0 {
+			id = fmt.Sprintf("#%d", item.id)
+			status = item.final
+			if status == "" {
+				status = "unavailable"
+			}
+		}
 		if run != nil {
-			id = fmt.Sprintf("#%d", run.ID)
-			status = string(run.Status)
+			status = run.DisplayStatus()
 			if run.Status == core.Pending {
 				if item.seen {
 					status = "inspected"
 				}
 				if m.ready(item) {
 					expiry = run.Expires.Sub(m.now).Round(time.Second).String()
-				} else {
+				} else if !run.Expires.After(m.now) {
 					status = "expired"
+				} else {
+					status = "changed"
 				}
 				changes = planImpact(run.Counts)
 			}
@@ -431,8 +472,12 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		}
 	case run != nil && run.Status == core.Pending:
 		c.put(3, y+4, c.w-6, "Plan unavailable · plan again", red)
+	case chosen.result != "":
+		c.put(3, y+4, c.w-6, chosen.result, color(chosen.final))
 	case run != nil:
 		c.put(3, y+4, c.w-6, run.Result, color(string(run.Status)))
+	case chosen.id > 0:
+		c.put(3, y+4, c.w-6, "Check history in Runs · 4 ALL", muted)
 	}
 	switch {
 	case stale:
