@@ -70,9 +70,7 @@ func (m *model) action(e *tcell.EventKey) bool {
 	}
 	if k == tcell.KeyRune && ch == 'm' && (m.focus == explorer || m.view == projects || m.view == workspaces) {
 		if r, ok := m.current(m.focus == explorer); ok {
-			m.switchTo(modules)
-			m.modules.scope = moduleScope{"Project", r.project.Path}
-			m.groupModules()
+			m.switchToScope(modules, moduleScope{"Project", r.project.Path})
 		}
 		return true
 	}

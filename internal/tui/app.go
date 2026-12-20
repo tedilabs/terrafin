@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/rpc"
@@ -10,12 +11,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/tedilabs/terrafin/internal/core"
 	d "github.com/tedilabs/terrafin/internal/daemon"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
 type caller interface {
@@ -56,6 +59,7 @@ type model struct {
 	view, root       string
 	state            stateTable
 	modules          *modulePage
+	lookupVersions   func(context.Context, []string, func(string, string, error))
 	focus            pane
 	cursor           map[string]string
 	expanded         map[string]bool
@@ -129,6 +133,22 @@ func Run(client caller, start d.Request) error {
 			case <-stop:
 			}
 		}()
+	}
+	// Registry metadata lives only while browsing Modules. Use this
+	// terminal's environment and cancel helper processes before detaching.
+	var lookups sync.WaitGroup
+	defer lookups.Wait()
+	defer m.closeModules()
+	m.lookupVersions = func(ctx context.Context, packages []string, apply func(string, string, error)) {
+		lookups.Go(func() {
+			runner := tf.Runner{Env: os.Environ()}
+			runner.LatestModules(ctx, packages, func(pkg, version string, err error) {
+				select {
+				case answers <- func() { apply(pkg, version, err) }:
+				case <-ctx.Done():
+				}
+			})
+		})
 	}
 	m.begin(start)
 	clock := time.NewTicker(300 * time.Millisecond)

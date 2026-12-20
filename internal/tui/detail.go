@@ -214,7 +214,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 				style = sky.Bold(true)
 			case strings.HasPrefix(line, "  module."):
 				style = muted
-			case strings.Contains(line, "Ctrl+W to retry"):
+			case strings.Contains(line, "Ctrl+W to retry"), strings.HasPrefix(line, "Latest unavailable"):
 				style = amber
 			}
 		}

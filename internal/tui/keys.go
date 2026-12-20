@@ -165,6 +165,10 @@ func (m *model) edit(e *tcell.EventKey) {
 	}
 }
 func (m *model) switchTo(view string) {
+	m.switchToScope(view, moduleScope{})
+}
+
+func (m *model) switchToScope(view string, scope moduleScope) {
 	if view == workspaces {
 		if p, ok := m.current(m.focus == explorer); ok && (m.view == projects || m.view == runs || m.focus == explorer) {
 			root := p.project.Path
@@ -204,9 +208,9 @@ func (m *model) switchTo(view string) {
 		if back == stateView {
 			back = workspaces
 		}
-		m.loadModules(moduleScope{}, back)
+		m.loadModules(scope, back)
 	} else {
-		m.modules = nil
+		m.closeModules()
 	}
 	if view != runs {
 		m.jumpRun = 0
