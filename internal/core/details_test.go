@@ -248,7 +248,7 @@ resource "terraform_data" "other" {
 		}
 	}
 	dir := filepath.Join(base, "data")
-	c, err := Open(dir)
+	c, err := Open(dir, config.Defaults())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ resource "terraform_data" "other" {
 		t.Fatal(err)
 	}
 	c.probes.Wait()
-	snap, err := a.Snapshot("")
+	snap, err := a.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ resource "terraform_data" "other" {
 		t.Fatal("startup accessed credential store")
 	}
 	z := rig{T: t, Core: c, root: root}
-	job := tf.Job{Target: snap.Session.Workspaces[root][0], Action: tf.State}
+	job := tf.Job{Target: snap.Workspaces[root][0], Action: tf.State}
 	read := func(req, want string) {
 		t.Helper()
 		id := z.send(a, req, job)[0]
@@ -284,7 +284,7 @@ resource "terraform_data" "other" {
 		if err != nil || len(d.Resources) != 2 || !strings.Contains(d.Resources[0].Details, "(sensitive)") || !strings.Contains(d.Resources[1].Details, "DETAIL_SECRET") {
 			t.Fatal("incorrect masked state view", err)
 		}
-		events, err := a.Events("", id, 0)
+		events, err := a.Events(id, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

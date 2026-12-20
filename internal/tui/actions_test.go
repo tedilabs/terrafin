@@ -12,9 +12,9 @@ import (
 )
 
 func addPlans(m *model, action tf.Action, n int) {
-	for i, t := range m.snap.Session.Workspaces[m.root][:n] {
+	for i, t := range m.snap.Workspaces[m.root][:n] {
 		j := tf.Job{Target: t, Action: action}
-		m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: i + 1, Group: 1, Job: j, Action: action, Status: core.Pending, Expires: m.now.Add(time.Hour)})
+		m.snap.Runs = append(m.snap.Runs, core.Run{ID: i + 1, Group: 1, Job: j, Action: action, Status: core.Pending, Expires: m.now.Add(time.Hour)})
 	}
 }
 
@@ -23,7 +23,7 @@ func TestScopeStaysVisibleAndExplainsSavedPlans(t *testing.T) {
 	m := sample()
 	addPlans(m, tf.Plan, 1)
 	var jobs []tf.Job
-	for _, target := range m.snap.Session.Workspaces[m.root] {
+	for _, target := range m.snap.Workspaces[m.root] {
 		jobs = append(jobs, tf.Job{Target: target, Action: tf.Plan})
 	}
 	second := jobs[1]
@@ -41,7 +41,7 @@ func TestScopeStaysVisibleAndExplainsSavedPlans(t *testing.T) {
 	if strings.Contains(v, "Enter Confirm") || m.dialog.limit == 0 {
 		t.Fatal(v)
 	}
-	typeText(m, "G")
+	press(m, tcell.KeyEnd)
 	press(m, tcell.KeyTab)
 	v = render(t, m, 80, 18)
 	for _, want := range []string{"2 projects", "All 5 workspaces", "4 new", "1 saved", "5.  new plan", "서울/dev", "dev.tfvars", "› [ Start 4 plans ]", "Enter Start 4 plans", "Esc Back"} {
@@ -92,7 +92,7 @@ func TestIntentAndReview(t *testing.T) {
 		t.Fatal(approval)
 	}
 	render(t, m, 80, 24)
-	m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: 4, Action: tf.Apply, Status: core.Running})
+	m.snap.Runs = append(m.snap.Runs, core.Run{ID: 4, Action: tf.Apply, Status: core.Running})
 	m.refresh()
 	if m.cursor[runs] != "4" {
 		t.Error("older snapshot moved selected run", m.cursor[runs])
@@ -144,9 +144,9 @@ func TestProjectScopeAndSelection(t *testing.T) {
 func TestReviewNeverSubstitutesPlanModes(t *testing.T) {
 	m := sample()
 	addPlans(m, tf.Destroy, 3)
-	m.snap.Session.Runs[0].Job.Action = tf.Plan
-	m.snap.Session.Runs[0].Job.Addresses = []string{"terraform_data.test"}
-	for _, r := range m.snap.Session.Runs {
+	m.snap.Runs[0].Job.Action = tf.Plan
+	m.snap.Runs[0].Job.Addresses = []string{"terraform_data.test"}
+	for _, r := range m.snap.Runs {
 		j := tf.Job{Action: tf.Plan, Target: r.Job.Target}
 		if m.match(j) != 0 {
 			t.Fatal("wrong plan mode matched")
@@ -155,7 +155,7 @@ func TestReviewNeverSubstitutesPlanModes(t *testing.T) {
 			t.Fatal("exact match missed")
 		}
 	}
-	if !slices.Equal(m.snap.Session.Runs[0].Job.Addresses, []string{"terraform_data.test"}) {
+	if !slices.Equal(m.snap.Runs[0].Job.Addresses, []string{"terraform_data.test"}) {
 		t.Fatal("target mutated")
 	}
 }
@@ -164,7 +164,7 @@ func TestDestructiveReviewRequiresChallengeAndStaysUnselected(t *testing.T) {
 	addPlans(m, tf.Destroy, 2)
 	m.view = runs
 	m.cursor[runs] = "1"
-	m.snap.Session.Runs[0].Counts.Remove = 2
+	m.snap.Runs[0].Counts.Remove = 2
 	helper := m.send
 	m.send = func(r d.Request, reply func(d.Response, error)) {
 		if r.Op == d.Inspect {
@@ -191,7 +191,7 @@ func TestDestructiveReviewRequiresChallengeAndStaysUnselected(t *testing.T) {
 	if !m.dialog.review.items[0].included || m.dialog.review.items[1].included || m.dialog.focused {
 		t.Fatal("unexpected batch selection")
 	}
-	m.snap.Session.Runs[0].Status = core.Stale
+	m.snap.Runs[0].Status = core.Stale
 	press(m, tcell.KeyTab)
 	press(m, tcell.KeyEnter)
 	if m.dialog.error == "" {
@@ -203,22 +203,22 @@ func TestJumpToFailuresInThisGroup(t *testing.T) {
 	m := sample()
 	m.view = runs
 	addPlans(m, tf.Plan, 4)
-	m.snap.Session.Runs[0].Status = core.Failed
-	m.snap.Session.Runs[1].Status = core.Failed
-	m.snap.Session.Runs[2].Status = core.Failed
-	m.snap.Session.Runs[2].Group = 3
+	m.snap.Runs[0].Status = core.Failed
+	m.snap.Runs[1].Status = core.Failed
+	m.snap.Runs[2].Status = core.Failed
+	m.snap.Runs[2].Group = 3
 	m.cursor[runs] = "4"
-	typeText(m, "F")
-	if m.cursor[runs] != "2" || !strings.HasSuffix(m.logID, "/2") {
+	typeText(m, "f")
+	if m.cursor[runs] != "2" || m.logID != "2" {
 		t.Fatal("did not skip unrelated failure")
 	}
-	typeText(m, "FtF")
+	typeText(m, "ftf")
 	if m.cursor[runs] != "2" || !m.timeline || m.runGroup != 1 {
 		t.Fatal("failure navigation changed timeline scope")
 	}
 	typeText(m, "/stage")
 	press(m, tcell.KeyEnter)
-	typeText(m, "F")
+	typeText(m, "f")
 	if m.cursor[runs] != "2" || len(m.runRows()) != 1 || m.filter != "stage" {
 		t.Fatal("hidden failure escaped filter")
 	}
@@ -229,9 +229,9 @@ func TestDistinctRunTargetsAndVisibleLogFilter(t *testing.T) {
 	m.view = runs
 	addPlans(m, tf.Plan, 2)
 	for i, region := range []string{"asia", "europe"} {
-		p := &m.snap.Session.Catalog.Projects[i]
+		p := &m.snap.Catalog.Projects[i]
 		p.Name = "operations-network-" + region
-		target := &m.snap.Session.Runs[i].Job.Target
+		target := &m.snap.Runs[i].Job.Target
 		target.Root, target.Workspace = p.Path, "production-payments-processing-long-name"
 	}
 	for _, w := range []int{80, 120} {
@@ -296,7 +296,7 @@ func TestFinalSummaryMatchesCheckedTargets(t *testing.T) {
 	for _, i := range []int{1, 3} {
 		p.review.items[i].seen = true
 		p.review.items[i].included = true
-		m.snap.Session.Runs[i].Counts = tf.Counts{Add: 1, Change: 2, Remove: 1}
+		m.snap.Runs[i].Counts = tf.Counts{Add: 1, Change: 2, Remove: 1}
 	}
 	press(m, tcell.KeyTab)
 	view := render(t, m, 80, 24)
@@ -324,7 +324,7 @@ func TestCompactBatchAndFilteredTarget(t *testing.T) {
 	}
 	press(m, tcell.KeyEsc)
 	m.view = stateView
-	m.state.target = m.snap.Session.Workspaces[m.root][2]
+	m.state.target = m.snap.Workspaces[m.root][2]
 	m.state.resources = []tf.Resource{{Address: "terraform_data.item"}}
 	typeText(m, "/item")
 	if view = render(t, m, 80, 24); !strings.Contains(view, "2 State  /  network/prod") {
@@ -333,9 +333,9 @@ func TestCompactBatchAndFilteredTarget(t *testing.T) {
 }
 func TestReviewKeysFollowTheInspectedSelection(t *testing.T) {
 	m := sample()
-	m.snap.Session.Workspaces[m.root][1].VarFile = "dev.tfvars"
+	m.snap.Workspaces[m.root][1].VarFile = "dev.tfvars"
 	addPlans(m, tf.Plan, 2)
-	m.snap.Session.Runs[1].Counts = tf.Counts{Add: 2, Change: 3}
+	m.snap.Runs[1].Counts = tf.Counts{Add: 2, Change: 3}
 	m.view = runs
 	m.cursor[runs] = "2"
 	send := m.send
@@ -410,7 +410,7 @@ func TestRunGroupAndPendingWork(t *testing.T) {
 			t.Errorf("missing review scope at %d columns", w)
 		}
 	}
-	r := &m.snap.Session.Runs[1]
+	r := &m.snap.Runs[1]
 	r.Status = core.Succeeded
 	r.Parent, r.Commit, r.Action = 1, true, tf.Apply
 	r.Job.Action = tf.Destroy
@@ -418,7 +418,7 @@ func TestRunGroupAndPendingWork(t *testing.T) {
 	raw := "Confirmed #1 · " + r.Job.Target.Location
 	m.events = []core.Event{{Line: raw}, {Line: strings.Repeat("a", 64) + "continued"}}
 	view := render(t, m, 80, 24)
-	for _, want := range []string{"/review 3 pending", "apply #1 (destroy)", "Confirmed #1 · terraform.tfstate.d/dev/terraform.tfstate", "│            continued"} {
+	for _, want := range []string{"8 Reviews (3)", "apply #1 (destroy)", "Confirmed #1 · terraform.tfstate.d/dev/terraform.tfstate", "│            continued"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -452,7 +452,7 @@ func TestReviewDistinguishesForgetFromDestroy(t *testing.T) {
 	m := sample()
 	addPlans(m, tf.Plan, 1)
 	m.view = runs
-	m.snap.Session.Runs[0].Counts = tf.Counts{Forget: 1}
+	m.snap.Runs[0].Counts = tf.Counts{Forget: 1}
 	send := m.send
 	m.send = func(req d.Request, reply func(d.Response, error)) {
 		if req.Op == d.Inspect {

@@ -49,6 +49,8 @@ func (r Runner) environment(ws, dir string, hosted bool) []string {
 			continue
 		}
 		switch name {
+		case "TERRAFIN_MAX_PARALLEL", "TERRAFIN_LOG_RETENTION_DAYS", "TERRAFIN_ARCHIVE_AFTER", "TERRAFIN_LOCK_TIMEOUT":
+			continue
 		case "TF_CLI_CONFIG_FILE":
 			if r.get(name) != "" {
 				env = append(env, name+"="+r.cliFiles()[0])

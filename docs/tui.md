@@ -4,9 +4,10 @@
 
 Terrafin borrows panel navigation from [lazygit](https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md)
 and commands and filters from [k9s](https://k9scli.io/topics/commands/).
-The header shows the root and short session ID. At 64×19 and above,
-the four view commands stay visible while you browse. The footer lists
-shortcuts for the focused panel. Press `?` for more.
+The top row shows your location and view commands. Look at the far left
+of the bottom bar for **PROJECTS**, **WORKSPACES**, **STATE** or **RUNS**.
+The right side reports shared activity even as you filter or open a dialog.
+The row above it contains shortcuts, prompts and notices.
 
 ## Navigate
 
@@ -18,25 +19,25 @@ arrow keys to scroll. `Esc` closes the guide and keeps your place.
 With `terrafin -a`, the cursor starts on the project you launched from
 or its nearest enclosing project. The scan still covers the whole Git
 worktree. On first entry, Workspaces highlights Terraform's current
-workspace when available. A saved selection takes precedence on resume.
+workspace when available. Live jobs, pending reviews or unresolved writes
+open [Runs](#runs) first. Use `:projects` for your own checkout.
 
 | View | What you see | Enter on a list row |
 | --- | --- | --- |
 | `:projects` | Roots, backend, readiness and managed counts for opened projects | Browse workspaces |
 | `:workspaces` | Managed instances, state versions, variables and activity | Read state |
-| `:runs` | Every attempt in this session, newest first | Inspect a pending plan, open an available state result or focus the log |
-| `:sessions` | Recent sessions and activity | Browse history, or attach when launched with `--resume` |
+| `:runs` | Shared work across projects, newest first | Inspect a pending plan, open an available state result or focus the log |
 
 - Press `1` for the explorer, `2` for the list and `3` for details. `Tab` and
   `Shift+Tab` rotate focus. Use arrows or `j/k` to move, `h/l` to collapse
-  or expand and `g/G` for the ends of a list.
+  or expand and `g` and `End` for the ends of a list.
 - Type `:wo`, press `Tab` to complete `:workspaces` and press `Enter`.
   Cycle matches with `Tab` or `Shift+Tab`. From a run, `:workspaces` takes
   you to its project and workspace.
 - Press `/` and type a case-insensitive substring. `Enter` keeps the filter.
   `Esc` cancels editing. With the list focused, `Esc` clears marks first,
   then a saved filter. `Ctrl+U` clears input while typing.
-- Use `Ctrl+R` to rescan the session scope. `Ctrl+W` reloads workspaces or
+- Use `Ctrl+R` to rescan this terminal's discovery scope. `Ctrl+W` reloads workspaces or
   refreshes an open state view. From a run or its log, `Ctrl+W` opens
   the run's project and reloads its workspace list. After changing projects
   on disk, reload before starting more work. If discovery reports a
@@ -48,15 +49,13 @@ workspace when available. A saved selection takes precedence on resume.
 The explorer opens as a drawer on narrow screens, in Projects, in a
 single project's workspace list and on the run timeline. It follows the
 focused target. Press `1` then `h` from a workspace to select its parent
-project. At less than 15 rows, press `3` to give the log the main panel.
-Navigation needs 38×9. Review needs at
-least 48×14 and may ask for more rows to show a long confirmation.
+project. On short screens, press `3` to give the log the main panel.
+Navigation needs 38×9. Review needs at least 48×14 and may ask for
+more rows to show a long confirmation.
 Set `NO_COLOR=1` to rely on text and symbols alone.
 
-**OLD DAEMON** means another terminal started the background process
-before the inventory update. You can still review work and control runs.
-To enable counts, finish pending work and reviews, detach every terminal,
-wait for 30 idle seconds and reopen Terrafin with `--resume`.
+If you see an incompatible daemon message, follow the
+[upgrade procedure](architecture.md#upgrading-from-sessions).
 
 ## Read the workspace list
 
@@ -128,12 +127,12 @@ again, or `Ctrl+A` to choose the current visible set.
 | --- | --- | --- |
 | `p` | Plan | Plan every workspace |
 | `a` | Review normal plans | Compare normal plans across workspaces |
-| `P` | Prepare destroy plans | Prepare destroy plans for all |
+| `Ctrl+D` | Prepare destroy plans | Prepare destroy plans for all |
 | `d` | Review destruction | Review destroy plans for all |
 | `r` | Review a refresh-only plan | Review refresh-only plans for all |
 | `i` / `u` | Use the parent project | Install or upgrade modules and providers with backend initialization disabled |
 | `f` / `v` | Use the parent project | Format files in place or validate an isolated copy |
-| `s` / `X` / `U` | Inspect state, delete an empty workspace or recover a remote lock | Choose a single workspace first |
+| `s` / `x` / `Ctrl+U` | Inspect state, delete an empty workspace or recover a remote lock | Choose a single workspace first |
 
 **A project action uses the complete workspace list, even under a filter.**
 Terrafin fetches the list again before confirmation. A failed lookup stops
@@ -162,7 +161,7 @@ Press `Esc` to go back without submitting.
    and forgotten bindings. Exclude any plans that have become unavailable
    before continuing. Highlight a plan and press `Enter`. Read the saved
    plan, including outputs, replacements and warnings. Scroll with arrows,
-   `PgUp/PgDn` or `g/G`.
+   `PgUp/PgDn` or `g` and `End`.
    A pending plan with no resource actions says `state change`. Inspect
    the saved plan for changes to outputs or refreshed state.
 3. Press `Space` in the plan to include it, or `Esc` to go back without
@@ -184,51 +183,86 @@ In the demo above, plan `#4` belongs to group `G1`.
 The apply in `G5` has its own ID `#6` and its log header says `apply #4`.
 The other two plans in `review` have no apply yet.
 
+### Find a run
+
+The bottom bar counts all retained runs. The remaining counts describe
+open work across every project, including rows hidden by your filters.
+For example, the two pending plans above remain visible in the bar when
+you filter the table to `/stage`. The panel title counts matching rows.
+
+Press `2` for the list. Use one digit in the **Quick Filter** row directly
+under the header, even when the current result is empty.
+
+| Key | Scope | Includes |
+| --- | --- | --- |
+| `4` | ALL | Current and archived runs |
+| `5` | OPEN | Everything outside the archive, including recent completions. This is the default |
+| `6` | ARCHIVED | Older runs with their original outcomes and logs |
+| `7` | ACTIVE | Queued, running and canceling jobs |
+| `8` | REVIEW | Plans and state previews waiting for approval |
+| `9` | ISSUES | Open failures and writes that need reconciliation |
+
+`/` always filters literal text, ignoring case. It matches a path, workspace,
+action, status, run number or group. Try `6`, `/api/stage`, `Enter`, then
+`5` to compare the same target in OPEN. Use `Esc` to clear the text.
+Typing `/archived` searches for the word “archived”. It never switches scopes.
+
+Use `I` for run ID, `G` for group, `T` for target, `A` for
+action or `S` for status. Press the same key again to reverse the order.
+Switching Quick Filters keeps the search and sort. The timeline defaults
+to submission order until you choose a sort. The list loads older archive pages as you scroll.
+
+By default a run moves to ARCHIVED [12 hours after it settles](design.md#what-moves-to-the-archive).
+A pending review or unresolved write stays open. The log stays on screen
+if a run ages out while you read it. Archived entries are read-only.
+Open the project to prepare new work. Archiving leaves the retention
+deadline and the original result intact.
+
+### Compare timing
+
 **Press `t` to compare parallel runs.** The timeline opens on the selected
-group. Rows stay in submission order as work finishes. Each row shares the
+group. By default, rows stay in submission order as work finishes. Each row shares the
 same time axis. Dots show queue time, a solid line shows execution and a
 triangle marks a running job. `Peak` is the largest number executing at
 once across all runs matching the group and filter. When some rows are
 off screen, the legend shows the visible range, such as `1–10 of 13`.
 A review stops the clock when the plan ends.
 
-![Parallel applies on a shared clock with two active workers. The selected stage run waited for default to finish.](images/timeline.png)
+![Parallel applies on a shared clock with two active workers. Stage and test are running while west waits.](images/timeline.png)
 
-In this six-workspace example, `stage` waited 5.1 seconds for a slot.
-The solid segments for `stage` and `test-blue` overlap. Both are running.
+In this six-workspace example, `stage` waited 4.1 seconds for a slot.
+The solid segments for `stage` and `test` overlap. Both are running.
 Confirming `c` here would send a cancellation request only to run `#10`.
 
 | Key | Timeline action |
 | --- | --- |
 | `[` or `]` | Previous or next matching group, keeping the same project and workspace when present |
-| `*` | Switch between the selected group and the whole session |
+| `*` | Switch between the selected group and all matching groups |
 | `j` or `k` | Select a run and follow its log below |
 | `<` or `>` | Go to the attempt this run retried or follow its latest retry |
 | `1` | Open the explorer as a drawer |
 | `t` | Return to the table with the same selected run and filter |
 
-The selected view, group and run survive a clean detach and resume.
+### Act on one run
+
 `Enter` inspects the highlighted plan. `a` opens its plan group so you
 can compare and include individual targets. Retry and cancellation act
 on a single run in either view.
 
-- `F` jumps to the next failed run or unresolved write in the selected
+- `f` jumps to the next failed run or unresolved write in the selected
   group. It wraps within matching rows in either view. Use `/failed` to
-  compare failures across the session table. Log entries for common
+  compare failures across projects. Log entries for common
   input errors give a fixed category and the source filename and line
   when available. Values and raw diagnostics stay out of the log.
-- `/review` filters the list to pending work. Use `/` then `Ctrl+U` to
-  replace an existing filter. Focus `3` to use `/` on the selected run's
-  log. `Esc` clears the log filter first, then returns to the list.
-  Scroll up to pause following. `G` resumes.
-  The explorer never limits the session's run list.
+- Press `8` to see pending reviews. Use `/` then `Ctrl+U` to replace an
+  existing filter. Focus `3` to use `/` on the selected run's log.
+  `Esc` clears the log filter first, then returns to the list. Scroll up
+  to pause following. `End` resumes.
 - `c` discards a pending review, removes a queued job or requests
   cancellation of one running job. Verify the ID and status in the
-  prompt. If the status changes, return to Runs and check again. A
-  current daemon also verifies the status at execution time. An older
-  daemon may interrupt a job that started during confirmation or discard
-  a review that just completed. Wait for the final status. Work already
-  performed may persist.
+  prompt. The daemon checks the run revision when you confirm. If the
+  status changes, return to Runs and check again. Wait for the final
+  status. Work already performed may persist.
 - `r` retries a failed or canceled attempt after any necessary reconciliation.
   The original keeps its historical status. Its log title and retry
   prompt show the latest linked attempt and outcome. Use `>` to visit
@@ -239,33 +273,39 @@ on a single run in either view.
   files. Replan affected workspaces. Apply still checks the live files.
   Retrying an apply prepares a new plan. If a workspace variable file
   appeared or disappeared, `Ctrl+W` or `r` reloads the inputs first. Check
-  them and use `p` for a new plan. Unlock always starts again from `U`.
+  them and use `p` for a new plan. Unlock always starts again from `Ctrl+U`.
 - `q` in navigation mode detaches. Approved work continues in the background.
 
-### Resume or take control
+### Open shared Runs
 
-Run `terrafin --resume` and search with `/`. The picker matches any part
-of the full path, session ID or status. When root names repeat, it shows
-enough of the path to distinguish directories. Sessions in the same
-directory have different IDs. Press `3` for the full path and start time.
+Run `terrafin --resume` from any directory. It opens the same queue and
+logs without scanning projects. To discover a checkout as well, start
+`terrafin` or `terrafin -a` there. Opening a second terminal keeps the
+first terminal's explorer, search, selection and pending dialogs untouched.
 
-- **Enter Resume** restores a session when no other terminal controls it.
-- **Enter View read-only** opens an observer. Logs and status updates
-  continue. Another terminal detaching never makes you a writer automatically.
-- When **C Take control** appears, press `C`, check the session, then
-  `Tab` and `Enter`. Only one terminal can succeed. Existing jobs continue.
-  New jobs use your terminal's environment. Inspect saved plans again
-  before approval. With older daemons, detach with `q` and use
-  `terrafin --resume` after the controller leaves.
-- `:sessions` lets you browse other histories. `Esc` returns to Sessions.
-  You can claim only the session you attached to at startup.
+- Press `3` to follow a log even when the checkout is missing. Only the
+  terminal that read state can open its in-memory attributes.
+- Press `Ctrl+W` on a run to open its workspace list. Check the full path
+  before accepting **Open recorded project**. Loading a checkout can
+  contact its backend with the credentials of this terminal.
+- Inspect the exact saved plan in the terminal that will approve it.
+  Including it may prompt to load the project. A changed source, environment,
+  credential or saved plan can invalidate approval. A competing approval
+  cannot apply the same plan twice. Recheck any stale confirmation.
+- Press `q` to leave. Other terminals stay connected. Starting again
+  resets your local cursor and filters to the defaults. The old `:sessions`
+  command redirects to `:runs`.
 
 ### Change the run limit
 
-The `:runs` header shows the limit for the entire session. New sessions
-default to 10. Type `:parallel` and press `Enter` to see the current value,
-or type `:pa` and press `Tab`. Enter a positive integer and press `Enter`
-to save it. `Esc` cancels the edit.
+The bottom bar shows the shared limit as `:parallel 10` or, on smaller
+screens, the running count and limit as `2/10`. The first terminal to start
+the daemon supplies the limit. A new terminal joining a daemon with a
+different limit shows both values.
+
+Type `:parallel 6` and press `Enter`. Verify the old and new limits,
+then press `Tab` and `Enter` to confirm for **all terminals**. `Esc`
+cancels the change. If someone changed the limit first, check it again.
 
 - Raising the limit can immediately start eligible queued runs, including
   approved applies. Plan review and state locks still apply.
@@ -278,12 +318,8 @@ When runs appear to start one at a time, open a run log with `3`.
 After the first install, independent workspaces can initialize together.
 A backend state lock still protects its own workspace.
 
-Only the controlling terminal can change this setting. It survives
-`terrafin --resume`, even if the session predates the new default.
-Other sessions and your [configuration file](design.md#configuration)
-stay unchanged. If an older daemon is connected, finish outstanding runs
-and reviews, detach all clients with `q` and allow about 30 seconds for
-the idle daemon to exit before resuming.
+The new limit lasts until the daemon exits. To change the default for
+future starts, update your [configuration file](design.md#configuration).
 
 ## State
 
@@ -308,13 +344,13 @@ helpers such as tfvault remain separate. For permanent key loss or rotation,
 | Key | Action | What to check |
 | --- | --- | --- |
 | `m` | Move a single binding | Enter the new address in the same state and inspect the dry run |
-| `D` | Forget one binding | The object remains. A subsequent plan can recreate it |
-| `p` / `P` | Target a plan or destroy plan | Selected addresses and dependencies may give only a partial view |
+| `x` | Forget one binding | The object remains. A subsequent plan can recreate it |
+| `p` / `Ctrl+D` | Target a plan or destroy plan | Selected addresses and dependencies may give only a partial view |
 | `a` / `d` | Review targeted changes | Follow with a full plan to catch omitted changes |
-| `R` | Plan replacement | Inspect which objects Terraform will destroy and recreate |
+| `e` | Plan replacement | Inspect which objects Terraform will destroy and recreate |
 
-On State, lowercase `d` reviews destruction of the targeted objects.
-Uppercase `D` forgets one binding and leaves the object in place. Return
+On State, `d` reviews destruction of the targeted objects.
+`x` forgets one binding and leaves the object in place. Return
 to Workspaces for a full refresh-only plan or project maintenance.
 
 Pressing `Esc` at the final confirmation leaves the preview pending in
@@ -324,14 +360,12 @@ Move and forget create a [recovery copy](architecture.md#storage) before
 writing. Coordinate with other operators. A second writer can intervene
 between a preview and the CLI taking its lock. Reload stale state with `s`.
 
-Back on Workspaces, `X` deletes one empty workspace after you type its name.
+Back on Workspaces, `x` deletes one empty workspace after you type its name.
 This can erase workspace history. Terrafin rejects `default`, the current
 selection, fixed names, busy targets and workspaces with resource instances
 or root outputs. Zero managed resources alone cannot establish emptiness.
 Terrafin checks live state both before showing a deletion preview and
-immediately before deletion. If an older daemon lacks the output check,
-the new terminal disables deletion. Discard old deletion previews with
-`c` in Runs and allow the daemon to exit before retrying.
+immediately before deletion.
 The deletion check includes `TF_WORKSPACE` and the selections recorded in
 `.terraform` and any custom `TF_DATA_DIR`, including changes since preview.
 Use `d` to review actual infrastructure destruction separately.
@@ -343,11 +377,11 @@ and automation. Confirm the process has exited, compare the latest backend
 state with any recovery file and account for unfinished writes. A timeout
 alone is insufficient evidence.
 
-1. On **Workspaces**, highlight one remote target and press `U`. Check the
+1. On **Workspaces**, highlight one remote target and press `Ctrl+U`. Check the
    full location. For S3, enter the exact lock UUID from Terraform's lock
    error. For HCP Terraform or TFE, enter `organization/workspace` using
    the full server name. Alternatively, if a failed S3 run offers
-   `U Review lock`, use it to bring its reported UUID into this prompt.
+   `Ctrl+U Review lock`, use it to bring its reported UUID into this prompt.
    The previous failure records what held the lock then. Verify the
    current lock independently. Press `Tab` and `Enter` to prepare the check.
 2. Read the confirmation. S3 checks the supplied nonce through Terraform at
@@ -373,7 +407,8 @@ starts. A read-only state inspection interrupted by a daemon restart
 stays in history as **interrupted**. You can read state again or start
 a new plan. If a **check** remains, investigate it before retrying.
 
-Open the affected session and run. Check the Terraform processes and backend
+Press `Enter` on the block notice to jump to the run, or press `9` in
+`:runs` and find its ID. Check the Terraform processes and backend
 locks and inspect any reported [recovery path](architecture.md#storage).
 Keep failed uploads until you have separately reconciled the correct state
 version with the backend. Terrafin never forces a state upload.

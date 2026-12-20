@@ -10,7 +10,7 @@ import (
 
 func (m *model) inventoryTotal(root string, compact bool) string {
 	var known, total int
-	targets := m.snap.Session.Workspaces[root]
+	targets := m.snap.Workspaces[root]
 	for _, t := range targets {
 		if s := m.snap.Inventory[root][t.Workspace]; s.Ready {
 			known++
@@ -40,8 +40,6 @@ func inventoryLabel(r row) string {
 	switch {
 	case r.target.Problem != "":
 		return "blocked"
-	case r.legacy:
-		return "old daemon"
 	case r.run != nil && r.run.Commit && r.run.Status.Active():
 		return "busy"
 	case r.inventory.Problem != "":

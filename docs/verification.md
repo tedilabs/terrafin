@@ -24,16 +24,17 @@ dependencies before the tests start.
 `make smoke` builds the executable and drives it through a private tmux socket.
 It starts inside a nested Git directory at 80×24, checks the empty inventory
 and plans all three workspaces. It checks the default run limit of 10,
-sets `:parallel 2`, inspects and includes one plan, then
-verifies the selected and untouched state paths. It detaches, resumes at
-118×29, checks the saved limit, parent plan and log
-filter and discards both remaining plan reviews. It checks the timeline
-guide and returns to the selected group. It then opens the selected
-workspace, verifies a warm count, follows the workspace into the explorer
-and inspects its state without a desktop key store. It verifies that
-the State guide distinguishes forgetting a binding, that `r` stays in
-State and that discarding a removal preview leaves the state file intact.
-Finally it waits for daemon shutdown. Allow about a minute.
+confirms a shared limit of two, inspects and includes one plan, then
+verifies the selected and untouched state paths. It detaches, opens
+`--resume` from another directory at 118×29, checks OPEN, the shared limit,
+the parent plan and the log filter. It discards both remaining reviews
+through `8`, checks the empty result and returns to OPEN with `5`. After
+navigating the timeline it explicitly opens the recorded project, verifies
+a warm count, follows the workspace into the explorer and inspects its
+state without a desktop key store. It verifies that the State guide
+explains `x`, that `r` stays in State and that discarding a removal preview
+leaves state byte-for-byte unchanged. Finally it waits for daemon shutdown.
+Allow about a minute.
 If a run fails with a live daemon, inspect the temporary path
 in the failure message before removing any files.
 
@@ -81,6 +82,40 @@ an empty directory. Check that each archive contains one executable named
 `terrafin`, that its CPU and OS match the filename, and that the native
 binary reports the expected version. Repeat `make dist` with the same
 toolchain and checkout and compare manifests.
+
+## Shared Runs and status bar on 2026-12-21
+
+These checks cover [ADR 0008](adr/0008-shared-runs.md). The dated records
+below describe earlier builds with sessions and their original shortcuts.
+
+| Area | Verification |
+| --- | --- |
+| Terminal isolation | Open separate project roots and `--resume` against one daemon. Compare IDs and logs, deny another connection's state details and reject approval before inspection. Change credentials and try again. |
+| Competing actions | Race two approvals. Expect a single apply. Recheck a queued cancellation after dispatch and a shared limit change against an obsolete value. Both must fail without changing work. |
+| Upgrade | Import overlapping IDs and linked attempts. Check the private backup, event sequence, group membership, original paths and restart. Break a reference after table replacement and verify rollback to the readable old schema. |
+| Archive | Advance the clock to just before and exactly at the deadline. Check disabled archiving, delayed settlement, restart catch-up, sparse IDs, archive paging and retention of linked groups. |
+| UI | Render all four views at widths from 38 to 172 with and without color. Check the fixed last row in dialogs and filters, the six Quick Filters, literal search, table sorting, pasted input and a log pinned across its archive deadline. |
+
+To repeat the targeted checks, run
+
+```sh
+go test -race -count=1 ./internal/core ./internal/daemon ./internal/tui
+```
+
+In a separate test, 420 archived and three open synthetic runs spanned
+multiple pages. Following the previous attempt from #422 opened #2.
+Switching groups selected #5 in the same workspace and going back selected
+#2 again. With two checkouts named `api`, the table, comparison and explorer
+kept the distinguishing path. Two terminals could inspect the same plan.
+The other terminal saw the consuming apply ID after one approval.
+
+The [workspace](images/workspaces.png), [review](images/review.png) and
+[run table](images/runs.png) captures use a fresh `make demo` sandbox.
+Approving `dev` and `stage` raised the managed count to five while two
+reviews stayed open. The [timeline](images/timeline.png) uses six local
+`terraform_data` applies with short provisioner delays and a shared limit
+of two. At capture time three had succeeded, two were running and one
+was queued. All six finished.
 
 ## Ten terminal test rounds on 2026-12-20
 

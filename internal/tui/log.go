@@ -39,17 +39,38 @@ type formattedLog struct {
 	lines        []string
 }
 
-func retryLabel(r *core.Run) string {
-	status := r.Status
-	if r.Unresolved {
-		status = "check"
+func archiveLabel(r *core.Run) string {
+	const layout = "2006-01-02 15:04:05 MST"
+	if !r.Open() {
+		return "Archived " + r.Archived.Local().Format(layout)
 	}
-	return fmt.Sprintf("retry #%d %s", r.ID, status)
+	if r.ArchiveAfter == 0 {
+		return "Auto-archive off"
+	}
+	if at := r.ArchiveDue(); !at.IsZero() {
+		return "Archives " + at.Local().Format(layout)
+	}
+	return fmt.Sprintf("Archives %s after settlement", r.ArchiveAfter)
+}
+
+func (m *model) retryLabel(id int) string {
+	next := m.snap.Retries[id]
+	if next == 0 {
+		return ""
+	}
+	label := fmt.Sprintf("retry #%d", next)
+	if r := m.snap.Run(next); r != nil {
+		label += " " + r.DisplayStatus()
+	}
+	return label
 }
 
 func (m *model) logPreview(r row, w int) (string, []string) {
 	run := r.run
 	prefix := fmt.Sprintf("Log  #%d  /  ", run.ID)
+	if !run.Open() {
+		prefix = "Archived · " + prefix
+	}
 	suffix := fmt.Sprintf("  ·  G%d", run.Group)
 	if run.Commit && run.Action == tf.Apply {
 		suffix += fmt.Sprintf("  ·  apply #%d", run.Parent)
@@ -59,17 +80,17 @@ func (m *model) logPreview(r row, w int) (string, []string) {
 	} else if run.Parent > 0 && !run.Commit {
 		suffix += fmt.Sprintf("  ·  retry of #%d", run.Parent)
 	}
-	if retry := m.runList.retries[run.ID]; retry != nil {
-		suffix += "  ·  " + retryLabel(retry)
+	if retry := m.retryLabel(run.ID); retry != "" {
+		suffix += "  ·  " + retry
 	}
 	if !m.follow && len(m.events) > m.pausedAt {
-		prefix = fmt.Sprintf("%d new · G follow  /  ", len(m.events)-m.pausedAt) + prefix
+		prefix = fmt.Sprintf("%d new · End follow  /  ", len(m.events)-m.pausedAt) + prefix
 	}
 	if m.logFilter != "" {
 		prefix = "/" + m.logFilter + "  ·  " + prefix
 	}
 	title := prefix + runTarget(r, w-2-width(prefix+suffix)) + suffix
-	if m.logID != m.snap.Session.ID+"/"+r.id {
+	if m.logID != r.id {
 		return title, []string{"Loading events…"}
 	}
 	v := &m.formatted

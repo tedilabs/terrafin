@@ -35,6 +35,7 @@ func targets(root string) []tf.Target {
 	return ts
 }
 func (p probe) List(ctx context.Context, root string) ([]tf.Target, error) { return targets(root), nil }
+func (p probe) CheckReviews(ctx context.Context, _ []*tf.Review) error     { return ctx.Err() }
 func (p probe) Prepare(ctx context.Context, j tf.Job, log tf.Log) (tf.Outcome, error) {
 	return p.step(ctx, j, false, log)
 }
@@ -83,7 +84,7 @@ func setup(t *testing.T) *rig {
 	if err = os.WriteFile(filepath.Join(root, "backend.tf"), []byte("terraform {\n backend \"s3\" {}\n}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := Open(filepath.Join(base, "history"))
+	c, err := Open(filepath.Join(base, "history"), config.Defaults())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +99,13 @@ func setup(t *testing.T) *rig {
 }
 func (z *rig) client(env string, max int) *Client {
 	z.Helper()
+	z.mu.Lock()
+	if len(z.clients) == 0 && len(z.runs) == 0 {
+		z.limit = max
+	}
+	z.mu.Unlock()
 	a := z.Connect([]string{env})
-	if err := a.Start(z.Context(), z.root, "", false, config.Settings{MaxParallel: max, LockTimeout: time.Second, RetentionDays: 30}); err != nil {
+	if err := a.Start(z.Context(), z.root, "", false, config.Settings{MaxParallel: max, LockTimeout: time.Second, RetentionDays: 30, ArchiveAfter: 12 * time.Hour}); err != nil {
 		z.Fatal(err)
 	}
 	if err := a.Load(z.Context(), z.root); err != nil {
@@ -128,11 +134,11 @@ func (z *rig) wait(a *Client, id int, status Status) Run {
 	z.Helper()
 	until := time.Now().Add(3 * time.Second)
 	for {
-		snap, err := a.Snapshot("")
+		snap, err := a.Snapshot()
 		if err != nil {
 			z.Fatal(err)
 		}
-		r := snap.Session.Run(id)
+		r := snap.Run(id)
 		if r != nil && r.Status == status {
 			return *r
 		}
@@ -156,18 +162,18 @@ func TestCancelOnlyTheConfirmedStatus(t *testing.T) {
 	a := z.client("ONE", 1)
 	z.send(a, "batch", z.job(0, tf.Plan), z.job(1, tf.Plan))
 	first := z.next()
-	z.wait(a, 2, Queued)
+	queued := z.wait(a, 2, Queued)
 	first.done <- nil
 	second := z.next()
-	if err := a.Cancel(2, Queued); err == nil {
+	if err := a.Cancel(2, Queued, queued.Revision); err == nil {
 		t.Error("queue removal interrupted a running plan")
 	}
-	if err := a.Cancel(1, Running); err == nil {
+	if err := a.Cancel(1, Running, 2); err == nil {
 		t.Error("interrupt discarded a completed review")
 	}
 	second.done <- nil
 	z.wait(a, 2, Pending)
-	if err := a.Cancel(1, Pending); err != nil {
+	if err := a.Cancel(1, Pending, z.wait(a, 1, Pending).Revision); err != nil {
 		t.Fatal(err)
 	}
 	z.wait(a, 1, Canceled)
@@ -178,25 +184,22 @@ func TestChangeParallelLimitWithQueuedRuns(t *testing.T) {
 	a := z.client("ONE", 1)
 	z.send(a, "batch", z.job(0, tf.Plan), z.job(1, tf.Plan), z.job(2, tf.Plan))
 	first := z.next()
-	before, _ := a.Snapshot("")
-	viewer := z.Connect([]string{"VIEWER"})
-	if err := viewer.Attach(before.Session.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	if viewer.SetMaxParallel(3) == nil || a.SetMaxParallel(0) == nil || a.SetMaxParallel(-1) == nil {
-		t.Fatal("accepted read-only or invalid limit")
+	before, _ := a.Snapshot()
+	viewer := z.client("ANOTHER", 10)
+	if viewer.SetMaxParallel(10, 3) == nil || a.SetMaxParallel(1, 0) == nil || a.SetMaxParallel(1, -1) == nil {
+		t.Fatal("accepted a stale or invalid limit")
 	}
 	z.wait(a, 2, Queued)
-	if err := a.SetMaxParallel(2); err != nil {
+	if err := a.SetMaxParallel(1, 2); err != nil {
 		t.Fatal(err)
 	}
 	second := z.next()
-	after, err := viewer.SnapshotSince("", before.Revision)
-	if err != nil || after.Unchanged || after.Session.Settings.MaxParallel != 2 {
+	after, err := viewer.SnapshotSince(before.Revision, ArchiveQuery{})
+	if err != nil || after.Unchanged || after.Settings.MaxParallel != 2 {
 		t.Fatal("limit not visible to viewer", err)
 	}
 	z.wait(a, 3, Queued)
-	if err := a.SetMaxParallel(1); err != nil {
+	if err := a.SetMaxParallel(2, 1); err != nil {
 		t.Fatal(err)
 	}
 	first.done <- nil
@@ -206,12 +209,13 @@ func TestChangeParallelLimitWithQueuedRuns(t *testing.T) {
 	second.done <- nil
 	z.next().done <- nil
 	z.wait(a, 3, Pending)
-	if err := a.SetMaxParallel(7); err != nil {
+	if err := a.SetMaxParallel(1, 7); err != nil {
 		t.Fatal(err)
 	}
-	stored, err := z.history.load()
-	if err != nil || stored[before.Session.ID] == nil || stored[before.Session.ID].Settings.MaxParallel != 7 {
-		t.Fatal("session limit was not saved", err)
+	joined := z.client("JOINED", 4)
+	snap, err := joined.Snapshot()
+	if err != nil || snap.Settings.MaxParallel != 7 || snap.RequestedLimit != 4 {
+		t.Fatal("joining changed the shared limit", err)
 	}
 }
 
@@ -223,138 +227,86 @@ func TestLimitChangeRequiresHistory(t *testing.T) {
 	if _, err := z.history.Exec("PRAGMA query_only=ON"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetMaxParallel(2); err == nil {
+	if err := a.SetMaxParallel(1, 2); err == nil {
 		t.Fatal("accepted an unsaved limit")
 	}
 	first.done <- errors.New("worker stopped")
 	z.wait(a, 1, Failed)
-	snap, err := a.Snapshot("")
-	if err != nil || snap.Session.Settings.MaxParallel != 1 || snap.Session.Run(2).Status != Canceled || len(z.calls) != 0 {
+	snap, err := a.Snapshot()
+	if err != nil || snap.Settings.MaxParallel != 1 || snap.Run(2).Status != Canceled || len(z.calls) != 0 {
 		t.Fatal("published the new limit or dispatched queued work after a failed save", err)
 	}
 }
 
-func TestViewersMustClaimReleasedControl(t *testing.T) {
+func TestSharedQueueAndReconnect(t *testing.T) {
 	z := setup(t)
-	owner := z.client("ONE", 1)
-	z.send(owner, "start", z.job(0, tf.Plan))
-	z.next().done <- nil
-	z.wait(owner, 1, Pending)
-	id := owner.session.ID
-	first, second := z.Connect([]string{"TWO"}), z.Connect([]string{"THREE"})
-	if err := first.Attach(id, false); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := first.Snapshot("")
-	if !before.ReadOnly || before.ControlAvailable || first.Claim(id) == nil {
-		t.Fatal("displaced the active controller")
-	}
-	owner.Close()
-	// The owner left between rendering the picker and opening the row.
-	if err := second.Attach(id, true); err != nil {
-		t.Fatal(err)
-	}
-	available, _ := first.SnapshotSince("", before.Revision)
-	if !available.ControlAvailable || !available.ReadOnly || first.Claim("other") == nil {
-		t.Fatal("unexpected control after detach")
-	}
-	for _, viewer := range []*Client{first, second} {
-		if _, err := viewer.Inspect(1); err != nil {
-			t.Fatal(err)
-		}
-	}
-	results := make(chan error, 2)
-	for _, viewer := range []*Client{first, second} {
-		go func() { results <- viewer.Claim(id) }()
-	}
-	one, two := <-results, <-results
-	if (one == nil) == (two == nil) {
-		t.Fatal("expected exactly one controller")
-	}
-	for _, viewer := range []*Client{first, second} {
-		after, err := viewer.SnapshotSince("", available.Revision)
-		if err != nil || after.Unchanged || after.ControlAvailable {
-			t.Fatal("control change did not invalidate the snapshot", err)
-		}
-		if err := viewer.SetMaxParallel(2); (err != nil) != after.ReadOnly {
-			t.Fatal("unexpected control", err)
-		}
-		if _, err := viewer.Approve(Approval{Request: "stale", Confirmed: true, Items: []Choice{{ID: 1}}}); err == nil {
-			t.Fatal("approved using inspection from before taking control")
-		}
-	}
-}
-
-func TestIndependentQueuesAndReconnect(t *testing.T) {
-	z := setup(t)
-	a, b := z.client("ONE", 2), z.client("TWO", 2)
+	a, b := z.client("ONE", 2), z.client("TWO", 10)
 	p, q, r := z.job(0, tf.Plan), z.job(1, tf.Plan), z.job(2, tf.Plan)
 	got := z.send(a, "request", p, q, r)
 	if !slices.Equal(got, z.send(a, "request", p, q, r)) || len(got) != 3 {
 		t.Fatal(got)
 	}
+	if _, err := b.Submit(t.Context(), Batch{Request: "request", Jobs: []tf.Job{q}, Confirmed: true}); err == nil {
+		t.Fatal("changed replay accepted")
+	}
 	first, second := z.next(), z.next()
 	if first.job.Target.Key == second.job.Target.Key || first.env != "ONE" || second.env != "ONE" {
 		t.Fatal(first, second)
 	}
-	z.send(b, "second", p)
-	if err := b.SetMaxParallel(10); err != nil {
-		t.Fatal(err)
+	if ids := z.send(b, "second", p); !slices.Equal(ids, []int{4}) {
+		t.Fatal(ids)
 	}
 	z.wait(a, 3, Queued)
-	z.wait(b, 1, Queued)
+	z.wait(b, 4, Queued)
 	if _, err := b.Submit(t.Context(), Batch{Request: "unlock", Jobs: []tf.Job{z.job(0, tf.Unlock)}}); err == nil {
 		t.Fatal("queued an unsafe unlock")
-	}
-	snap, _ := a.Snapshot("")
-	viewer := z.Connect([]string{"VIEWER"})
-	if err := viewer.Attach(snap.Session.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := viewer.Cancel(1, ""); err == nil {
-		t.Fatal("read-only cancellation")
 	}
 	a.Close()
 	if first.job.Target.Key != p.Target.Key {
 		first, second = second, first
 	}
-	first.done <- nil
-	third, fourth := z.next(), z.next()
-	if third.env == "TWO" {
-		third, fourth = fourth, third
-	}
-	if third.env != "ONE" || third.job.Target.Key != r.Target.Key || fourth.env != "TWO" || fourth.job.Target.Key != p.Target.Key {
-		t.Fatal(third, fourth)
-	}
 	second.done <- nil
+	third := z.next()
+	if third.env != "ONE" || third.job.Target.Key != r.Target.Key {
+		t.Fatal(third)
+	}
+	z.wait(b, 4, Queued)
+	first.done <- nil
+	fourth := z.next()
+	if fourth.env != "TWO" || fourth.job.Target.Key != p.Target.Key {
+		t.Fatal(fourth)
+	}
 	third.done <- nil
 	fourth.done <- nil
-	a = z.Connect([]string{"RESUMED"})
-	if err := a.Attach(snap.Session.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	for _, i := range got {
+	a = z.client("RESUMED", 7)
+	for i := 1; i <= 4; i++ {
 		z.wait(a, i, Pending)
 	}
-	z.wait(b, 1, Pending)
 	approval := Approval{Request: "go", Confirmed: true, Items: []Choice{{ID: 1}, {ID: 2}}}
-	if _, err := a.Approve(approval); err == nil {
-		t.Fatal("approved without inspection")
+	for i := range approval.Items {
+		detail, err := b.Inspect(i + 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		approval.Items[i].Revision = detail.Revision
+	}
+	if _, err := a.Approve(t.Context(), approval); err == nil {
+		t.Fatal("inherited inspection across terminals")
 	}
 	for _, i := range got[:2] {
 		if _, err := a.Inspect(i); err != nil {
 			t.Fatal(err)
 		}
 	}
-	ids, err := a.Approve(approval)
-	if err != nil || !slices.Equal(ids, []int{4, 5}) {
+	ids, err := a.Approve(t.Context(), approval)
+	if err != nil || !slices.Equal(ids, []int{5, 6}) {
 		t.Fatal(ids, err)
 	}
-	if again, err := a.Approve(approval); err != nil || !slices.Equal(again, ids) {
+	if again, err := a.Approve(t.Context(), approval); err != nil || !slices.Equal(again, ids) {
 		t.Fatal(again, err)
 	}
 	approval.Request = "replay"
-	if _, err = a.Approve(approval); err == nil {
+	if _, err = b.Approve(t.Context(), approval); err == nil {
 		t.Fatal("review replayed")
 	}
 	for range 2 {
@@ -364,10 +316,10 @@ func TestIndependentQueuesAndReconnect(t *testing.T) {
 		}
 		now.done <- nil
 	}
-	z.wait(b, 1, Stale)
-	z.wait(a, 4, Succeeded)
+	z.wait(b, 4, Stale)
 	z.wait(a, 5, Succeeded)
-	events, err := viewer.Events("", 1, 0)
+	z.wait(a, 6, Succeeded)
+	events, err := b.Events(1, 0)
 	if err != nil || len(events) < 3 {
 		t.Fatal(events, err)
 	}
@@ -391,10 +343,10 @@ func TestCancellationExclusionAndInvalidRequests(t *testing.T) {
 	}
 	z.send(a, "start", p, q)
 	z.next()
-	if err := a.Cancel(2, Queued); err != nil {
+	if err := a.Cancel(2, Queued, z.wait(a, 2, Queued).Revision); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Cancel(1, Running); err != nil {
+	if err := a.Cancel(1, Running, z.wait(a, 1, Running).Revision); err != nil {
 		t.Fatal(err)
 	}
 	z.wait(a, 1, Canceled)
@@ -408,24 +360,24 @@ func TestCancellationExclusionAndInvalidRequests(t *testing.T) {
 	if _, err := a.Inspect(3); err != nil {
 		t.Fatal(err)
 	}
-	confirm := Approval{Request: "confirm", Confirmed: true, Items: []Choice{{ID: 3, Challenge: "challenge"}}}
-	if _, err := a.Approve(confirm); err == nil {
+	confirm := Approval{Request: "confirm", Confirmed: true, Items: []Choice{{ID: 3, Revision: z.wait(a, 3, Pending).Revision, Challenge: "challenge"}}}
+	if _, err := a.Approve(t.Context(), confirm); err == nil {
 		t.Fatal("missing writer check")
 	}
 	confirm.Items[0].WriterStopped = true
 	b := z.client("OTHER", 2)
 	z.send(b, "other", p)
 	st := z.next()
-	if _, err := a.Approve(confirm); err == nil {
+	if _, err := a.Approve(t.Context(), confirm); err == nil {
 		t.Fatal("concurrent unlock")
 	}
 	st.done <- errors.New("locked")
-	z.wait(b, 1, Failed)
-	if _, err := a.Approve(confirm); err != nil {
+	z.wait(b, 4, Failed)
+	if _, err := a.Approve(t.Context(), confirm); err != nil {
 		t.Fatal(err)
 	}
 	z.next().done <- nil
-	z.wait(a, 4, Succeeded)
+	z.wait(a, 5, Succeeded)
 }
 func TestExpiryAndPrivacy(t *testing.T) {
 	z := setup(t)
@@ -442,13 +394,13 @@ func TestExpiryAndPrivacy(t *testing.T) {
 	z.send(a, "plan", z.job(0, tf.Plan))
 	z.next().done <- nil
 	z.wait(a, 2, Pending)
-	z.Tick(time.Now().Add(31 * 24 * time.Hour))
+	z.Tick(time.Now().Add(2 * time.Hour))
 	z.wait(a, 2, Expired)
 	a.Close()
 	if !z.Idle() {
 		t.Fatal("idle core should be reclaimable")
 	}
-	if len(z.resources) > 0 {
+	if len(a.resources) > 0 {
 		t.Fatal("resource cache survived detach")
 	}
 	for _, file := range []string{"terrafin.db", "terrafin.db-wal"} {
@@ -461,7 +413,7 @@ func TestExpiryAndPrivacy(t *testing.T) {
 		}
 	}
 	z.Tick(time.Now().Add(31 * 24 * time.Hour))
-	if len(z.sessions) != 0 {
+	if len(z.runs) != 0 {
 		t.Fatal("retention failed")
 	}
 }
@@ -493,8 +445,8 @@ func TestCodeChangeWhileQueued(t *testing.T) {
 		return tf.Runner{Data: z.dir, Slot: slot, Timeout: timeout, Env: []string{"HOME=" + filepath.Dir(z.root), "PATH=" + filepath.Dir(bin) + ":/usr/bin:/bin", "CHECKPOINT_DISABLE=1"}}
 	}
 	a := z.client("ONE", 1)
-	snap, _ := a.Snapshot("")
-	ts := snap.Session.Workspaces[z.root]
+	snap, _ := a.Snapshot()
+	ts := snap.Workspaces[z.root]
 	z.send(a, "queued", tf.Job{Target: ts[0], Action: tf.Plan}, tf.Job{Target: ts[1], Action: tf.Plan})
 	first := z.next()
 	if err := os.WriteFile(filepath.Join(z.root, "late.tf"), []byte("resource \"terraform_data\" \"unreviewed\" {}\n"), 0600); err != nil {
@@ -503,11 +455,11 @@ func TestCodeChangeWhileQueued(t *testing.T) {
 	first.done <- nil
 	until := time.Now().Add(5 * time.Second)
 	for {
-		snap, err = a.Snapshot("")
+		snap, err = a.Snapshot()
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := snap.Session.Run(2)
+		r := snap.Run(2)
 		if !r.Status.Active() || time.Now().After(until) {
 			if r.Status != Failed || !strings.Contains(r.Result, "changed") {
 				t.Fatalf("second target used different code, got %s %q", r.Status, r.Result)
@@ -528,18 +480,18 @@ func TestWorkspacePreviewIsAdvisoryAndImmutable(t *testing.T) {
 	if err := c.Start(t.Context(), z.root, "", true, settings); err != nil {
 		t.Fatal(err)
 	}
-	before, err := c.Snapshot("")
-	if err != nil || len(before.Session.Workspaces) != 0 {
+	before, err := c.Snapshot()
+	if err != nil || len(before.Workspaces) != 0 {
 		t.Fatal("a preview cannot supply execution targets", err)
 	}
 	if err := c.Load(t.Context(), z.root); err != nil {
 		t.Fatal(err)
 	}
-	after, err := c.Snapshot("")
-	if err != nil || after.Session.Catalog.Projects[0].Preview != nil || len(after.Session.Workspaces[z.root]) == 0 {
+	after, err := c.Snapshot()
+	if err != nil || after.Catalog.Projects[0].Preview != nil || len(after.Workspaces[z.root]) == 0 {
 		t.Fatal("lookup did not replace the preview", err)
 	}
-	if !slices.Equal(before.Session.Catalog.Projects[0].Preview, []string{"default"}) {
+	if !slices.Equal(before.Catalog.Projects[0].Preview, []string{"default"}) {
 		t.Fatal("lookup mutated a published snapshot")
 	}
 }
@@ -554,7 +506,7 @@ func TestChangedWorkspaceFileNeedsReload(t *testing.T) {
 	}
 }
 
-func TestUncertainUnlockBlocksOtherSessions(t *testing.T) {
+func TestUncertainUnlockBlocksOtherTerminals(t *testing.T) {
 	z := setup(t)
 	a, b := z.client("operator", 1), z.client("viewer", 1)
 	z.send(a, "preview", z.job(0, tf.Unlock))
@@ -563,8 +515,8 @@ func TestUncertainUnlockBlocksOtherSessions(t *testing.T) {
 	if _, err := a.Inspect(1); err != nil {
 		t.Fatal(err)
 	}
-	item := Choice{ID: 1, Challenge: "challenge", WriterStopped: true}
-	if _, err := a.Approve(Approval{Request: "confirm", Confirmed: true, Items: []Choice{item}}); err != nil {
+	item := Choice{ID: 1, Revision: z.wait(a, 1, Pending).Revision, Challenge: "challenge", WriterStopped: true}
+	if _, err := a.Approve(t.Context(), Approval{Request: "confirm", Confirmed: true, Items: []Choice{item}}); err != nil {
 		t.Fatal(err)
 	}
 	z.next().done <- tf.ErrUnlockUncertain
@@ -573,14 +525,14 @@ func TestUncertainUnlockBlocksOtherSessions(t *testing.T) {
 	}
 	plan := z.job(0, tf.Plan)
 	if _, err := b.Submit(t.Context(), Batch{Request: "blocked", Jobs: []tf.Job{plan}}); err == nil {
-		t.Fatal("second session could plan over uncertain locks")
+		t.Fatal("second terminal could plan over uncertain locks")
 	}
-	if err := a.Resolve(2, "checked 2"); err != nil {
+	if err := a.Resolve(2, z.wait(a, 2, Failed).Revision, "checked 2"); err != nil {
 		t.Fatal(err)
 	}
 	z.send(b, "after", plan)
 	z.next().done <- nil
-	z.wait(b, 1, Pending)
+	z.wait(b, 3, Pending)
 }
 
 func TestBatchDoesNotCopyCallerDataDirectory(t *testing.T) {
@@ -616,7 +568,7 @@ func TestLockDiagnosticSurvivesInRunOnce(t *testing.T) {
 	if r.LockID != lock.ID {
 		t.Fatal("lost Terraform lock ID")
 	}
-	lines, err := a.Events("", 1, 0)
+	lines, err := a.Events(1, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

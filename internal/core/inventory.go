@@ -11,7 +11,7 @@ import (
 )
 
 // Only these summaries travel to the workspace list. The persistent index
-// and any resource attributes stay out of session history and snapshots.
+// and any resource attributes stay out of run history and snapshots.
 type InventoryStatus struct {
 	Ready, Cached, Empty bool
 	Managed              int
@@ -173,13 +173,13 @@ func (a *Client) inventorySnapshot() map[string]map[string]InventoryStatus {
 // aliases using each terminal's own credentials.
 func (c *Core) recheckInventory(key string) {
 	for a := range c.clients {
-		if a.session == nil {
+		if a.scope == nil {
 			continue
 		}
-		for root, targets := range a.session.Workspaces {
+		for root, targets := range a.scope.Workspaces {
 			for _, target := range targets {
 				if target.Key == key && a.inventory[root] != nil {
-					r := c.makeExecutor(a.env, a.session.Settings.LockTimeout, "")
+					r := c.makeExecutor(a.env, a.scope.Settings.LockTimeout, "")
 					a.checkInventory(r, []tf.Target{target})
 				}
 			}

@@ -22,11 +22,8 @@ type stateTable struct {
 
 func (m *model) stateAction(ch rune) bool {
 	if m.focus == list && m.view == stateView {
-		if !strings.ContainsRune("pPaRdDms", ch) {
+		if !strings.ContainsRune("paedxms", ch) && ch != destroyPlanKey {
 			return false
-		}
-		if !m.writable() {
-			return true
 		}
 		if ch == 's' {
 			m.startState(tf.Job{Target: m.state.target, Action: tf.State})
@@ -46,12 +43,12 @@ func (m *model) stateAction(ch rune) bool {
 			j.Addresses = append(j.Addresses, r.name)
 		}
 		switch ch {
-		case 'm', 'D':
+		case 'm', 'x':
 			if len(rows) != 1 {
 				m.notice("Choose one resource instance")
 				return true
 			}
-			if ch == 'D' {
+			if ch == 'x' {
 				j.Action = tf.Forget
 				m.startState(j)
 			} else {
@@ -64,18 +61,15 @@ func (m *model) stateAction(ch rune) bool {
 			}
 		default:
 			j.Action = actions[ch]
-			if ch == 'R' {
+			if ch == 'e' {
 				j.Action = tf.Replace
 			}
-			m.plan([]tf.Job{j}, ch == 'a' || ch == 'd' || ch == 'R', false)
+			m.plan([]tf.Job{j}, ch == 'a' || ch == 'd' || ch == 'e', false)
 		}
 		return true
 	}
-	if !strings.ContainsRune("sXU", ch) {
+	if ch != 's' && ch != 'x' && ch != unlockKey {
 		return false
-	}
-	if !m.writable() {
-		return true
 	}
 	rows := m.selection()
 	if len(rows) != 1 || rows[0].kind != workspaces {
@@ -87,14 +81,14 @@ func (m *model) stateAction(ch rune) bool {
 	switch ch {
 	case 's':
 		m.startState(j)
-	case 'X':
+	case 'x':
 		if t.Workspace == "default" || t.Current {
 			m.notice("Cannot delete the default, current or fixed workspace")
 			return true
 		}
 		j.Action = tf.Delete
 		m.startState(j)
-	case 'U':
+	case unlockKey:
 		m.unlock(t, nil)
 	}
 	return true
@@ -126,10 +120,7 @@ func (m *model) unlock(t tf.Target, from *core.Run) {
 }
 
 func (m *model) startState(j tf.Job) {
-	if !m.writable() {
-		return
-	}
-	p, _ := m.snap.Session.Project(j.Target.Root)
+	p, _ := m.snap.Project(j.Target.Root)
 	submit := func(string) {
 		m.submit(core.Batch{Jobs: []tf.Job{j}, Confirmed: true}, func(ids []int) { m.watch(ids[0]) })
 	}
@@ -154,7 +145,7 @@ func (m *model) observeState() {
 		m.state.resources = nil
 	}
 	if p := m.dialog; p != nil && p.pending != 0 {
-		r := m.snap.Session.Run(p.pending)
+		r := m.snap.Run(p.pending)
 		if r == nil || r.Status != core.Pending || !m.now.Before(p.deadline) {
 			m.dialog = nil
 			m.notice(fmt.Sprintf("Review #%d is no longer pending · check Runs", p.pending))
@@ -164,7 +155,7 @@ func (m *model) observeState() {
 	if m.dialog == nil || m.dialog.monitor == 0 {
 		return
 	}
-	r := m.snap.Session.Run(m.dialog.monitor)
+	r := m.snap.Run(m.dialog.monitor)
 	if r == nil || r.Status.Active() {
 		return
 	}
@@ -218,28 +209,24 @@ func (m *model) inspectState(r *core.Run) {
 			m.switchTo(stateView)
 			return
 		}
+		if m.needsLoad(r) {
+			m.openRecorded(r, func() { m.stateConfirmation(r, out.Details) })
+			return
+		}
 		m.stateConfirmation(r, out.Details)
 	})
 }
 
 func (m *model) stateConfirmation(r *core.Run, info core.Details) {
 	j := r.Job
-	if j.Action == tf.Delete && !m.snap.ChecksOutputs {
-		m.message("Deletion unavailable", "Older daemon cannot check outputs. Discard this review with c and restart the daemon before trying again.")
-		return
-	}
 	title := map[tf.Action]string{tf.Move: "Move binding", tf.Forget: "Forget binding", tf.Delete: "Delete empty workspace", tf.Unlock: "Unlock remote state"}[j.Action]
 	body := m.target(j) + "\n\n" + info.Body
-	if m.snap.ReadOnly {
-		m.message(title, body)
-		return
-	}
 	m.confirm(title, body, title, true, func(answer string) {
 		if !time.Now().Before(r.Expires) {
 			m.dialog.error = "Expired · start another check"
 			return
 		}
-		choice := core.Choice{ID: r.ID, Challenge: answer, WriterStopped: m.dialog.checked}
+		choice := core.Choice{ID: r.ID, Revision: info.Revision, Challenge: answer, WriterStopped: m.dialog.checked}
 		req := d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: []core.Choice{choice}}}
 		m.dispatch(req, func(ids []int) { m.watch(ids[0]) })
 	})

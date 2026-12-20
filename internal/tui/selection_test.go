@@ -39,9 +39,9 @@ func TestSelectionCannotShrinkOrChangeIdentityOnReload(t *testing.T) {
 	for _, removed := range []bool{false, true} {
 		m := sample()
 		typeText(m, "j j j")
-		targets := m.snap.Session.Workspaces[m.root]
+		targets := m.snap.Workspaces[m.root]
 		if removed {
-			m.snap.Session.Workspaces[m.root] = targets[2:]
+			m.snap.Workspaces[m.root] = targets[2:]
 		} else {
 			targets[1].Key = "another-state"
 		}
@@ -69,10 +69,10 @@ func TestMarkedProjectAndLongTitle(t *testing.T) {
 		t.Fatal(v)
 	}
 	m = sample()
-	m.snap.Session.Catalog.Projects[0].Name = strings.Repeat("region/", 20) + "network"
+	m.snap.Catalog.Projects[0].Name = strings.Repeat("region/", 20) + "network"
 	m.filter = "prod"
 	for _, w := range []int{80, 120} {
-		line := strings.Split(render(t, m, w, 24), "\n")[2]
+		line := strings.Split(render(t, m, w, 24), "\n")[1]
 		if !strings.Contains(line, "network · 1/4  /prod") {
 			t.Fatal(line)
 		}

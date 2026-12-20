@@ -2,7 +2,7 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
-> [ADR 0008](0008-shared-runs.md) proposes replacing the per-session limit with one daemon-wide limit.
+> [ADR 0008](0008-shared-runs.md) replaces the per-session limit with one daemon-wide limit.
 
 ## Context
 
@@ -50,7 +50,7 @@ access to the underlying state even if it has several names.
 | HCP and TFE | Canonical server host and permanent workspace ID | Coordinate aliases and checkouts |
 | Project | Canonical source path | Explicit init, upgrade, fmt, validate and workspace deletion require exclusive access |
 
-Preserve FIFO order per state. Other states can use remaining session slots.
+Preserve FIFO order per state. Other states can use remaining daemon slots.
 Queued jobs and pending reviews consume no slots. A live CLI waiting for its
 backend lock counts as running. Deletion requires both project and state.
 Private initialization does not require an exclusive project lock.

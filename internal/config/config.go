@@ -19,6 +19,15 @@ type Settings struct {
 	MaxParallel   int
 	LockTimeout   time.Duration
 	RetentionDays int
+	ArchiveAfter  time.Duration
+}
+
+func Defaults() Settings {
+	return Settings{MaxParallel: 10, LockTimeout: 30 * time.Second, RetentionDays: 30, ArchiveAfter: 12 * time.Hour}
+}
+
+func (s Settings) Valid() bool {
+	return s.MaxParallel > 0 && s.LockTimeout > 0 && s.RetentionDays > 0 && s.ArchiveAfter >= 0 && int(s.ArchiveAfter/(24*time.Hour)) < s.RetentionDays
 }
 
 type Options struct {
@@ -31,22 +40,23 @@ const Usage = `terrafin — a Terraform workspace manager
 Usage
   terrafin                Open the current directory
   terrafin -a, --all      Discover projects from the Git root or current directory
-  terrafin --resume       Browse and resume sessions
+  terrafin --resume       Open shared Runs without scanning projects
 
 Options
-  --max-parallel N        Concurrent runs per session (default 10)
+  --max-parallel N        Concurrent runs across all terminals (default 10)
   --lock-timeout DURATION Wait for a state lock (default 30s)
-  --log-retention-days N  Keep idle session history (default 30)
+  --archive-after DURATION  Archive settled runs after 12h by default (0s disables)
+  --log-retention-days N  Keep settled history for N days (default 30)
   -h, --help              Show help
   --version               Show version
 
 Settings: ~/.config/terrafin/config.yaml, TERRAFIN_* variables, then explicit flags.
-Use :parallel N to change the run limit in the current session.
+Use :parallel N to change the run limit for all terminals until the daemon exits.
 Press ? in the terminal for shortcuts. Use q to detach without stopping runs.
 `
 
 func Parse(args []string, home string, lookup func(string) (string, bool)) (Options, error) {
-	o := Options{Settings: Settings{10, 30 * time.Second, 30}}
+	o := Options{Settings: Defaults()}
 	fs := flag.NewFlagSet("terrafin", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.BoolVar(&o.All, "a", false, "")
@@ -55,7 +65,7 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 	fs.BoolVar(&o.Version, "version", false, "")
 	fs.BoolVar(&o.Help, "h", false, "")
 	fs.BoolVar(&o.Help, "help", false, "")
-	keys := []string{"max-parallel", "lock-timeout", "log-retention-days"}
+	keys := []string{"max-parallel", "lock-timeout", "log-retention-days", "archive-after"}
 	for _, key := range keys {
 		fs.String(key, "", "")
 	}
@@ -74,11 +84,8 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 			flags[f.Name] = f.Value.String()
 		}
 	})
-	if o.Resume {
-		if o.All || len(flags) > 0 {
-			return o, errors.New("--resume uses saved scope and settings and must be used alone")
-		}
-		return o, nil
+	if o.Resume && o.All {
+		return o, errors.New("--resume skips discovery and cannot be combined with --all")
 	}
 	path := filepath.Join(home, ".config", "terrafin", "config.yaml")
 	values, err := read(path)
@@ -103,7 +110,16 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 		if !ok {
 			continue
 		}
-		if k == "lock-timeout" {
+		if k == "archive-after" {
+			d, e := time.ParseDuration(v)
+			if e != nil || d < 0 {
+				return o, fmt.Errorf("%s: archive-after must be a non-negative duration", source)
+			}
+			if int(d/(24*time.Hour)) >= o.RetentionDays {
+				return o, fmt.Errorf("%s: archive-after must be shorter than log retention", source)
+			}
+			o.ArchiveAfter = d
+		} else if k == "lock-timeout" {
 			d, e := time.ParseDuration(v)
 			if e != nil || d <= 0 {
 				return o, fmt.Errorf("%s: %s must be a positive duration", source, k)

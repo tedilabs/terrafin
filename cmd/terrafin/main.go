@@ -51,7 +51,7 @@ func run(args []string) error {
 		return fmt.Errorf("an interactive terminal is required. See terrafin --help")
 	}
 	ctx := context.Background()
-	start := daemon.Request{Op: daemon.Recent}
+	start := daemon.Request{Op: daemon.Start, Settings: o.Settings}
 	if !o.Resume {
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -61,9 +61,9 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		start = daemon.Request{Op: daemon.Start, Root: root, Warning: warning, All: o.All, Settings: o.Settings}
+		start.Root, start.Warning, start.All = root, warning, o.All
 	}
-	client, err := daemon.Dial(ctx, home, os.Environ())
+	client, err := daemon.Dial(ctx, home, os.Environ(), o.Settings)
 	if err != nil {
 		return err
 	}

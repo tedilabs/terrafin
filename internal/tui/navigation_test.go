@@ -24,34 +24,28 @@ func TestStartInEnclosingProject(t *testing.T) {
 	}
 	t.Chdir(child)
 	m := sample()
-	s := &m.snap.Session
+	s := &m.snap
 	s.Catalog.Root = root
 	s.Catalog.Projects[0].Path, s.Catalog.Projects[1].Path = root, api
-	s.Navigation = core.Navigation{View: projects}
+
 	send := m.send
 	m.send = func(r d.Request, reply func(d.Response, error)) {
-		if r.Op == d.Start || r.Op == d.Attach {
+		if r.Op == d.Start {
 			reply(d.Response{}, nil)
 			return
 		}
 		send(r, reply)
 	}
-	m.begin(d.Request{Op: d.Start, All: true})
+	m.begin(d.Request{Op: d.Start, Root: root, All: true})
 	if row, _ := m.current(false); row.id != api {
 		t.Fatalf("started on %q instead of %q", row.id, api)
-	}
-	typeText(m, "k")
-	s.Navigation = m.navigation()
-	m.begin(d.Request{Op: d.Attach})
-	if row, _ := m.current(false); row.id != root || s.Navigation.Project != root {
-		t.Fatal("lost selected project on resume")
 	}
 }
 
 func TestFirstWorkspaceFollowsTerraformOnce(t *testing.T) {
 	m := sample()
-	m.snap.Session.All = true
-	m.snap.Session.Workspaces[m.root][2].Current = true
+	m.snap.All = true
+	m.snap.Workspaces[m.root][2].Current = true
 	m.switchTo(projects)
 	press(m, tcell.KeyEnter)
 	if row, _ := m.current(false); row.id != "prod" {
@@ -68,12 +62,12 @@ func TestFirstWorkspaceFollowsTerraformOnce(t *testing.T) {
 func TestProjectInventoryBeforeOpening(t *testing.T) {
 	m := sample()
 	m.switchTo(projects)
-	p := &m.snap.Session.Catalog.Projects[0]
+	p := &m.snap.Catalog.Projects[0]
 	p.Candidate = true
 	if r := m.projectRow(*p); r.status != "candidate" {
 		t.Errorf("loaded module status %q", r.status)
 	}
-	delete(m.snap.Session.Workspaces, m.root)
+	delete(m.snap.Workspaces, m.root)
 	for _, w := range []int{80, 120} {
 		if v := render(t, m, w, 24); !strings.Contains(v, "MANAGED") || !strings.Contains(v, "Load workspaces and check state") {
 			t.Fatal(v)
@@ -85,10 +79,10 @@ func TestNavigationAndScopeStayVisible(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	for _, w := range []int{80, 118} {
 		m := sample()
-		m.snap.Session.Workspaces[m.root][2].Current = true
+		m.snap.Workspaces[m.root][2].Current = true
 		m.cursor[workspaces] = "default"
 		view := render(t, m, w, 24)
-		for _, text := range []string{":projects", ":workspaces", ":runs", ":sessions", "Space Select", "? Keys", "q Detach", "prod *"} {
+		for _, text := range []string{":projects", ":workspaces", ":runs", "Space Select", "? Keys", "q Detach", "prod *"} {
 			if !strings.Contains(view, text) {
 				t.Fatalf("missing %q at %d\n%s", text, w, view)
 			}
@@ -113,8 +107,8 @@ func TestNavigationAndScopeStayVisible(t *testing.T) {
 
 func TestNavigationDoesNotClipKeys(t *testing.T) {
 	for _, w := range []int{64, 75, 76, 80, 81, 85, 86, 90, 91, 100} {
-		header := strings.Split(render(t, sample(), w, 24), "\n")[1]
-		if !strings.Contains(header, "q Detach") || strings.Contains(header, "…") || w >= 80 && !strings.Contains(header, "1 Explorer") {
+		header := strings.Split(render(t, sample(), w, 24), "\n")[0]
+		if !strings.Contains(header, "q Detach") || strings.Contains(header, "…") || w >= 110 && !strings.Contains(header, "1 Explorer") {
 			t.Fatal(header)
 		}
 	}
@@ -122,7 +116,7 @@ func TestNavigationDoesNotClipKeys(t *testing.T) {
 
 func TestWorkspaceOverviewAcrossViews(t *testing.T) {
 	m := sample()
-	m.snap.Session.Workspaces[m.root][2].Current = true
+	m.snap.Workspaces[m.root][2].Current = true
 	m.cursor[workspaces] = "default"
 	m.snap.Inventory = map[string]map[string]core.InventoryStatus{m.root: {
 		"default": {Ready: true, Empty: true}, "dev": {Ready: true, Managed: 9},
@@ -175,7 +169,7 @@ func TestPrefixedWorkspaceLabels(t *testing.T) {
 	m := sample()
 	dev := tf.Target{Root: m.root, Backend: "remote", Workspace: "dev", ServerName: "asdf-dev", Key: "tfe:example.invalid/ws-dev", Current: true}
 	prod := tf.Target{Root: m.root, Backend: "remote", Workspace: "prod", ServerName: "asdf-prod", Key: "tfe:example.invalid/ws-prod"}
-	m.snap.Session.Workspaces[m.root] = []tf.Target{dev, prod}
+	m.snap.Workspaces[m.root] = []tf.Target{dev, prod}
 	for _, w := range []int{80, 124} {
 		view := render(t, m, w, 24)
 		if strings.Contains(view, "asdf-") || !strings.Contains(view, "dev *") || !strings.Contains(view, "prod") {
@@ -196,7 +190,7 @@ func TestPrefixedWorkspaceLabels(t *testing.T) {
 		t.Fatal("confirmation lost the full server name")
 	}
 	prod.Workspace = "default"
-	if got := m.workspaceRow(m.snap.Session.Catalog.Projects[0], prod).name; got != "default → asdf-prod" {
+	if got := m.workspaceRow(m.snap.Catalog.Projects[0], prod).name; got != "default → asdf-prod" {
 		t.Fatalf("fixed-name mapping hidden: %s", got)
 	}
 }
@@ -207,7 +201,7 @@ func TestFilteredSelectionKeepsProjectAndScope(t *testing.T) {
 	press(m, tcell.KeyEnter)
 	press(m, tcell.KeyCtrlA)
 	for _, w := range []int{80, 118} {
-		title := strings.Split(render(t, m, w, 24), "\n")[2]
+		title := strings.Split(render(t, m, w, 24), "\n")[1]
 		for _, want := range []string{"1 selected", "network", "1/4", "/dev"} {
 			if !strings.Contains(title, want) {
 				t.Fatalf("missing %s in %s", want, title)
@@ -225,7 +219,7 @@ func TestFilteredSelectionKeepsProjectAndScope(t *testing.T) {
 		t.Fatal(view)
 	}
 	typeText(m, "1")
-	if m.cursor["tree"] != m.snap.Session.Catalog.Projects[1].Path {
+	if m.cursor["tree"] != m.snap.Catalog.Projects[1].Path {
 		t.Fatal("drawer opened on the wrong project")
 	}
 }
@@ -233,8 +227,8 @@ func TestFilteredSelectionKeepsProjectAndScope(t *testing.T) {
 func TestExplorerFollowsTheFocusedTarget(t *testing.T) {
 	m := sample()
 	m.view = projects
-	m.snap.Session.Catalog.Projects[0].Preview = []string{"default", "dev", "prod", "stage", "blue", "green", "test-west", "test-east", "stage-eu"}
-	delete(m.snap.Session.Workspaces, m.root)
+	m.snap.Catalog.Projects[0].Preview = []string{"default", "dev", "prod", "stage", "blue", "green", "test-west", "test-east", "stage-eu"}
+	delete(m.snap.Workspaces, m.root)
 	v := render(t, m, 118, 28)
 	if strings.Contains(v, "1 Explorer ─") || !strings.Contains(v, "1 Explorer") {
 		t.Fatal("duplicate project lists")
@@ -249,7 +243,7 @@ func TestExplorerFollowsTheFocusedTarget(t *testing.T) {
 	if m.cursor["tree"] != m.root+"\x00stage" {
 		t.Fatal("tree ignored focused workspace")
 	}
-	m.snap.Session.Runs = []core.Run{{ID: 1, Job: tf.Job{Target: m.snap.Session.Workspaces[m.root][2]}, Status: core.Running}}
+	m.snap.Runs = []core.Run{{ID: 1, Job: tf.Job{Target: m.snap.Workspaces[m.root][2]}, Status: core.Running}}
 	m.view = runs
 	render(t, m, 118, 28)
 	if m.cursor["tree"] != m.root+"\x00prod" {
@@ -265,13 +259,13 @@ func TestExplorerFollowsTheFocusedTarget(t *testing.T) {
 func TestWorkspaceRunIndexUpdatesWithNewSnapshot(t *testing.T) {
 	m := sample()
 	addPlans(m, tf.Plan, 2)
-	j := m.snap.Session.Runs[1].Job
-	m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: 3, Status: core.Succeeded, Job: j, Action: tf.State})
+	j := m.snap.Runs[1].Job
+	m.snap.Runs = append(m.snap.Runs, core.Run{ID: 3, Status: core.Succeeded, Job: j, Action: tf.State})
 	if r := m.workspaceRun(j.Target.Key); r == nil || r.ID != 2 {
 		t.Fatal("read hid review")
 	}
 	next := m.snap
-	next.Session.Runs[1].Status = core.Used
+	next.Runs[1].Status = core.Used
 	m.setSnapshot(next)
 	if r := m.workspaceRun(j.Target.Key); r == nil || r.ID != 3 {
 		t.Fatal("outdated action")

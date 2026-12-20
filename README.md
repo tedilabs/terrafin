@@ -22,7 +22,7 @@ make demo
 ```
 
 The three sample projects use Terraform's built-in `terraform_data` resource.
-The demo creates its own home, local state and session history under
+The demo creates its own home, local state and run history under
 `/tmp`. On a fresh start it applies the local example to three workspaces
 inside the sandbox. No cloud credentials are needed.
 
@@ -57,11 +57,18 @@ Change to a trusted Terraform directory and choose a scope.
 | --- | --- |
 | `terrafin` | The current directory as one Terraform project |
 | `terrafin -a` or `terrafin --all` | Projects under the Git root, or under the current directory outside Git |
-| `terrafin --resume` | A session picker with saved locations and run history |
+| `terrafin --resume` | Shared Runs immediately, without scanning a checkout |
 
-Press `?` for the focused panel's shortcuts, `:` for views, `/` to filter, `1` for the explorer
-and `3` for details. In `:runs`, use `/review` to find plans waiting for you.
-Use `F` to visit failures in the current group and `>` to see the latest retry.
+**Every terminal shares one run list.** Each keeps its own explorer, filters
+and credentials. Live work, pending reviews and unresolved writes bring you
+straight to Runs. Press `q` to detach. A terminal opened later can follow the
+same log and inspect a plan before approving it.
+
+The bottom status bar shows the current view on the left and shared activity
+on the right. Press `?` for shortcuts, `:` for views, `1` for the explorer and
+`3` for details. In `:runs`, press `4` for ALL, `5` for OPEN (the default),
+`6` for ARCHIVED, `7` for ACTIVE, `8` for REVIEW or `9` for ISSUES.
+Use `/` for literal text, `f` for the next failure and `>` for the latest retry.
 See the [terminal guide](docs/tui.md) for approvals, cancellation and recovery.
 
 Opening a project checks each loaded workspace in the background.
@@ -90,14 +97,18 @@ check `tfvault status` in the terminal where you run `terrafin`. Keep your
 existing profile. Approve any password manager prompt for your request,
 then use `Ctrl+W` to retry a failed lookup.
 
-**A new session runs up to 10 jobs at once.** Start with `terrafin --max-parallel 6`
-or type [`:parallel 6`](docs/tui.md#change-the-run-limit) in a session to
-adjust the limit. The `:runs` header shows the current value. Each session
-remembers its limit when you resume it.
+**Up to 10 jobs run across all terminals by default.** Start the daemon with
+`terrafin --max-parallel 6` or confirm [`:parallel 6`](docs/tui.md#change-the-run-limit)
+to change the shared limit until the daemon exits.
 
-The lock timeout defaults to 30 seconds and history to 30 days.
-[Configure defaults](docs/design.md#configuration) in
-`~/.config/terrafin/config.yaml`, the environment or command-line flags.
+Settled runs move to ARCHIVED after 12 hours. Use `--archive-after 90m` to
+shorten the delay or `--archive-after 0s` to disable it. History retention
+defaults to 30 days and the lock timeout to 30 seconds. [Configure defaults](docs/design.md#configuration)
+in `~/.config/terrafin/config.yaml`, the environment or command-line flags.
+
+**Upgrading from sessions?** Finish reviews, wait for running jobs and detach
+all older clients. The first new daemon [backs up and migrates history](docs/architecture.md#upgrading-from-sessions)
+and assigns unique run numbers across projects.
 
 **Release status** · Development builds. The [verification record](docs/verification.md)
 covers real local runs, remote backend fixtures and the checks still needed
@@ -106,7 +117,7 @@ only after verifying the writer has stopped and the latest state is safe.
 
 ## Further reading
 
-- [Product design](docs/design.md) covers discovery, sessions and configuration.
+- [Product design](docs/design.md) covers discovery, shared Runs and configuration.
 - [Architecture](docs/architecture.md) explains process ownership, scheduling and storage.
 - [Decision records](docs/adr/README.md) document the trade-offs.
 - [Contributing](CONTRIBUTING.md) explains how to test and submit a change.

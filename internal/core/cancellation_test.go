@@ -38,14 +38,14 @@ resource "terraform_data" "fixture" {
 		return tf.Runner{Data: z.dir, Slot: slot, Timeout: timeout, Env: []string{"HOME=" + home, "PATH=" + filepath.Dir(bin) + ":/usr/bin:/bin", "CHECKPOINT_DISABLE=1"}}
 	}
 	a, b := z.client("FIRST", 1), z.client("SECOND", 1)
-	snap, _ := a.Snapshot("")
-	j := tf.Job{Action: tf.Plan, Target: snap.Session.Workspaces[z.root][0]}
+	snap, _ := a.Snapshot()
+	j := tf.Job{Action: tf.Plan, Target: snap.Workspaces[z.root][0]}
 	z.send(a, "plan", j)
 	z.wait(a, 1, Pending)
 	if _, err = a.Inspect(1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = a.Approve(Approval{Request: "apply", Items: []Choice{{ID: 1}}, Confirmed: true}); err != nil {
+	if _, err = a.Approve(t.Context(), Approval{Request: "apply", Items: []Choice{{ID: 1, Revision: z.wait(a, 1, Pending).Revision}}, Confirmed: true}); err != nil {
 		t.Fatal(err)
 	}
 	cutoff := time.Now().Add(5 * time.Second)
@@ -59,18 +59,18 @@ resource "terraform_data" "fixture" {
 		time.Sleep(10 * time.Millisecond)
 	}
 	z.send(b, "waiting", j)
-	z.wait(b, 1, Queued)
-	if err = a.Cancel(2, Running); err != nil {
+	z.wait(b, 3, Queued)
+	if err = a.Cancel(2, Running, z.wait(a, 2, Running).Revision); err != nil {
 		t.Fatal(err)
 	}
-	_ = a.Cancel(2, "")
+	_ = a.Cancel(2, Running, 0)
 	until := time.Now().Add(8 * time.Second)
 	for {
-		snapshot, e := a.Snapshot("")
+		snapshot, e := a.Snapshot()
 		if e != nil {
 			t.Fatal(e)
 		}
-		r := snapshot.Session.Run(2)
+		r := snapshot.Run(2)
 		if !r.Status.Active() || time.Now().After(until) {
 			if r.Status != Canceled || !r.Unresolved {
 				t.Fatalf("unexpected status %s %v %s", r.Status, r.Unresolved, r.Result)
@@ -79,20 +79,20 @@ resource "terraform_data" "fixture" {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	z.wait(b, 1, Canceled)
+	z.wait(b, 3, Canceled)
 	if _, err := b.Submit(t.Context(), Batch{Request: "new try", Jobs: []tf.Job{j}}); err == nil {
 		t.Fatal("premature retry")
 	}
-	ev, err := a.Events("", 2, 0)
+	ev, err := a.Events(2, 0)
 	if err != nil || strings.Count(fmt.Sprint(ev), "Cancellation requested") != 1 {
 		t.Fatal(ev, err)
 	}
 	if _, err = os.Stat(filepath.Join(z.root, ".terraform.tfstate.lock.info")); !os.IsNotExist(err) {
 		t.Fatal("lock still held")
 	}
-	if err = a.Resolve(2, "checked 2"); err != nil {
+	if err = a.Resolve(2, z.wait(a, 2, Canceled).Revision, "checked 2"); err != nil {
 		t.Fatal(err)
 	}
 	z.send(b, "replan", j)
-	z.wait(b, 2, Pending)
+	z.wait(b, 4, Pending)
 }

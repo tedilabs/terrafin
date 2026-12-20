@@ -11,7 +11,8 @@ import (
 )
 
 type task struct {
-	key
+	run       int
+	owner     *Client
 	executor  executor
 	job       tf.Job
 	parent    int
@@ -29,28 +30,34 @@ func (c *Core) busy(j tf.Job) bool {
 	return slices.ContainsFunc(c.tasks, func(t *task) bool { return conflicts(j, t.job) })
 }
 
-func (c *Core) available(s *Session, j tf.Job) bool {
+func (c *Core) available(j tf.Job) bool {
 	if c.busy(j) {
 		return false
 	}
 	n := 0
 	for _, t := range c.tasks {
-		if t.session == s.ID && t.cancel != nil {
+		if t.cancel != nil {
 			n++
 		}
 	}
-	return n < s.Settings.MaxParallel
+	return n < c.limit
 }
+
+// Blocked carries the exact run to inspect across project boundaries.
+type Blocked struct {
+	ID      int
+	Message string
+}
+
+func (b *Blocked) Error() string { return b.Message }
 
 func (c *Core) allowed(j tf.Job) error {
 	if j.Action == tf.State || j.Action == tf.Unlock {
 		return nil
 	}
-	for _, session := range c.sessions {
-		for _, r := range session.Runs {
-			if r.Unresolved && conflicts(j, r.Job) {
-				return fmt.Errorf("check interrupted work in session %.8s run #%d first", session.ID, r.ID)
-			}
+	for _, r := range c.runs {
+		if r.Unresolved && conflicts(j, r.Job) {
+			return &Blocked{r.ID, fmt.Sprintf("%s blocked for %s. Enter to inspect %s #%d", j.Action, j.Target.Label(), r.Action, r.ID)}
 		}
 	}
 	return nil
@@ -59,22 +66,21 @@ func (c *Core) allowed(j tf.Job) error {
 // Called with the core lock. A queued request reserves order only against
 // earlier jobs on the same state or project. Unrelated work can pass it.
 func (c *Core) schedule() {
-	running := map[string]int{}
+	running := 0
 	for _, t := range c.tasks {
 		if t.cancel != nil {
-			running[t.session]++
+			running++
 		}
 	}
 	for i := 0; i < len(c.tasks) && c.failure == nil; i++ {
 		t := c.tasks[i]
-		s := c.sessions[t.session]
-		if t.cancel != nil || running[s.ID] >= s.Settings.MaxParallel {
+		if t.cancel != nil || running >= c.limit {
 			continue
 		}
 		if slices.ContainsFunc(c.tasks[:i], func(older *task) bool { return conflicts(t.job, older.job) }) {
 			continue
 		}
-		r := s.Run(t.run)
+		r := c.run(t.run)
 		if err := c.allowed(t.job); err != nil {
 			c.cancelQueued(i, err.Error())
 			i--
@@ -89,14 +95,12 @@ func (c *Core) schedule() {
 		start := *r
 		start.Status = Running
 		start.Started = time.Now()
-		s.Updated = start.Started
-		if c.save(s, []Run{start}, Event{Run: r.ID, Time: start.Started, Line: "Started"}) != nil {
+		if c.save([]Run{start}, Event{Run: r.ID, Time: start.Started, Line: "Started"}) != nil {
 			break
 		}
-		*r = start
 		ctx, cancel := context.WithCancel(context.Background())
 		t.cancel = cancel
-		running[s.ID]++
+		running++
 		go c.execute(ctx, t)
 	}
 	c.drainOnFailure()
@@ -114,7 +118,7 @@ func (c *Core) drainOnFailure() {
 		}
 	}
 	for k := range c.reviews {
-		c.drop(k, Stale, "Review discarded because history is unavailable")
+		c.drop(k, Stale, "Review discarded because history is unavailable", time.Now())
 	}
 }
 
@@ -124,7 +128,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		lastLine = line
-		_ = c.fail(insertEvent(c.history, t.session, Event{Run: t.run, Time: time.Now(), Line: line}))
+		_ = c.fail(insertEvent(c.history, Event{Run: t.run, Time: time.Now(), Line: line}))
 	}
 	var out tf.Outcome
 	var err error
@@ -136,11 +140,9 @@ func (c *Core) execute(ctx context.Context, t *task) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t.cancel()
-	s := c.sessions[t.session]
-	r := s.Run(t.run)
+	r := c.run(t.run)
 	r.Ended = time.Now()
 	r.Counts, r.Backup, r.Recovery = out.Counts, out.Backup, out.Recovery
-	s.Updated = r.Ended
 	switch {
 	case out.Recovery != "":
 		r.Status = Failed
@@ -169,7 +171,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		} else {
 			r.Status = Pending
 			r.Expires = out.Review.Expires
-			c.reviews[t.key] = out.Review
+			c.reviews[t.run] = out.Review
 			r.Result = "Ready for review"
 		}
 	case out.Clean:
@@ -179,8 +181,9 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		r.Status = Succeeded
 		r.Result = "Succeeded"
 		if t.job.Action == tf.State {
-			c.resources[t.key] = out.Resources
-			c.forgetResources(s)
+			if c.clients[t.owner] {
+				t.owner.resources[t.run] = out.Resources
+			}
 			r.Result = fmt.Sprintf("Read %d resource", len(out.Resources))
 			if len(out.Resources) != 1 {
 				r.Result += "s"
@@ -191,16 +194,14 @@ func (c *Core) execute(ctx context.Context, t *task) {
 			}
 		}
 		if t.review != nil && t.job.Action == tf.Delete {
-			for _, session := range c.sessions {
-				for root, targets := range session.Workspaces {
+			for client := range c.clients {
+				if client.scope == nil {
+					continue
+				}
+				for root, targets := range client.scope.Workspaces {
 					if slices.ContainsFunc(targets, func(target tf.Target) bool { return target.Key == t.job.Target.Key }) {
-						delete(session.Workspaces, root)
-						for client := range c.clients {
-							if client.session == session {
-								client.clearInventory(root)
-							}
-						}
-						_ = c.save(session, nil)
+						delete(client.scope.Workspaces, root)
+						client.clearInventory(root)
 					}
 				}
 			}
@@ -210,11 +211,12 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		c.recheckInventory(t.job.Target.Key)
 	}
 	r.noteCleanup(out.CleanupErr)
+	r.settle(r.Ended)
 	// Streaming diagnostics may already have recorded the final error.
 	if r.Result == lastLine {
-		_ = c.save(s, []Run{*r})
+		_ = c.save([]Run{*r})
 	} else {
-		_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
+		_ = c.save([]Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
 	}
 	i := slices.Index(c.tasks, t)
 	c.tasks = slices.Delete(c.tasks, i, i+1)
@@ -224,12 +226,14 @@ func (c *Core) execute(ctx context.Context, t *task) {
 func (c *Core) invalidate(j tf.Job) {
 	for k, v := range c.reviews {
 		if conflicts(j, v.Job) {
-			c.drop(k, Stale, "Invalidated by a new write. Review again")
+			c.drop(k, Stale, "Invalidated by a new write. Review again", time.Now())
 		}
 	}
-	for k := range c.resources {
-		if conflicts(j, c.sessions[k.session].Run(k.run).Job) {
-			delete(c.resources, k)
+	for a := range c.clients {
+		for id := range a.resources {
+			if conflicts(j, c.run(id).Job) {
+				delete(a.resources, id)
+			}
 		}
 	}
 }
@@ -241,59 +245,55 @@ func (r *Run) noteCleanup(err error) {
 	}
 }
 
-func (c *Core) drop(k key, status Status, line string) {
-	s := c.sessions[k.session]
-	r := s.Run(k.run)
+func (c *Core) drop(id int, status Status, line string, now time.Time) {
+	r := c.run(id)
 	r.Status = status
 	r.Result = line
-	r.noteCleanup(c.reviews[k].Discard())
-	_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: time.Now(), Line: r.Result})
-	delete(c.reviews, k)
+	r.settle(now)
+	r.noteCleanup(c.reviews[id].Discard())
+	_ = c.save([]Run{*r}, Event{Run: id, Time: now, Line: r.Result})
+	delete(c.reviews, id)
+	c.forget(id)
 }
 
 func (c *Core) cancelQueued(i int, reason string) {
 	t := c.tasks[i]
-	s := c.sessions[t.session]
-	r := s.Run(t.run)
+	r := c.run(t.run)
 	r.Status, r.Result, r.Ended = Canceled, reason, time.Now()
-	s.Updated = r.Ended
+	r.settle(r.Ended)
 	if t.review != nil {
 		r.noteCleanup(t.review.Discard())
 	}
-	_ = c.save(s, []Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
+	_ = c.save([]Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
 	c.tasks = slices.Delete(c.tasks, i, i+1)
 }
 
-func (a *Client) Cancel(id int, expected Status) error {
+func (a *Client) Cancel(id int, expected Status, revision uint64) error {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// Cancellation remains possible even if history storage is unavailable.
-	if a.session == nil || a.readOnly {
-		return errors.New("session control required")
+	if a.scope == nil {
+		return errors.New("start a terminal first")
 	}
-	s := a.session
-	k := key{s.ID, id}
-	// Older clients omit the status. New confirmations cover exactly one
-	// operation: remove a queue entry, interrupt a process or discard a review.
-	if r := s.Run(id); expected != "" && (r == nil || r.Status != expected) {
+	if r := c.run(id); r == nil || r.Revision != revision || !r.Open() || r.Status != expected {
 		return fmt.Errorf("run #%d changed. Check its status and confirm again", id)
 	}
-	if _, ok := c.reviews[k]; ok {
-		c.drop(k, Canceled, "Review discarded")
+	if _, ok := c.reviews[id]; ok {
+		c.drop(id, Canceled, "Review discarded", time.Now())
 		return c.failure
 	}
 	for i, t := range c.tasks {
-		if t.key != k {
+		if t.run != id {
 			continue
 		}
 		if t.cancel == nil {
 			c.cancelQueued(i, "Canceled before starting")
 			c.schedule()
-		} else if r := s.Run(id); r.Status == Running {
+		} else if r := c.run(id); r.Status == Running {
 			r.Status = Canceling
 			t.cancel()
-			_ = c.save(s, []Run{*r}, Event{Run: id, Time: time.Now(), Line: "Cancellation requested · waiting for Terraform"})
+			_ = c.save([]Run{*r}, Event{Run: id, Time: time.Now(), Line: "Cancellation requested · waiting for Terraform"})
 		}
 		return c.failure
 	}

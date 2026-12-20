@@ -13,8 +13,8 @@ that a user never intends to view.
 ## Decision
 
 Separate a disposable, owner-only `inventory.db` from the run journal. Retain
-one current entry per physical state across sessions. Give the database and
-its journals the same file protections as session history. A cache error
+one current entry per physical state across terminals. Give the database and
+its journals the same file protections as run history. A cache error
 must leave live reads, runs and recovery available.
 
 | Stored in plaintext | Encrypted before SQLite sees it | Excluded from the cache |
@@ -122,13 +122,13 @@ temporary lock, unlock the desktop key store and retry `s` first.
    `inventory.db-wal`, `inventory.db-shm` and `inventory.db-journal` files.
    Preserve `terrafin.db`, its sidecars, `work/` and `recovery/`. Leave
    Terraform's own state and credentials untouched.
-5. Run `terrafin --resume`. Open a populated workspace on a supported
+5. Run `terrafin` in the project directory. Open a populated workspace on a supported
    backend and press `s` with the key store available. Expect `encrypted
    locally`, then `verified cache` after closing and reopening the view.
    If it shows `memory only`, check desktop key access and backend support.
 
 Rotation discards replaceable data. It needs no export or passphrase and
-leaves sessions, plans and recovery intact. A new key cannot revoke access
+leaves run history, plans and recovery intact. A new key cannot revoke access
 to old copies held together with their old key. Follow the
 [OWASP key separation guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)
 when backing up the machine.

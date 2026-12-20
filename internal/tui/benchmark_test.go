@@ -11,10 +11,10 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-func largeSession() *model {
+func largeHistory() *model {
 	m := sample()
 	m.view = runs
-	s := &m.snap.Session
+	s := &m.snap
 	s.Catalog.Projects = nil
 	for i := range 250 {
 		name := fmt.Sprintf("regions/zone-%03d", i)
@@ -33,8 +33,8 @@ func largeSession() *model {
 	return m
 }
 
-func BenchmarkLargeSession(b *testing.B) {
-	m := largeSession()
+func BenchmarkLargeHistory(b *testing.B) {
+	m := largeHistory()
 	s := tcell.NewSimulationScreen("UTF-8")
 	if err := s.Init(); err != nil {
 		b.Fatal(err)
@@ -59,8 +59,8 @@ func BenchmarkLargeSession(b *testing.B) {
 	}
 }
 
-func BenchmarkSessionTimeline(b *testing.B) {
-	m := largeSession()
+func BenchmarkSharedTimeline(b *testing.B) {
+	m := largeHistory()
 	m.timeline = true
 	s := tcell.NewSimulationScreen("UTF-8")
 	if err := s.Init(); err != nil {

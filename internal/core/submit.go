@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,13 +15,15 @@ import (
 
 // Request is generated once per user intent and reused only on delivery retry.
 type Batch struct {
-	Request   string
-	Jobs      []tf.Job
-	Confirmed bool
-	Retry     int
+	Request       string
+	Jobs          []tf.Job
+	Confirmed     bool
+	Retry         int
+	RetryRevision uint64
 }
 type Choice struct {
 	ID            int
+	Revision      uint64
 	Challenge     string
 	WriterStopped bool
 }
@@ -31,6 +35,7 @@ type Approval struct {
 
 type Details struct {
 	Body, Challenge string
+	Revision        uint64
 	Resources       []tf.Resource
 }
 
@@ -38,31 +43,44 @@ func (a *Client) Inspect(id int) (Details, error) {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if a.session == nil {
-		return Details{}, errors.New("attach a session first")
+	if a.scope == nil {
+		return Details{}, errors.New("start a terminal first")
 	}
-	k := key{a.session.ID, id}
-	if v, ok := c.reviews[k]; ok && time.Now().Before(v.Expires) {
-		a.seen[id] = true
-		return Details{Body: v.Body, Challenge: v.Challenge}, nil
+	r := c.run(id)
+	if !r.actionable(time.Now()) {
+		return Details{}, errors.New("run details unavailable")
 	}
-	if rows, ok := c.resources[k]; ok {
-		return Details{Resources: rows}, nil
+	if v := c.reviews[id]; v != nil && time.Now().Before(v.Expires) {
+		a.seen[id] = r.Revision
+		return Details{Body: v.Body, Challenge: v.Challenge, Revision: r.Revision}, nil
+	}
+	if rows, ok := a.resources[id]; ok {
+		return Details{Resources: rows, Revision: r.Revision}, nil
 	}
 	return Details{}, errors.New("details unavailable. Reload state or prepare a new plan")
 }
 
-func (s *Session) submitted(request string) []int {
+// These concrete request types contain no credentials. Persist a digest
+// so a transport retry cannot authorize a different selection.
+func intent[T Batch | Approval](v T) string {
+	b, _ := json.Marshal(v)
+	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
+func (c *Core) submitted(request, digest string) ([]int, error) {
 	var ids []int
-	for _, r := range s.Runs {
-		if r.Request == request {
+	for _, r := range c.runs {
+		if r.Request == request && r.Origin == nil {
+			if r.Intent != digest {
+				return nil, errors.New("request ID reused for a different action")
+			}
 			ids = append(ids, r.ID)
 		}
 	}
-	return ids
+	return ids, nil
 }
 
-func (s *Session) validate(j tf.Job, confirmed bool) error {
+func (s *Scope) validate(j tf.Job, confirmed bool) error {
 	t := j.Target
 	p, ok := s.Project(t.Root)
 	if !ok || p.Problem != "" {
@@ -109,22 +127,28 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := a.control(); err != nil {
+	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	s := a.session
+	s := a.scope
 	if b.Request == "" || len(b.Jobs) == 0 {
 		return nil, errors.New("select a target")
 	}
-	if prev := s.submitted(b.Request); len(prev) != 0 {
-		return prev, nil
+	digest := intent(b)
+	if prev, err := c.submitted(b.Request, digest); len(prev) > 0 || err != nil {
+		return prev, err
 	}
 	if len(b.Jobs) > 1 && (!b.Confirmed || b.Jobs[0].Action.IsState()) {
 		return nil, errors.New("confirm a valid batch first")
 	}
 	if b.Retry != 0 {
-		old := s.Run(b.Retry)
-		if old == nil || len(b.Jobs) != 1 || old.Status != Failed && old.Status != Canceled && old.Status != Interrupted || old.Job.Action == tf.Unlock || old.Job.Target.Key != b.Jobs[0].Target.Key || old.Job.Target.Root != b.Jobs[0].Target.Root || old.Job.Action != b.Jobs[0].Action {
+		old := c.run(b.Retry)
+		if !old.actionable(time.Now()) || old.Revision != b.RetryRevision || old.Unresolved || len(b.Jobs) != 1 ||
+			old.Status != Failed && old.Status != Canceled && old.Status != Interrupted || old.Job.Action == tf.Unlock {
+			return nil, errors.New("cannot retry this run")
+		}
+		j := b.Jobs[0]
+		if old.Job.Target != j.Target || old.Job.Action != j.Action || old.Job.Destination != j.Destination || !slices.Equal(old.Job.Addresses, j.Addresses) {
 			return nil, errors.New("cannot retry this run")
 		}
 	}
@@ -146,8 +170,8 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 			return nil, err
 		}
 		if j.Action == tf.Unlock || j.Action == tf.Delete {
-			if !c.available(s, j) {
-				return nil, errors.New("workspace or session busy. Check running jobs")
+			if !c.available(j) {
+				return nil, errors.New("workspace or queue busy. Check running jobs")
 			}
 		}
 		j.SourceHash = ""
@@ -164,14 +188,20 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err = a.control(); err != nil {
+		if err = a.ready(); err != nil {
 			return nil, err
 		}
-		if a.session != s {
-			return nil, errors.New("session changed")
+		if a.scope != s {
+			return nil, errors.New("project scope changed")
 		}
-		if prev := s.submitted(b.Request); len(prev) > 0 {
-			return prev, nil
+		if prev, err := c.submitted(b.Request, digest); len(prev) > 0 || err != nil {
+			return prev, err
+		}
+		if b.Retry != 0 {
+			old := c.run(b.Retry)
+			if !old.actionable(time.Now()) || old.Revision != b.RetryRevision {
+				return nil, errors.New("retry target changed")
+			}
 		}
 		for _, t := range tasks {
 			if err = s.validate(t.job, b.Confirmed); err != nil {
@@ -182,7 +212,7 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 			}
 		}
 	}
-	return a.enqueue(b.Request, tasks)
+	return a.enqueue(b.Request, digest, tasks)
 }
 
 func pin(ctx context.Context, runner tf.Runner, tasks []*task) error {
@@ -201,32 +231,73 @@ func pin(ctx context.Context, runner tf.Runner, tasks []*task) error {
 	return nil
 }
 
-func (a *Client) Approve(b Approval) ([]int, error) {
+func (a *Client) Approve(ctx context.Context, b Approval) ([]int, error) {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := a.control(); err != nil {
+	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	s := a.session
 	if b.Request == "" || !b.Confirmed || len(b.Items) == 0 {
 		return nil, errors.New("confirm at least one reviewed plan")
 	}
-	if prev := s.submitted(b.Request); len(prev) != 0 {
-		return prev, nil
+	digest := intent(b)
+	if prev, err := c.submitted(b.Request, digest); len(prev) > 0 || err != nil {
+		return prev, err
 	}
+	tasks, err := a.approvalTasks(b)
+	if err != nil {
+		return nil, err
+	}
+	reviews := make([]*tf.Review, len(tasks))
+	for i, t := range tasks {
+		reviews[i] = t.review
+	}
+	runner := c.makeExecutor(a.env, a.scope.Settings.LockTimeout, "")
+	c.mu.Unlock()
+	check := runner.CheckReviews(ctx, reviews)
+	c.mu.Lock()
+
+	// Credentials helpers and input checks may race another approval, a
+	// rescan or a cancellation. Recheck the entire selection under the lock.
+	if err = a.ready(); err != nil {
+		return nil, err
+	}
+	if prev, err := c.submitted(b.Request, digest); len(prev) > 0 || err != nil {
+		return prev, err
+	}
+	tasks, err = a.approvalTasks(b)
+	if err != nil {
+		return nil, err
+	}
+	if check != nil {
+		return nil, check
+	}
+	return a.enqueue(b.Request, digest, tasks)
+}
+
+func (a *Client) approvalTasks(b Approval) ([]*task, error) {
+	c, s := a.core, a.scope
 	seen := map[string]bool{}
 	var tasks []*task
 	for _, item := range b.Items {
-		v := c.reviews[key{s.ID, item.ID}]
-		if v == nil || !time.Now().Before(v.Expires) {
+		v := c.reviews[item.ID]
+		r := c.run(item.ID)
+		if r != nil && r.Status == Used {
+			for _, child := range c.runs {
+				if child.Commit && child.Parent == item.ID {
+					return nil, &Blocked{child.ID, fmt.Sprintf("Plan #%d already approved. Enter to inspect %s #%d", item.ID, child.Action, child.ID)}
+				}
+			}
+		}
+		if v == nil || r == nil || !r.Open() || r.Revision != item.Revision || r.Status != Pending || !time.Now().Before(v.Expires) {
 			return nil, errors.New("review no longer valid")
 		}
 		j := v.Job
 		if len(tasks) > 0 && tasks[0].job.Action != j.Action || len(b.Items) > 1 && j.Action.IsState() {
 			return nil, errors.New("cannot combine these approvals")
 		}
-		if !a.seen[item.ID] || item.Challenge != v.Challenge {
+		if a.seen[item.ID] == 0 || a.seen[item.ID] != item.Revision || item.Challenge != v.Challenge {
 			return nil, fmt.Errorf("inspect and confirm #%d first", item.ID)
 		}
 		if j.Action == tf.Unlock && !item.WriterStopped {
@@ -241,39 +312,42 @@ func (a *Client) Approve(b Approval) ([]int, error) {
 		if seen[j.Target.Key] || c.busy(j) {
 			return nil, fmt.Errorf("%s is busy or selected twice", j.Target.Label())
 		}
-		if (j.Action == tf.Unlock || j.Action == tf.Delete) && !c.available(s, j) {
+		if (j.Action == tf.Unlock || j.Action == tf.Delete) && !c.available(j) {
 			return nil, errors.New("no free slot. Review again when idle")
 		}
 		seen[j.Target.Key] = true
 		tasks = append(tasks, &task{job: j, parent: item.ID, review: v, challenge: item.Challenge})
 	}
-	return a.enqueue(b.Request, tasks)
+	return tasks, nil
 }
 
-func (a *Client) enqueue(request string, tasks []*task) ([]int, error) {
-	c, s := a.core, a.session
-	group := len(s.Runs) + 1
+func (a *Client) enqueue(request, digest string, tasks []*task) ([]int, error) {
+	c, s := a.core, a.scope
+	group := c.lastID + 1
 	now := time.Now()
 	var ids []int
 	var changes []Run
 	var events []Event
-	var newRuns []Run
+
 	for _, t := range tasks {
-		id := group + len(newRuns)
-		t.key = key{s.ID, id}
-		t.executor = c.makeExecutor(a.env, s.Settings.LockTimeout, t.slot())
-		run := Run{ID: id, Group: group, Parent: t.parent, Request: request, Job: t.job, Action: t.job.Action, Status: Queued, Submitted: now}
+		id := group + len(ids)
+		t.run = id
+		t.owner = a
+		run := Run{ID: id, Group: group, Parent: t.parent, Request: request, Intent: digest, Job: t.job, Action: t.job.Action, Status: Queued, Submitted: now, ArchiveAfter: s.Settings.ArchiveAfter, RetentionDays: s.Settings.RetentionDays}
+		t.executor = c.makeExecutor(a.env, s.Settings.LockTimeout, run.slot())
 		if t.review != nil {
 			run.Commit = true
 			if !run.Action.IsState() {
 				run.Action = tf.Apply
 			}
-			r := *s.Run(t.parent)
+			r := *c.run(t.parent)
 			r.Status = Used
+			r.Result = fmt.Sprintf("Approved for %s #%d", run.Action, id)
+			r.settle(now)
 			changes = append(changes, r)
 		}
 		changes = append(changes, run)
-		newRuns = append(newRuns, run)
+
 		ids = append(ids, id)
 		line := "Queued " + string(run.Action) + " · " + t.job.Target.Label()
 		if run.Commit {
@@ -284,18 +358,13 @@ func (a *Client) enqueue(request string, tasks []*task) ([]int, error) {
 		}
 		events = append(events, Event{Run: id, Time: now, Line: line})
 	}
-	next := *s
-	next.Updated = now
-	if err := c.save(&next, changes, events...); err != nil {
+	if err := c.save(changes, events...); err != nil {
 		return nil, err
 	}
-	s.Runs = append(s.Runs, newRuns...)
-	s.Updated = now
 	for _, t := range tasks {
 		if t.review != nil {
-			s.Run(t.parent).Status = Used
-			delete(c.reviews, key{s.ID, t.parent})
-			delete(a.seen, t.parent)
+			delete(c.reviews, t.parent)
+			c.forget(t.parent)
 		}
 	}
 	c.tasks = append(c.tasks, tasks...)

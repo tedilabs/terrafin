@@ -61,7 +61,7 @@ func Scope(ctx context.Context, cwd string, all bool) (string, string, error) {
 	return root, warning, nil
 }
 
-// Scan is read-only. A rescan keeps the original session root.
+// Scan is read-only. A rescan keeps the original discovery root.
 func Scan(ctx context.Context, root string, all bool) (Catalog, error) {
 	c := Catalog{Root: root}
 	seen := map[string]bool{}

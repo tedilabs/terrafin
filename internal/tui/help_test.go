@@ -8,7 +8,7 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-func TestGuideFollowsFocusAndRole(t *testing.T) {
+func TestGuideFollowsFocusAndArchive(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	check := func(m *model, w, h int, want, avoid []string) {
 		t.Helper()
@@ -41,19 +41,12 @@ func TestGuideFollowsFocusAndRole(t *testing.T) {
 	m = sample()
 	check(m, 80, 24, []string{"Inspect state", "refresh-only"}, []string{"Delete one empty", "remote state lock", "Retry"})
 	m.cursor[workspaces] = "dev"
-	m.snap.Session.Workspaces[m.root][1].Backend = "s3"
+	m.snap.Workspaces[m.root][1].Backend = "s3"
 	check(m, 80, 24, []string{"Delete one empty", "remote state lock"}, nil)
-	m.snap.ReadOnly = true
-	avoid := []string{"Apply", "Destroy", "Replace", "Forget", "Upgrade", "Unlock"}
-	check(m, 80, 24, []string{"Read only", ":runs", ":sessions"}, avoid)
-	m.snap.ControlAvailable = true
-	check(m, 64, 18, []string{"Take control", "Tab", "Enter"}, avoid)
-	m.history = "other"
-	m.view = runs
-	check(m, 120, 32, []string{"History", "Read only", "Sessions"}, append(avoid, "Take control"))
-	m = sample()
-	m.view, m.picker = sessions, true
-	check(m, 64, 18, []string{"Resume", "read-only", "path", "Quit"}, avoid)
+	m = parallelSample()
+	m.snap.Runs[0].Archived = m.now
+	m.quick = archivedRuns
+	check(m, 100, 32, []string{"archived runs", ":runs", "Open the selected log"}, []string{"Review the reported", "Cancel one", ":sessions"})
 }
 
 func TestGuideExplainsHowToRecoverAnEmptyList(t *testing.T) {
@@ -73,9 +66,9 @@ func TestGuideExplainsHowToRecoverAnEmptyList(t *testing.T) {
 		t.Fatal("help changed the query")
 	}
 	m.filter = ""
-	delete(m.snap.Session.Workspaces, m.root)
+	delete(m.snap.Workspaces, m.root)
 	check("Reload workspaces")
-	m.snap.Session.Catalog.Projects[0].Problem = "invalid configuration"
+	m.snap.Catalog.Projects[0].Problem = "invalid configuration"
 	check("Rescan after correcting the project")
 	m.view = projects
 	check("Rescan after correcting the project")
@@ -90,7 +83,7 @@ func TestGuideDoesNotChangeTargetOrSplitActions(t *testing.T) {
 		if v := render(t, m, w, 18); !strings.Contains(v, "Workspaces") {
 			t.Fatal(v)
 		}
-		typeText(m, "G")
+		press(m, tcell.KeyEnd)
 		v := render(t, m, w, 18)
 		if !strings.Contains(v, "--resume") {
 			t.Fatal(v)
@@ -111,7 +104,7 @@ func TestGuideDoesNotChangeTargetOrSplitActions(t *testing.T) {
 func TestStateDoesNotRouteKeysToWholeProject(t *testing.T) {
 	m := sample()
 	m.view = stateView
-	m.state = stateTable{target: m.snap.Session.Workspaces[m.root][1], resources: []tf.Resource{{Address: "terraform_data.instance"}}}
+	m.state = stateTable{target: m.snap.Workspaces[m.root][1], resources: []tf.Resource{{Address: "terraform_data.instance"}}}
 	for _, key := range []string{"r", "i", "u", "f", "v"} {
 		typeText(m, key)
 		if m.dialog != nil || m.view != stateView {

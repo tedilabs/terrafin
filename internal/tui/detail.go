@@ -3,14 +3,13 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/tedilabs/terrafin/internal/core"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
 func (m *model) workspaceCount(r row) int {
-	if ts, ok := m.snap.Session.Workspaces[r.project.Path]; ok {
+	if ts, ok := m.snap.Workspaces[r.project.Path]; ok {
 		return len(ts)
 	}
 	if r.project.Preview != nil {
@@ -20,7 +19,7 @@ func (m *model) workspaceCount(r row) int {
 }
 
 func (m *model) body(r row, w int, stacked bool) (string, string) {
-	s := &m.snap.Session
+	s := &m.snap
 	field := func(label, value string) string {
 		if stacked {
 			return label + "\n" + value + "\n"
@@ -30,7 +29,7 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 	switch r.kind {
 	case projects:
 		p := r.project
-		title := "Project  /  " + name(p)
+		title := "Project  /  " + m.projectName(p.Path)
 		var lines []string
 		if n := m.workspaceCount(r); n >= 0 {
 			label := "Workspaces"
@@ -55,16 +54,14 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		}
 		if p.Problem != "" {
 			lines = append(lines, field("Blocked", p.Problem))
-			if !m.snap.ReadOnly {
-				lines = append(lines, "Fix the configuration, then press Ctrl+R to rescan")
-			}
+			lines = append(lines, "Fix the configuration, then press Ctrl+R to rescan")
 		}
 		if m.issues[p.Path] != "" {
 			lines = append(lines, m.issues[p.Path])
 		}
-		if p.Problem == "" && m.issues[p.Path] == "" && !m.snap.ReadOnly {
+		if p.Problem == "" && m.issues[p.Path] == "" {
 			enter := "Enter  Browse workspaces"
-			if _, opened := s.Workspaces[p.Path]; !opened && m.snap.SupportsInventory {
+			if _, opened := s.Workspaces[p.Path]; !opened {
 				enter = "Enter  Load workspaces and check state"
 			}
 			lines = append(lines, "", enter, "p      Check the scope and plan all workspaces")
@@ -94,8 +91,6 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		switch {
 		case t.Problem != "":
 			lines = append(lines, field("Blocked", t.Problem))
-		case r.legacy:
-			lines = append(lines, field("Old daemon", "Finish runs and reviews, detach all terminals, wait 30s and reopen for counts."))
 		case r.inventory.Problem != "":
 			lines = append(lines, field("State", r.inventory.Problem+" · Ctrl+W to retry"))
 		case r.inventory.Ready:
@@ -130,33 +125,6 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		return "Workspace  /  " + t.Workspace, strings.Join(lines, "\n")
 	case stateView:
 		return "Instance · " + r.name, r.name + "\n\n" + r.details
-	case sessions:
-		rec := r.summary
-		action := "Enter  Inspect history"
-		if m.picker {
-			action = "Enter  Resume this session"
-			if rec.Controlled {
-				action = "Enter  View read-only · controlled in another terminal"
-			}
-		} else if rec.ID == m.snap.Session.ID {
-			action = "Enter  Open runs · this terminal controls the session"
-			if m.snap.ControlAvailable {
-				action = "C  Take control · available now"
-			} else if m.snap.ReadOnly {
-				action = "Enter  Open runs · controlled in another terminal"
-			}
-		}
-		path := rec.Root
-		var dirs []string
-		for w > 1 && width(path) > w {
-			left, _ := cut(path, w)
-			if i := strings.LastIndexByte(left, '/'); i > 0 {
-				left = left[:i+1]
-			}
-			dirs, path = append(dirs, left), path[len(left):]
-		}
-		fullPath := strings.Join(append(dirs, path), "\n")
-		return "Session  /  " + shortID(rec.ID), fmt.Sprintf("%s\n\n%s\nStarted      %s\nActivity     %d active · %d in review · %d need attention", action, fullPath, rec.Created.Local().Format(time.RFC1123), rec.Active, rec.Pending, rec.Unresolved)
 	}
 	return "Details", m.empty()
 }
@@ -190,13 +158,22 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 	st := border
 	if m.focus == preview {
 		st = teal
-		m.page = h - 2
 	}
 	var title string
-	var lines []string
+	var lines, info []string
 	stacked := m.focus == explorer && w-6 < 55
 	if r.kind == runs {
 		title, lines = m.logPreview(r, w-6)
+		if m.focus == preview && m.logFilter == "" && h >= 7 {
+			// Keep the identity and archive time visible while following events.
+			t := r.target
+			status := archiveLabel(r.run)
+			info = wrapText(t.Root+" · "+t.Workspace+"\n"+t.Backend+" · "+t.Location+"\n"+status, w-6, true)
+			if len(info) > h-5 {
+				lines = append(info, lines...)
+				info = nil
+			}
+		}
 	} else {
 		var content string
 		if m.focus == list && len(m.marked) != 0 {
@@ -210,6 +187,14 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 	if y > 1 {
 		c.put(x, y, 1, "├", st)
 		c.put(x+w-1, y, 1, "┤", st)
+	}
+	for i, line := range info {
+		c.put(x+3, y+i+1, w-6, line, sky)
+	}
+	y += len(info)
+	h -= len(info)
+	if m.focus == preview {
+		m.page = h - 2
 	}
 	m.limit = max(0, len(lines)-(h-2))
 	if r.kind == runs && m.follow {
@@ -258,19 +243,15 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		}
 		if in.prefix == ':' {
 			if n, ok := parallelLimit(in.value); ok {
-				current := m.snap.Session.Settings.MaxParallel
+				current := m.snap.Settings.MaxParallel
 				action := "Type a positive integer"
 				switch {
-				case m.snap.ReadOnly || m.history != "":
-					action = "Read only"
-				case !m.snap.SupportsLiveLimit:
-					action = "Older daemon · live changes unavailable"
 				case !strings.Contains(in.value, " "):
 					action = "Enter Edit · Esc Cancel"
 				case n > current:
-					action = "Enter may start queued runs immediately"
+					action = "Enter reviews a higher shared limit"
 				case n > 0 && n < current:
-					action = "Enter lowers limit · running jobs continue"
+					action = "Enter reviews a lower shared limit"
 				case n == current:
 					action = "Unchanged · Enter Close"
 				}
@@ -283,6 +264,10 @@ func (m *model) footer(c canvas, r row, changed bool) {
 				options = in.matches
 			}
 			x += 3
+			if strings.EqualFold(in.value, "sessions") {
+				c.put(x, y, c.w-x-1, "Enter Open shared Runs", muted.Background(surface))
+				return
+			}
 			if len(options) == 0 {
 				c.put(x, y, c.w-x-1, "Unknown command", red.Background(surface))
 			}
@@ -308,49 +293,16 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		c.put(1, y, c.w-2, m.banner, style)
 		return
 	}
-	if c.top == 0 {
-		// There is no view bar at this size or in the session picker.
-		c.keys(c.w-7, y, 6, "?", "Keys")
-		c.w -= 8
-	}
-	if m.picker {
-		switch {
-		case m.focus == preview:
-			c.keys(1, y, c.w-2, "↑↓", "Scroll", "Esc", "List", "q", "Quit")
-		case r.kind == "" && m.filter != "":
-			c.keys(1, y, c.w-2, "Esc", "Clear filter", "/", "Edit filter", "q", "Quit")
-		case r.kind == "":
-			c.keys(1, y, c.w-2, "q", "Quit")
-		default:
-			action := "Resume"
-			if r.summary.Controlled {
-				action = "View read-only"
-			}
-			c.keys(1, y, c.w-2, "Enter", action, "/", "Filter", "↑↓", "Move", "3", "Details", "q", "Quit")
-		}
-		return
-	}
 	if m.focus == preview && m.view == runs && m.logFilter != "" {
-		c.keys(1, y, c.w-2, "Esc", "Clear filter", "/", "Edit filter", "↑↓", "Scroll", "G", "Follow")
-		return
-	}
-	if m.history != "" && m.focus != preview {
-		if m.timeline {
-			c.keys(1, y, c.w-2, "t", "Table", "[ ]", "Group", "*", "Scope", "3", "Log", "/", "Filter", "q", "Detach")
-		} else {
-			c.keys(1, y, c.w-2, "Esc", "Sessions", "t", "Timeline", "3", "Log", "/", "Filter", "q", "Detach")
-		}
+		c.keys(1, y, c.w-2, "Esc", "Clear filter", "/", "Edit filter", "↑↓", "Scroll", "End", "Follow")
 		return
 	}
 	keys := func(pairs ...string) {
-		if c.top == 0 {
-			pairs = append(pairs, "q", "Detach")
-		}
 		c.keys(1, y, c.w-2, pairs...)
 	}
 	if m.focus == preview {
 		if m.view == runs {
-			keys("↑↓", "Scroll", "G", "Follow", "/", "Find", "Esc", "List")
+			keys("↑↓", "Scroll", "End", "Follow", "/", "Find", "Esc", "List")
 		} else {
 			keys("↑↓", "Scroll", "Esc", "List")
 		}
@@ -364,7 +316,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		keys("Esc", "Clear changed selection", "Ctrl+A", "Select visible again")
 		return
 	}
-	if m.focus == list && !m.snap.ReadOnly && len(m.marked) == 0 {
+	if m.focus == list && len(m.marked) == 0 {
 		switch {
 		case m.view == projects && (r.kind == "" || r.project.Problem != ""), m.view == workspaces && m.blockedRoot():
 			keys("Ctrl+R", "Rescan", ":", "Views")
@@ -373,23 +325,9 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			keys("Ctrl+W", "Reload", "Ctrl+R", "Rescan", ":", "Views")
 			return
 		case m.view == runs && r.kind == "":
-			keys(":workspaces", "Choose a target", ":projects", "Browse")
+			keys("4", "All", "5", "Open", "/", "Filter", ":", "Views")
 			return
 		}
-	}
-	if m.view == sessions {
-		if r.id == m.snap.Session.ID {
-			if m.canClaim() {
-				keys("C", "Take control", "Enter", "Runs", "/", "Filter", "Esc", "Back")
-			} else {
-				keys("Enter", "Runs", "/", "Filter", "3", "Details", "Esc", "Back")
-			}
-		} else if c.top == 0 {
-			keys("Enter", "History", "/", "Filter", ":", "Views", "3", "Details")
-		} else {
-			keys("Enter", "History", "3", "Details", "Esc", "Back")
-		}
-		return
 	}
 	action := "Open"
 	if m.focus == explorer {
@@ -399,24 +337,27 @@ func (m *model) footer(c canvas, r row, changed bool) {
 	if m.view == runs {
 		pairs := []string{"t", "Timeline", "3", "Log"}
 		if m.timeline {
-			scope := "Session"
+			scope := "All groups"
 			if m.runGroup == 0 {
 				scope = "Group"
 			}
-			pairs = []string{"t", "Table", "[ ]", "Group", "*", scope, "3", "Log"}
+			pairs = []string{"t", "Table", "[]", "Group", "*", scope, "3", "Log"}
+			if c.h < 8 {
+				pairs = []string{"3", "Log", "t", "Exit chart"}
+			}
 		}
 		if _, ok := m.nextFailure(); ok {
-			pairs = append(pairs, "F", "Next failure")
+			pairs = append(pairs, "f", "Next failure")
 		}
 		if r.run != nil {
-			if retry := m.runList.retries[r.run.ID]; retry != nil {
-				pairs = append(pairs, ">", fmt.Sprintf("View #%d", retry.ID))
+			if retry := m.snap.Retries[r.run.ID]; retry > 0 {
+				pairs = append(pairs, ">", fmt.Sprintf("View #%d", retry))
 			}
 			if r.run.Parent > 0 && !r.run.Commit {
 				pairs = append(pairs, "<", fmt.Sprintf("From #%d", r.run.Parent))
 			}
 		}
-		if r.kind == runs && !m.snap.ReadOnly {
+		if r.kind == runs && r.run.Open() {
 			switch {
 			case r.run.Unresolved:
 				pairs = append(pairs, "!", "Check")
@@ -424,8 +365,8 @@ func (m *model) footer(c canvas, r row, changed bool) {
 				review := "Review"
 				if !r.run.Job.Action.IsState() {
 					n := 0
-					for i := range m.snap.Session.Runs {
-						if m.snap.Session.Runs[i].Group == r.run.Group {
+					for i := range m.snap.Runs {
+						if m.snap.Runs[i].Group == r.run.Group {
 							n++
 						}
 					}
@@ -436,7 +377,15 @@ func (m *model) footer(c canvas, r row, changed bool) {
 						}
 					}
 				}
-				pairs = append(pairs, "Enter", "Inspect", "a", review, "c", "Discard #"+r.id)
+				if c.w < 68 {
+					pairs = append([]string{"Enter", "Inspect", "c", "Discard #" + r.id}, pairs...)
+				} else {
+					inspect := "Inspect"
+					if m.timeline && c.w < 88 {
+						inspect = "View"
+					}
+					pairs = append(pairs, "Enter", inspect, "a", review, "c", "Discard #"+r.id)
+				}
 			case r.run.Status == core.Queued || r.run.Status == core.Running:
 				if c.w < 68 {
 					pairs = append([]string{"c", "Cancel #" + r.id}, pairs...)
@@ -444,7 +393,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 					pairs = append(pairs, "c", "Cancel #"+r.id)
 				}
 			case r.run.LockID != "":
-				pairs = append(pairs, "U", "Review lock", "r", "Retry")
+				pairs = append(pairs, "Ctrl+U", "Review lock", "r", "Retry")
 			case r.run.ReloadInputs:
 				pairs = append(pairs, "Ctrl+W", "Reload inputs")
 			case r.run.Job.Action != tf.Unlock && (r.run.Status == core.Failed || r.run.Status == core.Canceled):
@@ -452,42 +401,38 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			}
 			if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" {
 				n := 0
-				for i := range m.snap.Session.Runs {
-					if m.snap.Session.Runs[i].Status == core.Pending {
+				for i := range m.snap.Runs {
+					if m.snap.Runs[i].Status == core.Pending {
 						n++
 					}
 				}
 				if n > 0 {
-					pairs = append(pairs, "/review", fmt.Sprintf("%d pending", n))
+					pairs = append(pairs, "8", fmt.Sprintf("Reviews (%d)", n))
 				}
 			}
 			if !r.run.ReloadInputs {
 				pairs = append(pairs, "Ctrl+W", "Workspaces")
 			}
 		}
-		if c.top == 0 {
-			pairs = append(pairs, ":", "Views", "/", "Filter")
-		}
+		pairs = append(pairs, "/", "Filter", ":", "Views")
 		keys(pairs...)
 		return
 	}
 	if m.view == stateView {
-		if m.snap.ReadOnly {
-			keys("Enter", "Inspect", "/", "Filter", "Esc", "Back")
-		} else if r.kind == "" {
+		if r.kind == "" {
 			keys("Esc", "Workspaces", "s", "Reload")
 		} else {
-			keys("Enter", "Inspect", "m", "Move", "D", "Forget", "d", "Destroy", "p", "Target", "R", "Replace", "Esc", "Back", "s", "Reload")
+			keys("Enter", "Inspect", "m", "Move", "x", "Forget", "d", "Destroy", "p", "Target", "e", "Replace", "Esc", "Back", "s", "Reload")
 		}
 		return
 	}
-	if !m.snap.ReadOnly && (m.view == projects || m.view == workspaces) {
+	if m.view == projects || m.view == workspaces {
 		if n := len(m.marked); n > 0 {
 			scope := fmt.Sprint(n)
 			if m.view == projects {
 				scope = countLabel(n, "project")
 			}
-			keys("p", "Plan "+scope, "a", fmt.Sprintf("Review %d", n), "Esc", "Clear", "Space", "Toggle", "Ctrl+A", "All visible", "P", "Destroy plans")
+			keys("p", "Plan "+scope, "a", fmt.Sprintf("Review %d", n), "Esc", "Clear", "Space", "Toggle", "Ctrl+A", "All visible", "Ctrl+D", "Destroy plans")
 			return
 		}
 		action = "State"
@@ -500,7 +445,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			}
 		}
 		pairs := []string{"Enter", action, "Space", "Select", "p", plan, "a", "Review", "Ctrl+W", "Reload"}
-		if c.top == 0 || c.w < 80 {
+		if c.w < 110 {
 			pairs = append(pairs, "1", "Explorer")
 		}
 		keys(append(pairs, "Ctrl+A", "All visible", "d", "Destroy", "r", "Refresh")...)

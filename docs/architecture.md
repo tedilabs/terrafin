@@ -2,16 +2,17 @@
 
 [Product](design.md) · [Terminal](tui.md) · [Decisions](adr/README.md) · [Verification](verification.md)
 
-The core keeps working after a terminal closes. Two sessions addressing the
-same state must wait their turn even when they use different checkouts.
+One daemon owns every run for a local OS user and state directory. It keeps
+working when terminals disconnect. Two jobs addressing the same state must
+wait their turn even when submitted from different checkouts.
 
 ```text
- Terminal A  /  Session 7f21 ─┐
+ Terminal A  /  infra/apps   ─┐
                               ├─ Unix socket ─ Go core
- Terminal B  /  Session b034 ─┘                   │
+ Terminal B  /  --resume     ─┘                   │
                                    ┌──────────────┼───────────────┐
                                 SQLite        Scheduler     Private files
-                            sessions, logs        │         plans, recovery
+                              runs, events        │         plans, recovery
                                      ┌────────────┴────────────┐
                                terraform (dev)          terraform (prod)
                                      │                         │
@@ -22,41 +23,46 @@ same state must wait their turn even when they use different checkouts.
 
 | Component | Owns |
 | --- | --- |
-| CLI and TUI | Options, session selection, focus, filters, target inspection and confirmation |
-| Core | Project discovery, session control, deduplication, history and event delivery |
-| Scheduler | Group expansion, per-session capacity, project and state exclusion, cancellation |
+| CLI and TUI | Options, focus, filters, target inspection and confirmation |
+| Core | Per-connection discovery, request deduplication, shared history and event delivery |
+| Scheduler | Group expansion, daemon-wide capacity, project and state exclusion, cancellation |
 | Terraform runner | Backend preflight, isolated input, CLI invocation, output parsing and recovery files |
 
 One Go executable runs the TUI and core as separate processes.
-[ADR 0003](adr/0003-session-daemon.md) describes the versioned local
-protocol. The daemon grants one controller per session and deduplicates
-submissions by session and request ID. It resolves plan IDs to private files
-it owns. The client cannot supply a plan path or arbitrary shell command.
+[ADR 0003](adr/0003-session-daemon.md) describes the local process boundary.
+[ADR 0008](adr/0008-shared-runs.md) defines the shared queue and version 2
+protocol. The daemon deduplicates submissions by request ID and intent.
+It resolves run IDs to private plan files. A client cannot supply a plan
+path or arbitrary shell command.
 
-## Session lifetime
+## Terminal and daemon lifetime
 
-1. Save the root, non-secret settings and session ID on startup. Two clients
-   in the same folder still get independent sessions.
-2. Use the submitting terminal's environment only for its jobs. Never give
-   one session another's credentials. Keep raw environment and `TF_VAR_*`
-   out of SQLite and logs. Reauthenticate and review after credential failure.
-3. On detach keep navigation context, discard unsubmitted confirmation input,
-   and continue approved and queued work.
-4. Resume from a snapshot. Poll with the current session and revision
-   to skip unchanged snapshots. Page through events separately, up to
-   500 after a sequence number. History stays available if the root is
-   missing. New requests use the new terminal's credentials. Changed
-   execution inputs require a new plan.
-5. After 30 idle seconds with no clients, work or pending reviews, the
-   daemon exits. The next invocation reopens the database. Approval
-   details live only in memory.
+1. The first terminal sets the initial run limit, defaulting to 10 across
+   all projects. Other terminals adopt the effective limit. A confirmed
+   `:parallel N` compares the previous value before changing it for everyone.
+2. Each connection gets its own catalog, workspace discovery, inspection
+   records and environment. `--resume` starts with an empty catalog. Opening
+   a log never loads a checkout. Explicitly opening a recorded target reads
+   the checkout and reloads its workspaces for the acting connection.
+3. Submit jobs with the caller's execution inputs. Keep the raw environment
+   and `TF_VAR_*` values out of SQLite and logs. On detach discard local
+   navigation, inspection rights and unfinished confirmations. Queued and
+   running work retains the inputs it needs to finish.
+4. A snapshot includes all open work, the retained total and any requested
+   archive page. Filter and sort archived results before paging. The TUI
+   requests 200 more at a time and can pin the run being read. Poll with
+   the current generation and query to skip unchanged snapshots. Request
+   up to 500 log events after the last sequence number independently.
+5. After 30 idle seconds with no clients, jobs or pending reviews, the
+   daemon exits. The next invocation reopens history, reconciles interrupted
+   work and applies overdue archive transitions before the first snapshot.
 
 ## Scheduling example
 
-`network/prod` maps to the same object in sessions A and B. `network/dev`
+`network/prod` maps to the same object in terminals A and B. `network/dev`
 maps to a different object.
 
-| Step | Session A | Session B |
+| Step | Terminal A | Terminal B |
 | --- | --- | --- |
 | 1 | Start `dev` and `prod` plans together | Queue a second `prod` plan |
 | 2 | Release the `prod` slot for review | Start the waiting plan |
@@ -109,7 +115,7 @@ selected by the staged `.terraform.lock.hcl`.
 
 This lock coordinates Terrafin jobs in one daemon. It cannot protect
 against another program writing the same cache. State locks and the
-per-session run limit apply independently.
+shared run limit apply independently.
 
 ## Plans and approvals
 
@@ -128,11 +134,15 @@ Build [an argument vector](https://pkg.go.dev/os/exec), isolating externally
 injected CLI arguments, workspace and data directory settings and debugging
 flags. Supply validated `-target` or `-replace` only at planning time.
 
-[A review](adr/0005-saved-plan-review.md) binds the session, physical state,
-saved plan digest, source, execution environment, CLI version, action and
-targets. These checks do not pin the contents of an executable or guarantee
-that external resources remain unchanged. Terraform can reject a stale plan.
-Terrafin never substitutes a new plan during apply.
+[Approval](adr/0005-saved-plan-review.md) requires inspection of the same run
+revision by this connection. Before enqueueing the group, validate the
+acting terminal's credentials and execution inputs, the source and the
+saved plans. Recheck the selection under the scheduler lock. One stale
+member rejects the whole group. Consume reviews and record all accepted
+jobs in one transaction. Repeat execution checks as each job starts.
+These checks do not pin executable contents or guarantee that external
+resources remain unchanged. Terraform can reject a stale plan. Terrafin
+never substitutes a new plan during apply.
 
 ## Cancellation and interrupted work
 
@@ -149,7 +159,9 @@ A plan releases its slot when it is clean, ends in an error or enters
 `review`. Approval consumes it (`used`) and creates a separate queued run.
 A review can instead end as `stale`, `expired` or `canceled`.
 
-- Remove queued jobs before spawning. Canceling an unapproved plan discards it.
+- Bind cancellation to run ID, revision and expected status. A queued job
+  that started during confirmation requires another decision. Remove queued
+  jobs before spawning. Canceling an unapproved plan discards it.
 - Send one `SIGINT` to the selected Terraform process. Drain output and wait
   for exit before releasing capacity. A repeated key must not force a second signal.
   Preserve success if the process already finished.
@@ -188,15 +200,32 @@ A review can instead end as `stale`, `expired` or `canceled`.
 - [Remote unlock](adr/0004-remote-unlock.md) is a separate, audited, manual action.
   Keep state upload recovery open even after releasing a stale lock.
 
+## Archive and retention
+
+A run settles when execution and any required operator decision have ended.
+Record the finish and settlement times separately. A review settles when
+consumed, discarded, invalidated or expired. An uncertain write waits for
+explicit reconciliation. The daemon archives each eligible run once at its
+scheduled time, even if it discovers that deadline after a restart. The
+original result stays searchable. A client cannot act on a run past its
+deadline, including between daemon ticks.
+
+Archive delay and log retention come from the submitting terminal. An
+archive delay of `0s` disables automatic archiving. Retention still applies.
+The daemon removes a group and its linked retries, plans and applies only
+after **every** linked run has settled and passed its own retention period.
+IDs survive gaps in history. Recovery files have an independent lifetime.
+
 ## Storage
 
 | Path under `~/.local/state/terrafin/` | Contents | Lifetime |
 | --- | --- | --- |
-| `terrafin.db` | Sessions, targets, groups, attempts and sanitized events | 30 days since last activity by default. Protect attached, busy and unresolved sessions |
+| `terrafin.db` | Shared runs, groups, targets, links and sanitized events | 30 days after settlement by default, subject to the linked history rule |
+| `terrafin-v1-*.db` | Private backup made when upgrading a session database | Outside automatic retention. Protect it until rollback is no longer needed |
 | `inventory.db` | [Workspace inventories and encrypted details](adr/0007-state-cache.md), key fingerprint and encryption counter | Disposable, one revision per physical state |
-| `work/<session-id>-<run-id>/` | `source/`, `data/`, optional `plugin-cache/` and saved `plan.tfplan` when present | Uses the original review run ID through apply. Disposed after use or expiry unless recovery needs it |
+| `work/run-<run-id>/` | `source/`, `data/`, optional `plugin-cache/` and saved `plan.tfplan` when present | Uses the original review run ID through apply. Disposed after use or expiry unless recovery needs it |
 | `work/run-*/` | Temporary copies for discovery | Removed after lookup |
-| `recovery/backup-*/before.tfstate` | State before a move or forget, plus a CLI backup where applicable | Retained separately from session history |
+| `recovery/backup-*/before.tfstate` | State before a move or forget, plus a CLI backup where applicable | Retained separately from run history |
 | `recovery/upload-*/errored.tfstate` | State rescued after a failed upload | Retained until the operator verifies recovery and removes the file |
 
 The state directory requires owner-only access (`0700`). An
@@ -219,3 +248,27 @@ queued jobs and continues draining running processes. History may be incomplete.
 On a failed upload, rescue the recovery file before removing its directory.
 Preserve that directory if rescue fails. Show the location, result and target.
 Never push state or release a lock as an automatic recovery step.
+
+## Upgrading from sessions
+
+1. Finish pending reviews and jobs in the old version. Detach each terminal
+   with `q` and allow about 30 idle seconds for the old daemon to exit.
+   An incompatible client refuses to attach. Leave the socket and running
+   daemon in place while work is active.
+2. Start the new binary with `terrafin --resume` to check history without
+   scanning projects. Under the exclusive daemon lock, Terrafin creates a
+   private [SQLite backup](https://www.sqlite.org/lang_vacuum.html#vacuum_with_an_into_clause)
+   at `~/.local/state/terrafin/terrafin-v1-*.db` including committed WAL
+   changes. Allow disk space for a second copy and the migration transaction.
+3. The migration assigns unique IDs in submission order, remaps groups,
+   retries, applies and event ownership, and verifies references and row
+   counts before committing schema version 2. Old IDs in log text remain
+   unchanged. Imported runs retain their origin IDs and any existing
+   `work/<session-id>-<run-id>/` paths. Finished history keeps its original
+   retention clock. The first new daemon supplies the archive delay.
+4. Check OPEN and ARCHIVED with `5` and `6`. If a conversion fails, the
+   transaction rolls back and the daemon refuses new work. Preserve the
+   database, sidecars, backup and recovery files for diagnosis. The old
+   binary cannot read version 2. Restoring an older copy loses later
+   history. Reconcile any activity since conversion before considering a
+   rollback, with both versions stopped.

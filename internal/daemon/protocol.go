@@ -1,4 +1,4 @@
-// Package daemon connects the terminal and the local session owner.
+// Package daemon connects the terminal and the shared run scheduler.
 package daemon
 
 import (
@@ -13,47 +13,45 @@ import (
 	"github.com/tedilabs/terrafin/internal/core"
 )
 
-const protocol = 1
+const protocol = 2
 
 type Operation string
 
 const (
-	Start    Operation = "start"
-	Attach   Operation = "attach"
-	Claim    Operation = "claim"
-	Recent   Operation = "recent"
-	Snapshot Operation = "snapshot"
-	Events   Operation = "events"
-	Navigate Operation = "navigate"
-	SetLimit Operation = "set-max-parallel"
-	Rescan   Operation = "rescan"
-	Load     Operation = "load"
-	Submit   Operation = "submit"
-	Inspect  Operation = "inspect"
-	Approve  Operation = "approve"
-	Cancel   Operation = "cancel"
-	Resolve  Operation = "resolve"
+	Start      Operation = "start"
+	OpenTarget Operation = "open-target"
+	Snapshot   Operation = "snapshot"
+	Events     Operation = "events"
+	SetLimit   Operation = "set-max-parallel"
+	Rescan     Operation = "rescan"
+	Load       Operation = "load"
+	Submit     Operation = "submit"
+	Inspect    Operation = "inspect"
+	Approve    Operation = "approve"
+	Cancel     Operation = "cancel"
+	Resolve    Operation = "resolve"
 )
 
 type Request struct {
-	Op                     Operation
-	Root, Warning, Session string
-	All                    bool
-	ViewOnly               bool
-	Settings               config.Settings
-	Run                    int
-	ExpectedStatus         core.Status
-	After                  int64
-	Known                  core.Revision
-	Navigation             core.Navigation
-	Batch                  core.Batch
-	Approval               core.Approval
-	Confirmation           string
+	Op             Operation
+	Root, Warning  string
+	All            bool
+	Archive        core.ArchiveQuery
+	Settings       config.Settings
+	Run            int
+	ExpectedStatus core.Status
+	After          int64
+	Known          core.Revision
+	RunRevision    uint64
+	ExpectedLimit  int
+	Batch          core.Batch
+	Approval       core.Approval
+	Confirmation   string
 }
 
 type Response struct {
 	Snapshot core.Snapshot
-	Sessions []core.Summary
+	Blocked  *core.Blocked
 	Events   []core.Event
 	IDs      []int
 	Details  core.Details
@@ -64,6 +62,9 @@ type Client struct{ rpc *rpc.Client }
 func (c *Client) Call(r Request) (Response, error) {
 	var out Response
 	err := c.rpc.Call("Core.Do", r, &out)
+	if err == nil && out.Blocked != nil {
+		err = out.Blocked
+	}
 	return out, err
 }
 func (c *Client) Close() error { return c.rpc.Close() }
@@ -101,25 +102,22 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 	if a == nil {
 		return errors.New("missing handshake")
 	}
+	defer func() {
+		if errors.As(err, &out.Blocked) {
+			err = nil
+		}
+	}()
 	switch r.Op {
 	case Start:
 		err = a.Start(h.ctx, r.Root, r.Warning, r.All, r.Settings)
-	case Attach:
-		err = a.Attach(r.Session, r.ViewOnly)
-	case Claim:
-		if err = a.Claim(r.Session); err == nil {
-			out.Snapshot, err = a.Snapshot("")
-		}
-	case Recent:
-		out.Sessions = a.Recent()
+	case OpenTarget:
+		err = a.OpenTarget(h.ctx, r.Run, r.RunRevision)
 	case Snapshot:
-		out.Snapshot, err = a.SnapshotSince(r.Session, r.Known)
+		out.Snapshot, err = a.SnapshotSince(r.Known, r.Archive)
 	case Events:
-		out.Events, err = a.Events(r.Session, r.Run, r.After)
-	case Navigate:
-		err = a.Navigate(r.Navigation)
+		out.Events, err = a.Events(r.Run, r.After)
 	case SetLimit:
-		err = a.SetMaxParallel(r.Settings.MaxParallel)
+		err = a.SetMaxParallel(r.ExpectedLimit, r.Settings.MaxParallel)
 	case Rescan:
 		err = a.Rescan(h.ctx)
 	case Load:
@@ -129,11 +127,11 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 	case Inspect:
 		out.Details, err = a.Inspect(r.Run)
 	case Approve:
-		out.IDs, err = a.Approve(r.Approval)
+		out.IDs, err = a.Approve(h.ctx, r.Approval)
 	case Cancel:
-		err = a.Cancel(r.Run, r.ExpectedStatus)
+		err = a.Cancel(r.Run, r.ExpectedStatus, r.RunRevision)
 	case Resolve:
-		err = a.Resolve(r.Run, r.Confirmation)
+		err = a.Resolve(r.Run, r.RunRevision, r.Confirmation)
 	default:
 		err = errors.New("unknown request")
 	}

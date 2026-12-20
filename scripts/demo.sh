@@ -21,14 +21,12 @@ if [ -z "${DEMO:-}" ]; then
         echo 'zones = ["east", "west"]' >"$dir/stage.tfvars"
         echo 'zones = ["east", "west", "central"]' >"$dir/prod.tfvars"
     done
-    set -- --all
 else
     demo="$DEMO"
     if [ ! -d "$demo/home" ] || [ ! -d "$demo/harbor/api" ]; then
-        echo "No demo found at $demo. Use make demo for a fresh session." >&2
+        echo "No demo found at $demo. Use make demo for a fresh sandbox." >&2
         exit 1
     fi
-    set -- --resume
 fi
 cd "$demo/harbor"
 demo_exec() {
@@ -56,4 +54,4 @@ if [ -z "${DEMO:-}" ]; then
     seed_api stage
     seed_api prod -var-file=stage.tfvars
 fi
-demo_exec "$bin" "$@"
+demo_exec "$bin" --all

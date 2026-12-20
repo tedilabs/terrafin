@@ -2,6 +2,7 @@ package tui
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -14,8 +15,13 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
+const (
+	destroyPlanKey = '\x04' // Ctrl+D
+	unlockKey      = '\x15' // Ctrl+U
+)
+
 var actions = map[rune]tf.Action{
-	'p': tf.Plan, 'a': tf.Plan, 'd': tf.Destroy, 'P': tf.Destroy, 'r': tf.Refresh,
+	'p': tf.Plan, 'a': tf.Plan, 'd': tf.Destroy, destroyPlanKey: tf.Destroy, 'r': tf.Refresh,
 	'i': tf.Init, 'u': tf.Upgrade, 'f': tf.Format, 'v': tf.Validate,
 }
 
@@ -55,7 +61,7 @@ func (m *model) selection() []row {
 }
 
 func (m *model) action(e *tcell.EventKey) bool {
-	if m.picker || m.history != "" || m.focus == preview || m.view == sessions {
+	if m.focus == preview {
 		return false
 	}
 	k, ch := e.Key(), e.Rune()
@@ -80,7 +86,16 @@ func (m *model) action(e *tcell.EventKey) bool {
 		}
 		return true
 	}
-	if k != tcell.KeyRune {
+	switch k {
+	case tcell.KeyCtrlD:
+		ch = destroyPlanKey
+	case tcell.KeyCtrlU:
+		ch = unlockKey
+	case tcell.KeyRune:
+		if ch == destroyPlanKey || ch == unlockKey {
+			return false
+		}
+	default:
 		return false
 	}
 	if m.view == runs && m.focus == list {
@@ -89,7 +104,7 @@ func (m *model) action(e *tcell.EventKey) bool {
 		}
 		return false
 	}
-	if len(m.marked) > 0 && (actions[ch] != "" || strings.ContainsRune("sXUDmR", ch)) && len(m.selection()) == 0 {
+	if len(m.marked) > 0 && (actions[ch] != "" || strings.ContainsRune("sxme", ch) || ch == unlockKey) && len(m.selection()) == 0 {
 		m.notice("Selection changed · Esc to clear and select again")
 		return true
 	}
@@ -102,9 +117,6 @@ func (m *model) action(e *tcell.EventKey) bool {
 	}
 	if m.view == stateView && m.focus == list {
 		m.notice("Whole-project or workspace action · return to Workspaces first")
-		return true
-	}
-	if !m.writable() {
 		return true
 	}
 	rows := m.selection()
@@ -172,7 +184,7 @@ func (m *model) expandProjects(projects []row, action tf.Action, review bool) {
 			for _, r := range projects {
 				m.expanded[r.project.Path] = true
 
-				items := m.snap.Session.Workspaces[r.project.Path]
+				items := m.snap.Workspaces[r.project.Path]
 				if len(items) == 0 {
 					m.message("No workspaces", r.project.Path+"\nNo runs started.")
 					return
@@ -205,7 +217,7 @@ func (m *model) target(j tf.Job) string {
 	if t.VarFile != "" {
 		s += "  ·  " + t.VarFile
 	}
-	if p, ok := m.snap.Session.Project(t.Root); ok && p.Candidate {
+	if p, ok := m.snap.Project(t.Root); ok && p.Candidate {
 		s += "  ·  confirm local root"
 	}
 	s += "\n    " + t.Root
@@ -234,7 +246,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	for _, j := range jobs {
 		r := reviewItem{job: j}
 		note := "new plan"
-		if p, ok := m.snap.Session.Project(j.Target.Root); ok && p.Candidate {
+		if p, ok := m.snap.Project(j.Target.Root); ok && p.Candidate {
 			candidate = true
 		}
 		if all && m.view == workspaces && m.filter != "" && (m.root != j.Target.Root || !strings.Contains(strings.ToLower(j.Target.Workspace+" "+j.Target.ServerName), strings.ToLower(m.filter))) {
@@ -260,7 +272,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 			lastRoot = t.Root
 			roots++
 			header := t.Root + "  ·  " + t.Backend
-			if p, ok := m.snap.Session.Project(lastRoot); ok && p.Candidate {
+			if p, ok := m.snap.Project(lastRoot); ok && p.Candidate {
 				header += "  ·  confirm local root"
 			}
 			lines = append(lines, header)
@@ -357,7 +369,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 }
 
 func (m *model) match(j tf.Job) int {
-	runs := m.snap.Session.Runs
+	runs := m.snap.Runs
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := runs[i]
 		if r.Job.Target == j.Target && r.Job.Action == j.Action && slices.Equal(r.Job.Addresses, j.Addresses) && !r.Commit {
@@ -386,12 +398,6 @@ func (m *model) maintenance(jobs []tf.Job) {
 }
 
 func (m *model) submit(b core.Batch, done func([]int)) {
-	for _, job := range b.Jobs {
-		if job.Action == tf.Delete && !m.snap.ChecksOutputs {
-			m.notice("Older daemon cannot check outputs · workspace deletion disabled")
-			return
-		}
-	}
 	b.Request = rand.Text()
 	m.dispatch(d.Request{Op: d.Submit, Batch: b}, done)
 }
@@ -405,12 +411,24 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 		}
 		m.dialog = nil
 		if err != nil {
-			m.message("Could not start", err.Error())
+			var blocked *core.Blocked
+			if errors.As(err, &blocked) {
+				m.confirm("Run blocked", blocked.Error(), fmt.Sprintf("Inspect #%d", blocked.ID), false, func(string) {
+					m.dialog = nil
+					m.jumpRun = blocked.ID
+					m.switchTo(runs)
+				})
+				m.dialog.focused = true
+			} else {
+				m.message("Could not start", err.Error())
+			}
+			m.refresh()
 			return
 		}
 		if len(out.IDs) == 0 {
 			return
 		}
+		m.quick = openRuns
 		m.jumpRun = out.IDs[0]
 		m.cursor[runs] = strconv.Itoa(m.jumpRun)
 		m.switchTo(runs)
@@ -421,20 +439,25 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 }
 
 func (m *model) runAction(r *core.Run, ch rune) bool {
-	if ch != 'c' && ch != 'a' && ch != 'r' && ch != '!' && ch != 'U' {
+	if ch != 'c' && ch != 'a' && ch != 'r' && ch != '!' && ch != unlockKey {
 		return false
 	}
-	if !m.writable() {
+	if !r.Open() {
+		m.notice("Archived runs are read-only · 3 Log")
+		return true
+	}
+	if (ch == 'r' || ch == unlockKey) && !r.Unresolved && (r.Status == core.Failed || r.Status == core.Canceled || r.Status == core.Interrupted) && m.needsLoad(r) {
+		m.openRecorded(r, func() { m.runAction(r, ch) })
 		return true
 	}
 	switch ch {
-	case 'U':
+	case unlockKey:
 		t := r.Job.Target
 		if r.Status != core.Failed || r.LockID == "" || t.Backend != "s3" {
-			m.notice("Select a failed S3 lock attempt or use U on one workspace")
+			m.notice("Select a failed S3 lock attempt or use Ctrl+U on one workspace")
 			return true
 		}
-		if !slices.Contains(m.snap.Session.Workspaces[t.Root], t) {
+		if !slices.Contains(m.snap.Workspaces[t.Root], t) {
 			m.notice("Workspace changed · Ctrl+W to reload before reviewing a lock")
 			return true
 		}
@@ -449,7 +472,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 			return true
 		}
 		var items []reviewItem
-		for _, other := range m.snap.Session.Runs {
+		for _, other := range m.snap.Runs {
 			if other.Group == r.Group {
 				items = append(items, reviewItem{id: other.ID, job: other.Job})
 			}
@@ -477,13 +500,9 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 			m.notice("This run has finished")
 			return true
 		}
-		if !m.snap.ChecksCancel && r.Status.Active() {
-			title = "Cancel run"
-			body = "Older daemon · if status changes, cancellation may interrupt a running job or discard a finished review."
-		}
 		m.confirm(title, fmt.Sprintf("#%d  %s  ·  %s\n%s\n\n%s", r.ID, r.Action, r.Status, body, m.target(r.Job)), title, true, func(string) {
 			m.dialog = nil
-			m.send(d.Request{Op: d.Cancel, Run: r.ID, ExpectedStatus: r.Status}, func(_ d.Response, err error) {
+			m.send(d.Request{Op: d.Cancel, Run: r.ID, ExpectedStatus: r.Status, RunRevision: r.Revision}, func(_ d.Response, err error) {
 				if err != nil {
 					m.warn(err)
 					return
@@ -499,7 +518,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 		}
 		m.confirm("Resolve interrupted work", m.target(r.Job)+"\n\n"+r.Result+"\n"+r.Recovery+"\n\nCheck Terraform processes, backend locks and the latest state. Confirm only after reconciling any failed upload. No command will run.", "Mark checked", true, func(answer string) {
 			m.dialog = nil
-			m.send(d.Request{Op: d.Resolve, Run: r.ID, Confirmation: answer}, func(_ d.Response, err error) {
+			m.send(d.Request{Op: d.Resolve, Run: r.ID, RunRevision: r.Revision, Confirmation: answer}, func(_ d.Response, err error) {
 				if err != nil {
 					m.warn(err)
 					return
@@ -518,7 +537,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 			return true
 		}
 		if r.Job.Action == tf.Unlock {
-			m.notice("Use U on the workspace to inspect its current lock")
+			m.notice("Use Ctrl+U on the workspace to inspect its current lock")
 			return true
 		}
 		if r.Status != core.Failed && r.Status != core.Canceled && r.Status != core.Interrupted {
@@ -526,11 +545,11 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 			return true
 		}
 		body := fmt.Sprintf("#%d  %s", r.ID, r.Job.Action)
-		if retry := m.runList.retries[r.ID]; retry != nil {
-			body += "  ·  Latest " + retryLabel(retry)
+		if retry := m.retryLabel(r.ID); retry != "" {
+			body += "  ·  Latest " + retry
 		}
 		pending := 0
-		for _, run := range m.snap.Session.Runs {
+		for _, run := range m.snap.Runs {
 			if run.Status == core.Pending && !run.Job.Action.IsState() && run.Job.Target.Root == r.Job.Target.Root {
 				pending++
 			}
@@ -540,7 +559,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 		}
 		body += "\n\n" + m.target(r.Job) + "\n\nA new attempt will be recorded. Writes to state require a new review."
 		m.confirm("Retry run", body, "Retry", r.Job.Action.Project(), func(string) {
-			m.submit(core.Batch{Confirmed: true, Retry: r.ID, Jobs: []tf.Job{r.Job}}, nil)
+			m.submit(core.Batch{Confirmed: true, Retry: r.ID, RetryRevision: r.Revision, Jobs: []tf.Job{r.Job}}, nil)
 		})
 	}
 	return true

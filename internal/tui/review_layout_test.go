@@ -14,10 +14,10 @@ func TestMixedReviewKeepsPendingSelection(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	m := sample()
 	file := "production-west-europe-search-long-name-01.tfvars"
-	m.snap.Session.Workspaces[m.root][1].VarFile = file
+	m.snap.Workspaces[m.root][1].VarFile = file
 	addPlans(m, tf.Plan, 4)
-	m.snap.Session.Runs[0].Status = core.Clean
-	m.snap.Session.Runs[2].Status = core.Failed
+	m.snap.Runs[0].Status = core.Clean
+	m.snap.Runs[2].Status = core.Failed
 	m.view = runs
 	m.cursor[runs] = "1"
 	typeText(m, "a")
@@ -53,11 +53,12 @@ func TestMixedReviewKeepsPendingSelection(t *testing.T) {
 func TestReviewKeepsTheTargetBesideItsTable(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	m := sample()
-	m.snap.Session.Workspaces[m.root][3].VarFile = "stage.tfvars"
+	m.snap.Workspaces[m.root][3].VarFile = "stage.tfvars"
 	addPlans(m, tf.Plan, 4)
-	m.snap.Session.Runs[3].Counts = tf.Counts{Add: 1, Remove: 2, Forget: 3}
+	m.snap.Runs[3].Counts = tf.Counts{Add: 1, Remove: 2, Forget: 3}
 	m.view = runs
-	typeText(m, "aG")
+	typeText(m, "a")
+	press(m, tcell.KeyEnd)
 	item := &m.dialog.review.items[3]
 	item.seen, item.included = true, true
 	for _, size := range [][2]int{{48, 14}, {80, 24}, {124, 40}} {
@@ -105,7 +106,7 @@ func TestReviewWarnsAboutAnExpiredInclusionBeforeApproval(t *testing.T) {
 		item := &m.dialog.review.items[i]
 		item.seen, item.included = true, true
 	}
-	m.snap.Session.Runs[0].Expires = m.now.Add(-time.Second)
+	m.snap.Runs[0].Expires = m.now.Add(-time.Second)
 	v := render(t, m, 80, 24)
 	if !strings.Contains(v, "Remove unavailable") || strings.Contains(v, "Tab Review") || strings.Contains(v, "-1s") {
 		t.Fatal(v)

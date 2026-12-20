@@ -20,13 +20,9 @@ func sample() *model {
 	m.root = "/infra/network"
 	m.expanded[m.root] = true
 	m.view = workspaces
-	m.snap.SupportsInventory = true
-	m.snap.SupportsLiveLimit = true
-	m.snap.ChecksOutputs = true
-	m.snap.ChecksCancel = true
-	s := &m.snap.Session
+	s := &m.snap
 	s.Settings.MaxParallel = 10
-	s.ID = "abcd1234dead"
+
 	s.Catalog = project.Catalog{Root: "/infra", Projects: []project.Project{{Path: m.root, Name: "network", Kind: "local"}, {Path: "/infra/서울", Name: "서울", Kind: "s3"}}}
 	s.Workspaces = map[string][]tf.Target{}
 	for _, ws := range []string{"default", "dev", "prod", "stage"} {
@@ -37,7 +33,7 @@ func sample() *model {
 		switch r.Op {
 		case d.Snapshot:
 			reply(d.Response{Snapshot: m.snap}, nil)
-		case d.Events, d.Recent:
+		case d.Events:
 			reply(d.Response{}, nil)
 		default:
 			panic("unexpected request: " + string(r.Op))
@@ -151,7 +147,7 @@ func TestParallelCommand(t *testing.T) {
 		t.Fatal("limit editor did not show the current value")
 	}
 	typeText(m, "12")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "queued runs") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "higher shared limit") {
 		t.Fatal(v)
 	}
 	press(m, tcell.KeyEsc)
@@ -167,6 +163,9 @@ func TestParallelCommand(t *testing.T) {
 	var limit int
 	m.send = func(r d.Request, accept func(d.Response, error)) {
 		if r.Op == d.SetLimit {
+			if r.ExpectedLimit != 10 {
+				t.Fatal("missing expected limit")
+			}
 			limit = r.Settings.MaxParallel
 			accept(d.Response{}, nil)
 			return
@@ -175,9 +174,14 @@ func TestParallelCommand(t *testing.T) {
 	}
 	m.filter = "prod"
 	typeText(m, ":parallel 6")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "running jobs") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "lower shared limit") {
 		t.Fatal(v)
 	}
+	press(m, tcell.KeyEnter)
+	if limit != 0 || m.dialog == nil || !strings.Contains(render(t, m, 80, 24), "All terminals") {
+		t.Fatal("a change requires explicit confirmation")
+	}
+	press(m, tcell.KeyTab)
 	press(m, tcell.KeyEnter)
 	if limit != 6 || m.input != nil || m.view != runs || !m.timeline || m.filter != "prod" {
 		t.Fatal("changing the run limit lost the current view")
@@ -189,29 +193,12 @@ func TestParallelCommand(t *testing.T) {
 	}
 }
 
-func TestParallelCommandRequiresControl(t *testing.T) {
-	m := sample()
-	m.snap.ReadOnly = true
-	typeText(m, ":parallel 2")
-	press(m, tcell.KeyEnter)
-	if !strings.Contains(m.banner, "Read only") {
-		t.Fatal(m.banner)
-	}
-	m.snap.ReadOnly = false
-	m.snap.SupportsLiveLimit = false
-	typeText(m, ":parallel 2")
-	press(m, tcell.KeyEnter)
-	if !strings.Contains(m.banner, "daemon") {
-		t.Fatal(m.banner)
-	}
-}
-
-func TestRunsHeaderSeparatesExecutingFromQueued(t *testing.T) {
+func TestStatusBarSeparatesExecutingFromQueued(t *testing.T) {
 	m := parallelSample()
-	r := m.snap.Session.Runs[0]
+	r := m.snap.Runs[0]
 	r.ID, r.Status = 6, core.Failed
-	m.snap.Session.Runs = append(m.snap.Session.Runs, r)
-	header, _, _ := strings.Cut(render(t, m, 80, 24), "\n")
+	m.snap.Runs = append(m.snap.Runs, r)
+	header := strings.Split(render(t, m, 80, 24), "\n")[23]
 	for _, label := range []string{"2 running", "1 queued", "1 failed", ":parallel 10"} {
 		if !strings.Contains(header, label) {
 			t.Fatal(header)
@@ -223,7 +210,7 @@ func TestFollowAndStableSelection(t *testing.T) {
 	m := sample()
 	m.view = runs
 	for i := 0; i < 2; i++ {
-		m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: i + 1, Job: tf.Job{Target: m.snap.Session.Workspaces[m.root][i]}, Action: tf.Plan, Status: core.Running, Started: time.Now()})
+		m.snap.Runs = append(m.snap.Runs, core.Run{ID: i + 1, Job: tf.Job{Target: m.snap.Workspaces[m.root][i]}, Action: tf.Plan, Status: core.Running, Started: time.Now()})
 	}
 	render(t, m, 80, 24)
 	m.readLog()
@@ -234,12 +221,12 @@ func TestFollowAndStableSelection(t *testing.T) {
 	render(t, m, 80, 24)
 	press(m, tcell.KeyUp)
 	m.events = append(m.events, core.Event{Time: time.Now(), Line: "after"})
-	m.snap.Session.Runs = append(m.snap.Session.Runs, core.Run{ID: 3, Action: tf.Plan, Status: core.Queued})
+	m.snap.Runs = append(m.snap.Runs, core.Run{ID: 3, Action: tf.Plan, Status: core.Queued})
 	got := render(t, m, 80, 24)
-	if !strings.Contains(got, "1 new · G follow") || m.cursor[runs] != "2" {
+	if !strings.Contains(got, "1 new · End follow") || m.cursor[runs] != "2" {
 		t.Fatal(got)
 	}
-	typeText(m, "G")
+	press(m, tcell.KeyEnd)
 	if !m.follow {
 		t.Fatal("follow paused")
 	}
@@ -259,7 +246,7 @@ func TestWidthAndControl(t *testing.T) {
 }
 func TestFocusedProjectWinsAndFiltersCancel(t *testing.T) {
 	m := sample()
-	m.snap.Session.Workspaces["/infra/서울"] = nil
+	m.snap.Workspaces["/infra/서울"] = nil
 	m.cursor[workspaces] = "prod"
 	typeText(m, "/stage")
 	render(t, m, 80, 22)
@@ -280,7 +267,7 @@ func TestHelpCanScrollPastShortPreview(t *testing.T) {
 	m := sample()
 	typeText(m, "?")
 	render(t, m, 64, 16)
-	typeText(m, "G")
+	press(m, tcell.KeyEnd)
 	if got := render(t, m, 64, 16); !strings.Contains(got, "--resume") {
 		t.Fatal("cannot reach last page")
 	}
@@ -288,8 +275,8 @@ func TestHelpCanScrollPastShortPreview(t *testing.T) {
 func TestProjectPreviewAndShortcuts(t *testing.T) {
 	m := sample()
 	m.view = projects
-	m.snap.Session.Catalog.Projects[0].Preview = []string{"default", "dev", "prod", "stage"}
-	delete(m.snap.Session.Workspaces, m.root)
+	m.snap.Catalog.Projects[0].Preview = []string{"default", "dev", "prod", "stage"}
+	delete(m.snap.Workspaces, m.root)
 	for _, w := range []int{80, 118} {
 		view := render(t, m, w, 24)
 		for _, want := range []string{"network · 4 workspaces", "default, dev, prod, stage", "Enter Browse", "p Plan all 4"} {
@@ -314,14 +301,14 @@ func TestRunListFollowsTheLatestSnapshot(t *testing.T) {
 		t.Fatal(first)
 	}
 	next := m.snap
-	next.Session.Runs = slices.Clone(next.Session.Runs)
-	next.Session.Runs[2].Status = core.Succeeded
+	next.Runs = slices.Clone(next.Runs)
+	next.Runs[2].Status = core.Succeeded
 	m.setSnapshot(next)
 	if current, ok := m.current(false); !ok || current.run.ID != 2 {
 		t.Fatal("selected a hidden or superseded run")
 	}
 	m.filter = "succeeded"
-	if current, ok := m.current(false); !ok || current.run != &next.Session.Runs[2] || current.name != "network/prod" {
+	if current, ok := m.current(false); !ok || current.run != &next.Runs[2] || current.name != "network/prod" {
 		t.Fatal("run row holds a stale target")
 	}
 	m.filter = "g1"
@@ -334,8 +321,8 @@ func TestConditionalPollKeepsStreamingActiveRuns(t *testing.T) {
 	m.view = runs
 	addPlans(m, tf.Plan, 1)
 	s := m.snap
-	s.Revision = core.Revision{Session: s.Session.ID, Generation: 7}
-	s.Session.Runs[0].Status = core.Running
+	s.Revision = core.Revision{Generation: 7}
+	s.Runs[0].Status = core.Running
 	m.setSnapshot(s)
 	requests := 0
 	m.send = func(req d.Request, reply func(d.Response, error)) {
@@ -359,16 +346,16 @@ func TestConditionalPollKeepsStreamingActiveRuns(t *testing.T) {
 	}
 	next := s
 	next.Revision.Generation++
-	next.Session.Runs = slices.Clone(s.Session.Runs)
-	next.Session.Runs[0].Status = core.Succeeded
+	next.Runs = slices.Clone(s.Runs)
+	next.Runs[0].Status = core.Succeeded
 	m.setSnapshot(next)
 	m.refresh()
 	m.refresh()
-	if requests != 3 || m.snap.Session.ID == "" {
+	if requests != 3 || m.snap.Revision.Generation != 8 {
 		t.Fatal("idle run kept fetching events", requests)
 	}
 	m.setSnapshot(s)
-	if m.snap.Session.Runs[0].Status != core.Succeeded {
+	if m.snap.Runs[0].Status != core.Succeeded {
 		t.Fatal("late response undid a completed run")
 	}
 }
@@ -395,8 +382,8 @@ func TestWorkspaceCommandFromRunUsesThatTarget(t *testing.T) {
 	m := sample()
 	other := "/infra/서울"
 	ws := tf.Target{Root: other, Workspace: "qa", Backend: "s3", Key: "bucket/qa"}
-	m.snap.Session.Workspaces[other] = []tf.Target{{Root: other, Workspace: "default", Key: "bucket/default"}, ws}
-	m.snap.Session.Runs = []core.Run{{ID: 1, Job: tf.Job{Target: ws}, Status: core.Succeeded}}
+	m.snap.Workspaces[other] = []tf.Target{{Root: other, Workspace: "default", Key: "bucket/default"}, ws}
+	m.snap.Runs = []core.Run{{ID: 1, Job: tf.Job{Target: ws}, Status: core.Succeeded}}
 	m.view = runs
 	typeText(m, ":wo")
 	press(m, tcell.KeyEnter)
@@ -431,43 +418,12 @@ func TestPreviewDoesNotRunHiddenActions(t *testing.T) {
 	}
 }
 
-func TestResumeKeepsPickerSearchOutOfRunList(t *testing.T) {
-	m := sample()
-	saved := m.snap
-	saved.Session.Navigation = core.Navigation{View: runs, Project: m.root, Run: 4}
-	for i := 1; i <= 6; i++ {
-		saved.Session.Runs = append(saved.Session.Runs, core.Run{ID: i, Status: core.Succeeded})
-	}
-	m.snap = core.Snapshot{}
-	m.picker, m.view = true, sessions
-	m.recent = []core.Summary{{ID: saved.Session.ID, Root: "/infra"}}
-	m.send = func(req d.Request, reply func(d.Response, error)) {
-		switch req.Op {
-		case d.Attach:
-			if req.Session != saved.Session.ID {
-				t.Fatal("wrong session")
-			}
-		case d.Snapshot, d.Events:
-		default:
-			t.Fatal(req.Op)
-		}
-		reply(d.Response{Snapshot: saved}, nil)
-	}
-	typeText(m, "/abcd1234")
-	press(m, tcell.KeyEnter)
-	press(m, tcell.KeyEnter)
-	r, ok := m.current(false)
-	if !ok || m.view != runs || m.filter != "" || m.focus != list || len(m.rows(false)) != 6 || r.id != "4" {
-		t.Fatalf("restored %s filter %q, %d runs, selected %s", m.view, m.filter, len(m.rows(false)), r.id)
-	}
-}
-
 func TestReloadFollowsRunAcrossProjects(t *testing.T) {
 	for _, focus := range []pane{list, preview} {
 		m := sample()
 		ws := tf.Target{Root: "/infra/서울", Workspace: "qa", Backend: "s3", Key: "bucket/qa"}
-		m.snap.Session.Workspaces[ws.Root] = []tf.Target{{Root: ws.Root, Workspace: "default"}, ws}
-		m.snap.Session.Runs = []core.Run{{ID: 1, Job: tf.Job{Target: ws, Action: tf.Plan}, Status: core.Failed}}
+		m.snap.Workspaces[ws.Root] = []tf.Target{{Root: ws.Root, Workspace: "default"}, ws}
+		m.snap.Runs = []core.Run{{ID: 1, Job: tf.Job{Target: ws, Action: tf.Plan}, Status: core.Failed}}
 		m.view, m.focus = runs, focus
 		var loaded []string
 		other := m.send
@@ -490,9 +446,9 @@ func TestReloadFollowsRunAcrossProjects(t *testing.T) {
 func TestChangedInputsOfferReloadBeforeRetry(t *testing.T) {
 	m := sample()
 	m.view = runs
-	ws := m.snap.Session.Workspaces[m.root][1]
+	ws := m.snap.Workspaces[m.root][1]
 	ws.VarFile = "dev.tfvars"
-	m.snap.Session.Runs = []core.Run{{ID: 1, Action: tf.Plan, Job: tf.Job{Target: ws, Action: tf.Plan}, Status: core.Failed, ReloadInputs: true}}
+	m.snap.Runs = []core.Run{{ID: 1, Action: tf.Plan, Job: tf.Job{Target: ws, Action: tf.Plan}, Status: core.Failed, ReloadInputs: true}}
 	if view := render(t, m, 80, 24); !strings.Contains(view, "Reload inputs") || strings.Contains(view, "r Retry") {
 		t.Fatal(view)
 	}
@@ -511,7 +467,7 @@ func TestChangedInputsOfferReloadBeforeRetry(t *testing.T) {
 	var jobs []tf.Job
 	m.send = func(req d.Request, _ func(d.Response, error)) { jobs = req.Batch.Jobs }
 	typeText(m, "p")
-	if len(jobs) != 1 || jobs[0].Target.Workspace != "dev" || jobs[0].Target.VarFile != "" || m.snap.Session.Run(1).Job.Target.VarFile != "dev.tfvars" {
+	if len(jobs) != 1 || jobs[0].Target.Workspace != "dev" || jobs[0].Target.VarFile != "" || m.snap.Run(1).Job.Target.VarFile != "dev.tfvars" {
 		t.Fatal("expected a fresh plan without altering the historical target")
 	}
 }

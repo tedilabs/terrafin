@@ -13,12 +13,12 @@ import (
 
 func TestUnlockIsExplicitSingleTargetAndTimeLimited(t *testing.T) {
 	m := sample()
-	typeText(m, "U")
+	press(m, tcell.KeyCtrlU)
 	if m.dialog != nil {
 		t.Fatal("local unlock")
 	}
-	for i := range m.snap.Session.Workspaces[m.root] {
-		target := &m.snap.Session.Workspaces[m.root][i]
+	for i := range m.snap.Workspaces[m.root] {
+		target := &m.snap.Workspaces[m.root][i]
 		target.Backend = "s3"
 		target.Location = "s3://example/env:/" + target.Workspace + "/network"
 	}
@@ -27,7 +27,7 @@ func TestUnlockIsExplicitSingleTargetAndTimeLimited(t *testing.T) {
 		t.Fatal("bulk unlock")
 	}
 	press(m, tcell.KeyEsc)
-	typeText(m, "U")
+	press(m, tcell.KeyCtrlU)
 	if m.dialog == nil || !m.dialog.typing() {
 		t.Fatal("missing identifier prompt")
 	}
@@ -37,7 +37,7 @@ func TestUnlockIsExplicitSingleTargetAndTimeLimited(t *testing.T) {
 		t.Fatal("empty identifier accepted")
 	}
 	press(m, tcell.KeyEsc)
-	r := &core.Run{ID: 42, Job: tf.Job{Target: m.snap.Session.Workspaces[m.root][1], Action: tf.Unlock, Destination: "test-lock"}, Status: core.Pending, Expires: time.Now().Add(time.Minute)}
+	r := &core.Run{ID: 42, Job: tf.Job{Target: m.snap.Workspaces[m.root][1], Action: tf.Unlock, Destination: "test-lock"}, Status: core.Pending, Expires: time.Now().Add(time.Minute)}
 	info := core.Details{Challenge: "unlock network/dev", Body: "Lock ID: test-lock"}
 	m.stateConfirmation(r, info)
 	if got := render(t, m, 80, 24); !strings.Contains(got, "test-lock") || !strings.Contains(got, "Unlock network/dev") || !strings.Contains(got, "Writer stopped") {
@@ -76,7 +76,7 @@ func TestUnlockIsExplicitSingleTargetAndTimeLimited(t *testing.T) {
 
 func TestNoStaleStateActions(t *testing.T) {
 	m := sample()
-	m.state = stateTable{run: 4, target: m.snap.Session.Workspaces[m.root][1], resources: []tf.Resource{{Address: "terraform_data.example", Details: "safe"}}}
+	m.state = stateTable{run: 4, target: m.snap.Workspaces[m.root][1], resources: []tf.Resource{{Address: "terraform_data.example", Details: "safe"}}}
 	m.snap.StateReads = []int{4}
 	m.switchTo(stateView)
 	typeText(m, "m")
@@ -84,39 +84,25 @@ func TestNoStaleStateActions(t *testing.T) {
 		t.Fatal("expected destination input")
 	}
 	press(m, tcell.KeyEscape)
-	typeText(m, "R")
+	typeText(m, "e")
 	if m.dialog == nil || !strings.Contains(m.dialog.body, "terraform_data.example") || !strings.Contains(m.dialog.title, "replacement") {
 		t.Fatal("missing targeted replacement")
 	}
 	press(m, tcell.KeyEscape)
 	m.snap.StateReads = nil
 	m.observeState()
-	typeText(m, "D")
+	typeText(m, "x")
 	if m.dialog != nil || !m.state.stale || len(m.state.resources) != 0 {
 		t.Fatal("stale edit allowed")
-	}
-}
-
-func TestDeleteRequiresDaemonWithOutputChecks(t *testing.T) {
-	m := sample()
-	m.snap.ChecksOutputs = false
-	typeText(m, "jX")
-	if !strings.Contains(m.banner, "daemon") {
-		t.Fatal("old daemon offered an unsafe deletion")
-	}
-	addPlans(m, tf.Delete, 1)
-	m.stateConfirmation(m.snap.Session.Run(1), core.Details{Challenge: "dev"})
-	if m.dialog == nil || m.dialog.submit != nil {
-		t.Fatal("old deletion review can be submitted")
 	}
 }
 
 func TestEmptyStateShowsRecoveryKeys(t *testing.T) {
 	m := sample()
 	m.view = stateView
-	m.state.target = m.snap.Session.Workspaces[m.root][1]
+	m.state.target = m.snap.Workspaces[m.root][1]
 	v := render(t, m, 80, 24)
-	if !strings.Contains(v, "outputs") || !strings.Contains(v, "Esc Workspaces") || strings.Contains(v, "D Forget") || strings.Contains(v, "m Move") {
+	if !strings.Contains(v, "outputs") || !strings.Contains(v, "Esc Workspaces") || strings.Contains(v, "x Forget") || strings.Contains(v, "m Move") {
 		t.Fatal(v)
 	}
 	m.state.cache = "memory only"
@@ -130,19 +116,14 @@ func TestEmptyStateShowsRecoveryKeys(t *testing.T) {
 func TestWorkspaceDeletionControls(t *testing.T) {
 	m := sample()
 	render(t, m, 80, 24)
-	typeText(m, "X")
+	typeText(m, "x")
 	if m.dialog != nil {
 		t.Fatal("default deletion prompt")
 	}
-	m.snap.Session.Workspaces[m.root][1].Current = true
-	typeText(m, "jX")
+	m.snap.Workspaces[m.root][1].Current = true
+	typeText(m, "jx")
 	if m.dialog != nil {
 		t.Fatal("current deletion prompt")
-	}
-	m.snap.ReadOnly = true
-	typeText(m, "jX")
-	if m.dialog != nil {
-		t.Fatal("viewer could delete")
 	}
 }
 
@@ -152,7 +133,7 @@ func TestBackFromStateReviewKeepsItPending(t *testing.T) {
 		addPlans(m, tf.Forget, 2)
 		m.view = runs
 		m.cursor[runs] = "1"
-		run := m.snap.Session.Run(1)
+		run := m.snap.Run(1)
 		m.stateConfirmation(run, core.Details{Challenge: "forget network/default"})
 		m.send = func(r d.Request, _ func(d.Response, error)) {
 			t.Fatalf("unexpected request %s", r.Op)
@@ -175,7 +156,7 @@ func TestInvalidatedStateReviewClosesPrompt(t *testing.T) {
 	m := sample()
 	addPlans(m, tf.Move, 1)
 	m.view = runs
-	r := m.snap.Session.Run(1)
+	r := m.snap.Run(1)
 	m.stateConfirmation(r, core.Details{Challenge: "move network/default"})
 	r.Status = core.Stale
 	m.observeState()
@@ -187,17 +168,17 @@ func TestInvalidatedStateReviewClosesPrompt(t *testing.T) {
 func TestReviewReportedLockFromFailedRun(t *testing.T) {
 	m := sample()
 	m.view = runs
-	target := &m.snap.Session.Workspaces[m.root][1]
+	target := &m.snap.Workspaces[m.root][1]
 	target.Backend, target.Location = "s3", "s3://bucket/env:/dev/state"
 	const id = "12345678-1234-1234-1234-123456789abc"
 	run := core.Run{ID: 1, Job: tf.Job{Target: *target, Action: tf.Plan}, Status: core.Failed, LockID: id}
-	m.snap.Session.Runs = []core.Run{run}
+	m.snap.Runs = []core.Run{run}
 	if view := render(t, m, 80, 24); !strings.Contains(view, "U Review lock") {
 		t.Fatal("no recovery path on the failed run")
 	}
 	var sent []d.Request
 	m.send = func(req d.Request, _ func(d.Response, error)) { sent = append(sent, req) }
-	typeText(m, "U")
+	press(m, tcell.KeyCtrlU)
 	view := render(t, m, 80, 24)
 	for _, want := range []string{"run #1", id, target.Location} {
 		if !strings.Contains(view, want) {
@@ -219,7 +200,7 @@ func TestReviewReportedLockFromFailedRun(t *testing.T) {
 	}
 	m.dialog = nil
 	target.Location = "s3://new-bucket/test"
-	typeText(m, "U")
+	press(m, tcell.KeyCtrlU)
 	if m.dialog != nil || len(sent) != 1 {
 		t.Fatal("old lock offered for a changed target")
 	}

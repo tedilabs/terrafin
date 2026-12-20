@@ -16,6 +16,7 @@ import (
 type reviewItem struct {
 	job              tf.Job
 	id               int
+	revision         uint64
 	skip             string
 	seen, included   bool
 	challenge, typed string
@@ -49,8 +50,8 @@ func (m *model) compare(items []reviewItem) {
 }
 
 func (m *model) ready(item *reviewItem) bool {
-	r := m.snap.Session.Run(item.id)
-	return r != nil && r.Status == core.Pending && r.Expires.After(m.now) && r.Job.Target == item.job.Target
+	r := m.snap.Run(item.id)
+	return r != nil && r.Status == core.Pending && (!item.seen || item.revision == r.Revision) && r.Expires.After(m.now) && r.Job.Target == item.job.Target
 }
 
 // A pending plan can update outputs or state without any resource actions.
@@ -86,11 +87,15 @@ func (m *model) include(p *dialog, item *reviewItem) {
 		p.error = "Press Enter to inspect this plan first"
 		return
 	}
+	if r := m.snap.Run(item.id); m.needsLoad(r) {
+		m.openRecorded(r, func() { m.include(p, item) })
+		return
+	}
 	if item.challenge == "" {
 		item.included = true
 		return
 	}
-	r := m.snap.Session.Run(item.id)
+	r := m.snap.Run(item.id)
 	message := m.target(item.job) + "\n\n" + planImpact(r.Counts)
 	if r.Counts.Remove > 0 || item.job.Action == tf.Destroy {
 		message += "\n\nThis plan may permanently destroy objects."
@@ -116,8 +121,11 @@ func (m *model) inputWarning(r *core.Run) string {
 	if r.Job.SourceHash == "" {
 		return ""
 	}
-	for i := len(m.snap.Session.Runs) - 1; i >= r.ID; i-- {
-		next := &m.snap.Session.Runs[i]
+	for i := len(m.snap.Runs) - 1; i >= 0; i-- {
+		next := &m.snap.Runs[i]
+		if next.ID <= r.ID {
+			break
+		}
 		if next.Commit || next.Job.Target.Root != r.Job.Target.Root || next.Job.SourceHash == "" {
 			continue
 		}
@@ -152,8 +160,9 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 			p.error = "Plan no longer available"
 			return
 		}
-		r := m.snap.Session.Run(item.id)
+		r := m.snap.Run(item.id)
 		item.seen = true
+		item.revision = out.Details.Revision
 		item.challenge = out.Details.Challenge
 		title := fmt.Sprintf("#%d  /  %s  /  %s", item.id, item.job.Action, m.label(item.job.Target))
 		body := m.target(item.job) + "\n\n" + strings.TrimSpace(out.Details.Body)
@@ -186,9 +195,9 @@ func (m *model) choices(c *comparison) ([]core.Choice, tf.Counts, bool) {
 		if !item.included {
 			continue
 		}
-		choices = append(choices, core.Choice{ID: item.id, Challenge: item.typed})
+		choices = append(choices, core.Choice{ID: item.id, Revision: item.revision, Challenge: item.typed})
 		if m.ready(item) {
-			n := m.snap.Session.Run(item.id).Counts
+			n := m.snap.Run(item.id).Counts
 			total.Add += n.Add
 			total.Change += n.Change
 			total.Remove += n.Remove
@@ -270,7 +279,7 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 			c.cursor += p.page
 		case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
 			c.cursor = 0
-		case k == tcell.KeyEnd || k == tcell.KeyRune && ch == 'G':
+		case k == tcell.KeyEnd:
 			c.cursor = len(c.items) - 1
 		}
 		c.cursor = max(0, min(c.cursor, len(c.items)-1))
@@ -347,7 +356,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		} else if m.ready(item) {
 			mark = "[ ]"
 		}
-		run := m.snap.Session.Run(item.id)
+		run := m.snap.Run(item.id)
 		id, changes, status, expiry := "—", "—", "queued", "—"
 		if item.skip != "" {
 			status = "blocked"
@@ -403,7 +412,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	if t.ServerName != "" && t.ServerName != t.Workspace {
 		target += " → " + t.ServerName
 	}
-	run := m.snap.Session.Run(chosen.id)
+	run := m.snap.Run(chosen.id)
 	ready := m.ready(chosen)
 	targetW := c.w - 6
 	if ready && !wide {
@@ -486,7 +495,7 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 			lastRoot = t.Root
 			lines = append(lines, wrap(t.Root+"  ·  "+t.Backend, c.w-6)...)
 		}
-		label := fmt.Sprintf("  #%d   %s   %s", item.id, planImpact(m.snap.Session.Run(item.id).Counts), m.label(t))
+		label := fmt.Sprintf("  #%d   %s   %s", item.id, planImpact(m.snap.Run(item.id).Counts), m.label(t))
 		if t.ServerName != "" && t.ServerName != t.Workspace {
 			label += " → " + t.ServerName
 		}

@@ -6,12 +6,12 @@
 | --- | --- | --- |
 | [0001](0001-local-execution.md) | Run Terraform locally with local, S3 or HCP Terraform and TFE state | Accepted |
 | [0002](0002-isolated-workspaces.md) | Isolate working directories and coordinate by physical state | Accepted |
-| [0003](0003-session-daemon.md) | Let a local daemon own sessions, scheduling and history | Accepted |
+| [0003](0003-session-daemon.md) | Let a local daemon own sessions, scheduling and history | Partly superseded by [0008](0008-shared-runs.md) |
 | [0004](0004-remote-unlock.md) | Treat remote unlock as an explicit recovery operation | Accepted |
 | [0005](0005-saved-plan-review.md) | Approve individual saved plans once | Accepted |
 | [0006](0006-credentials-helpers.md) | Resolve hosted credentials with the terminal's Terraform helper | Accepted |
 | [0007](0007-state-cache.md) | Cache workspace inventories and encrypt resource details with an OS-managed key | Accepted |
-| [0008](0008-shared-runs.md) | Share runs across terminals and archive completed work after 12 hours by default | Proposed |
+| [0008](0008-shared-runs.md) | Share runs across terminals and archive completed work after 12 hours by default | Accepted |
 | [0009](0009-concurrent-provider-init.md) | Initialize independent workspaces in parallel and coordinate shared cache writes | Accepted |
 
 Accepted records define agreed constraints. Proposed records describe choices

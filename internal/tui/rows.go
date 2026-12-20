@@ -17,12 +17,8 @@ type row struct {
 	project                project.Project
 	target                 tf.Target
 	run                    *core.Run
-	summary                core.Summary
 	inventory              core.InventoryStatus
-	legacy                 bool
 }
-
-func shortID(s string) string { return s[:min(len(s), 8)] }
 
 // A long workspace can occur in several projects. Keep both parts visible.
 func runTarget(r row, n int) string {
@@ -40,25 +36,27 @@ func runTarget(r row, n int) string {
 	return root + "/" + ws
 }
 
-func name(p project.Project) string {
-	if p.Name == "." || p.Name == "" {
-		return filepath.Base(p.Path)
+func (m *model) projectName(root string) string {
+	if m.projectNames == nil {
+		m.projectNames = projectLabels(&m.snap)
 	}
-	return p.Name
+	if name := m.projectNames[root]; name != "" {
+		return name
+	}
+	return filepath.Base(root)
 }
+
 func (m *model) label(t tf.Target) string {
-	p, ok := m.snap.Session.Project(t.Root)
-	if !ok {
-		return t.Label()
+	name := m.projectName(t.Root)
+	if t.Workspace != "" {
+		name += "/" + t.Workspace
 	}
-	if t.Workspace == "" {
-		return name(p)
-	}
-	return name(p) + "/" + t.Workspace
+	return name
 }
+
 func (m *model) projectRow(p project.Project) row {
 	status := "ready"
-	if _, ok := m.snap.Session.Workspaces[p.Path]; ok {
+	if _, ok := m.snap.Workspaces[p.Path]; ok {
 		status = "loaded"
 	}
 	if p.Candidate {
@@ -70,28 +68,27 @@ func (m *model) projectRow(p project.Project) row {
 	if m.loading[p.Path] {
 		status = "loading"
 	}
-	return row{id: p.Path, kind: projects, name: name(p), status: status, project: p}
+	return row{id: p.Path, kind: projects, name: m.projectName(p.Path), status: status, project: p}
 }
 
 // Index once per snapshot for both the explorer and workspace list.
 // A pending decision or active run takes priority over a later read.
 func (m *model) workspaceRun(key string) *core.Run {
-	if m.workspaceRuns == nil && len(m.snap.Session.Runs) != 0 {
+	if m.workspaceRuns == nil && len(m.snap.Runs) != 0 {
 		m.workspaceRuns = map[string]*core.Run{}
-		for i := range m.snap.Session.Runs {
-			r := &m.snap.Session.Runs[i]
+		for i := range m.snap.Runs {
+			r := &m.snap.Runs[i]
+			if !r.Open() {
+				continue
+			}
 			k := r.Job.Target.Key
 			prev := m.workspaceRuns[k]
-			if prev == nil || !needsAttention(prev) || needsAttention(r) {
+			if prev == nil || !prev.NeedsAttention() || r.NeedsAttention() {
 				m.workspaceRuns[k] = r
 			}
 		}
 	}
 	return m.workspaceRuns[key]
-}
-
-func needsAttention(r *core.Run) bool {
-	return r.Status.Active() || r.Status == core.Pending || r.Unresolved
 }
 
 func (m *model) workspaceRow(p project.Project, t tf.Target) row {
@@ -113,25 +110,30 @@ func (m *model) workspaceRow(p project.Project, t tf.Target) row {
 		label += " → " + t.ServerName
 	}
 	return row{id: t.Workspace, kind: workspaces, name: label, status: status, project: p, target: t, run: last,
-		inventory: m.snap.Inventory[t.Root][t.Workspace], legacy: !m.snap.SupportsInventory}
+		inventory: m.snap.Inventory[t.Root][t.Workspace]}
 }
 
-// Use the shortest distinct suffix. Sessions opened in the same directory
-// share the label and remain distinguishable by session ID.
-func sessionLabels(items []core.Summary) map[string]string {
+// Keep projects with identical base names distinguishable across checkouts.
+func projectLabels(s *core.Snapshot) map[string]string {
 	labels := make(map[string]string)
+	for i := range s.Runs {
+		labels[s.Runs[i].Job.Target.Root] = ""
+	}
+	for _, p := range s.Catalog.Projects {
+		labels[p.Path] = p.Name
+	}
 	suffixes := make(map[string]int)
-	for _, item := range items {
-		if _, seen := labels[item.Root]; seen {
-			continue
-		}
-		labels[item.Root] = item.Root
-		for path := strings.TrimPrefix(item.Root, "/"); path != ""; {
+	for root := range labels {
+		for path := strings.TrimPrefix(root, "/"); path != ""; {
 			suffixes[path]++
 			_, path, _ = strings.Cut(path, "/")
 		}
 	}
-	for root := range labels {
+	for root, relative := range labels {
+		if relative != "" && relative != "." && suffixes[relative] <= 1 {
+			continue
+		}
+		labels[root] = root
 		for path := strings.TrimPrefix(root, "/"); suffixes[path] == 1; {
 			labels[root] = path
 			_, path, _ = strings.Cut(path, "/")
@@ -141,7 +143,7 @@ func sessionLabels(items []core.Summary) map[string]string {
 }
 
 func (m *model) rows(tree bool) []row {
-	s := &m.snap.Session
+	s := &m.snap
 	var rows []row
 	if tree {
 		rows = make([]row, 0, len(s.Catalog.Projects))
@@ -174,27 +176,6 @@ func (m *model) rows(tree bool) []row {
 		}
 	case runs:
 		return m.runRows()
-	case sessions:
-		labels := sessionLabels(m.recent)
-		for _, item := range m.recent {
-			status := "detached"
-			if item.Controlled {
-				status = "attached"
-			}
-			if item.ID == s.ID {
-				status = "current"
-				if m.snap.ReadOnly {
-					status = "viewing"
-					if m.snap.ControlAvailable {
-						status = "available"
-					}
-				}
-			}
-			if item.Unresolved > 0 {
-				status = "check"
-			}
-			rows = append(rows, row{id: item.ID, kind: sessions, name: labels[item.Root], status: status, summary: item})
-		}
 	}
 	if m.filter != "" {
 		query := strings.ToLower(m.filter)
@@ -205,8 +186,6 @@ func (m *model) rows(tree bool) []row {
 				text += " " + r.project.Kind
 			case workspaces:
 				text = r.target.Workspace + " " + r.target.ServerName
-			case sessions:
-				text = r.summary.Root + " " + r.id + " " + r.status
 			}
 			return !strings.Contains(strings.ToLower(text), query)
 		})
@@ -216,67 +195,45 @@ func (m *model) rows(tree bool) []row {
 
 // Run order and labels are fixed for the lifetime of one immutable snapshot.
 // Selection, scrolling and event arrivals can all reuse this projection.
+type runView struct {
+	quick      quickFilter
+	column     rune
+	descending bool
+	filter     string
+	timeline   bool
+	group      int
+}
+
 type runList struct {
-	peak     int
-	filter   string
-	rows     []row
-	timeline bool
-	group    int
-	retries  map[int]*core.Run
+	view runView
+	peak int
+	rows []row
 }
 
 func (m *model) runRows() []row {
-	if m.runList.rows != nil && m.runList.filter == m.filter && m.runList.timeline == m.timeline && m.runList.group == m.runGroup {
+	view := runView{m.quick, m.sortColumn, m.descending, m.filter, m.timeline, m.runGroup}
+	if m.runList.rows != nil && view == m.runList.view {
 		return m.runList.rows
 	}
-	s := &m.snap.Session
-	names := make(map[string]string, len(s.Catalog.Projects))
-	for _, p := range s.Catalog.Projects {
-		names[p.Path] = name(p)
-	}
-	query := strings.ToLower(m.filter)
+	s := &m.snap
 	rows := make([]row, 0, len(s.Runs))
-	retries := make(map[int]*core.Run)
 	for i := len(s.Runs) - 1; i >= 0; i-- {
 		r := &s.Runs[i]
-		// Resolve chains before filtering. A write also has a parent,
-		// but it consumes a review and is never a retry.
-		if r.Parent > 0 && !r.Commit {
-			last := r
-			if retry := retries[r.ID]; retry != nil {
-				last = retry
-			}
-			if prev := retries[r.Parent]; prev == nil || prev.ID < last.ID {
-				retries[r.Parent] = last
-			}
-		}
-		if m.timeline && m.runGroup != 0 && r.Group != m.runGroup {
+		if !m.quick.matches(r) || !r.Matches(m.filter) || m.timeline && m.runGroup != 0 && r.Group != m.runGroup {
 			continue
 		}
 		t := r.Job.Target
-		label, ok := names[t.Root]
-		if !ok {
-			label = t.Label()
-		} else if t.Workspace != "" {
-			label += "/" + t.Workspace
-		}
-		status := string(r.Status)
-		if r.Unresolved {
-			status = "check"
-		}
+		label := m.label(t)
+		status := r.DisplayStatus()
 		id := strconv.Itoa(r.ID)
-		if query != "" {
-			text := label + " " + status + " " + string(r.Action) + " #" + id + " g" + strconv.Itoa(r.Group)
-			if !strings.Contains(strings.ToLower(text), query) {
-				continue
-			}
-		}
 		rows = append(rows, row{id: id, kind: runs, name: label, status: status, run: r, target: t})
 	}
-	if m.timeline {
+	if m.sortColumn != 0 {
+		slices.SortFunc(rows, func(a, b row) int { return core.CompareRuns(a.run, b.run, m.sortColumn, m.descending) })
+	} else if m.timeline {
 		slices.Reverse(rows)
 	}
-	m.runList = runList{filter: m.filter, rows: rows, timeline: m.timeline, group: m.runGroup, retries: retries}
+	m.runList = runList{view: view, rows: rows}
 	if m.timeline {
 		m.runList.peak = peakRuns(rows, m.now)
 	}
@@ -313,6 +270,15 @@ func (m *model) index(rows []row, tree bool) int {
 	return 0
 }
 func (m *model) current(tree bool) (row, bool) {
+	if !tree {
+		if id := m.pinnedLog(); id > 0 {
+			r := m.snap.Run(id)
+			if r == nil {
+				return row{}, false
+			}
+			return row{id: strconv.Itoa(id), kind: runs, run: r, name: m.label(r.Job.Target), target: r.Job.Target, status: r.DisplayStatus()}, true
+		}
+	}
 	rows := m.rows(tree)
 	if len(rows) == 0 {
 		return row{}, false
@@ -343,6 +309,10 @@ func (m *model) move(delta int) {
 	m.scroll = 0
 	m.follow = true
 	if !tree && m.view == runs {
+		if m.snap.MoreArchives && m.quick.includesArchive() && (idx >= len(rows)-1 || m.timeline && m.sortColumn == 0 && idx == 0) {
+			m.archiveLimit = max(m.archiveLimit, archivePage) + archivePage
+			m.refresh()
+		}
 		m.readLog()
 	}
 }
