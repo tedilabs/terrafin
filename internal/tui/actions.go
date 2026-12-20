@@ -382,6 +382,12 @@ func (m *model) maintenance(jobs []tf.Job) {
 }
 
 func (m *model) submit(b core.Batch, done func([]int)) {
+	for _, job := range b.Jobs {
+		if job.Action == tf.Delete && !m.snap.ChecksOutputs {
+			m.notice("Older daemon cannot check outputs · workspace deletion disabled")
+			return
+		}
+	}
 	b.Request = rand.Text()
 	m.dispatch(d.Request{Op: d.Submit, Batch: b}, done)
 }

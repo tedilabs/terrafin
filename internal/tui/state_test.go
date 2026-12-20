@@ -97,6 +97,36 @@ func TestNoStaleStateActions(t *testing.T) {
 	}
 }
 
+func TestDeleteRequiresDaemonWithOutputChecks(t *testing.T) {
+	m := sample()
+	m.snap.ChecksOutputs = false
+	typeText(m, "jX")
+	if !strings.Contains(m.banner, "daemon") {
+		t.Fatal("old daemon offered an unsafe deletion")
+	}
+	addPlans(m, tf.Delete, 1)
+	m.stateConfirmation(m.snap.Session.Run(1), core.Details{Challenge: "dev"})
+	if m.dialog == nil || m.dialog.submit != nil {
+		t.Fatal("old deletion review can be submitted")
+	}
+}
+
+func TestEmptyStateShowsRecoveryKeys(t *testing.T) {
+	m := sample()
+	m.view = stateView
+	m.state.target = m.snap.Session.Workspaces[m.root][1]
+	v := render(t, m, 80, 24)
+	if !strings.Contains(v, "outputs") || !strings.Contains(v, "Esc Workspaces") || strings.Contains(v, "D Forget") || strings.Contains(v, "m Move") {
+		t.Fatal(v)
+	}
+	m.state.cache = "memory only"
+	m.state.resources = []tf.Resource{{Address: "terraform_data.demo"}}
+	m.filter = "absent"
+	if v := render(t, m, 80, 24); !strings.Contains(v, "0/1") || strings.Contains(v, "memory only/1") {
+		t.Fatal("state count separated from total")
+	}
+}
+
 func TestWorkspaceDeletionControls(t *testing.T) {
 	m := sample()
 	render(t, m, 80, 24)

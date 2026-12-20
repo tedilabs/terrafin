@@ -417,7 +417,11 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		return
 	}
 	if m.view == stateView {
-		keys("Enter", "Inspect", "m", "Move", "D", "Forget", "p", "Target", "R", "Replace", "Esc", "Back", "s", "Reload")
+		if r.kind == "" {
+			keys("Esc", "Workspaces", "s", "Reload")
+		} else {
+			keys("Enter", "Inspect", "m", "Move", "D", "Forget", "p", "Target", "R", "Replace", "Esc", "Back", "s", "Reload")
+		}
 		return
 	}
 	if !m.snap.ReadOnly && (m.view == projects || m.view == workspaces) {

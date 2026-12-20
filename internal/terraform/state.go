@@ -143,7 +143,7 @@ func (r Runner) prepareState(ctx context.Context, v *Review) (Outcome, error) {
 			return Outcome{}, err
 		}
 		v.Challenge = t.Workspace
-		v.Body = "Permanently delete this empty workspace and its state history?\n\n" + t.Location
+		v.Body = "No resource instances or root outputs found. Permanently delete this workspace and its state history?"
 		return Outcome{Review: v}, nil
 	}
 	if len(j.Addresses) != 1 {
@@ -242,15 +242,19 @@ func (r Runner) canDelete(ctx context.Context, v *Review) error {
 	}
 	var state struct {
 		Version   int
+		Outputs   map[string]struct{}
 		Resources []struct{ Instances []json.RawMessage }
 	}
-	if json.Unmarshal(b, &state) != nil || state.Version != 4 || state.Resources == nil {
+	if json.Unmarshal(b, &state) != nil || state.Version != 4 || state.Resources == nil || state.Outputs == nil {
 		return errors.New("cannot verify empty state")
 	}
 	for _, r := range state.Resources {
 		if len(r.Instances) != 0 {
 			return errors.New("workspace still has resources")
 		}
+	}
+	if len(state.Outputs) != 0 {
+		return errors.New("workspace still has outputs. Check downstream consumers first")
 	}
 	return nil
 }

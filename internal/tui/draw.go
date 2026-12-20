@@ -126,9 +126,6 @@ func (m *model) draw(s tcell.Screen) {
 		if timeline {
 			title += "  /  " + m.timelineTitle(rows)
 		}
-		if m.view == stateView && !m.state.stale && m.state.cache != "" {
-			title += " · " + m.state.cache
-		}
 		if m.view == workspaces && m.filter == "" {
 			title += m.inventoryTotal(m.root, false)
 		}
@@ -139,6 +136,9 @@ func (m *model) draw(s tcell.Screen) {
 			} else {
 				title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
 			}
+		}
+		if m.view == stateView && !m.state.stale && m.state.cache != "" {
+			title += " · " + m.state.cache
 		}
 		st := border
 		if m.view == workspaces && m.root != "" {
@@ -605,7 +605,7 @@ func (m *model) empty() string {
 		if m.state.stale {
 			return "State changed · s to reload"
 		}
-		return "No resources in state · Esc to return"
+		return "No resource instances · state may still contain outputs"
 	case workspaces:
 		if m.loading[m.root] {
 			return "Loading workspaces…"

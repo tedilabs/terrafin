@@ -224,6 +224,10 @@ func (m *model) inspectState(r *core.Run) {
 
 func (m *model) stateConfirmation(r *core.Run, info core.Details) {
 	j := r.Job
+	if j.Action == tf.Delete && !m.snap.ChecksOutputs {
+		m.message("Deletion unavailable", "Older daemon cannot check outputs. Discard this review with c and restart the daemon before trying again.")
+		return
+	}
 	title := map[tf.Action]string{tf.Move: "Move binding", tf.Forget: "Forget binding", tf.Delete: "Delete empty workspace", tf.Unlock: "Unlock remote state"}[j.Action]
 	body := m.target(j) + "\n\n" + info.Body
 	if m.snap.ReadOnly {
