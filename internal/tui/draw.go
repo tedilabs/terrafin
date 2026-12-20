@@ -246,7 +246,11 @@ func (m *model) header(c canvas) {
 		right = start - 3
 	}
 	if m.snap.ReadOnly {
-		badge("READ ONLY", amber.Bold(true))
+		label := "READ ONLY"
+		if c.w >= 49 && m.canClaim() {
+			label += " · C Take control"
+		}
+		badge(label, amber.Bold(true))
 	}
 	if m.snap.Warning != "" {
 		badge("LOG ERROR", red.Bold(true))
@@ -480,6 +484,10 @@ func (m *model) columns(w int, rows []row) []column {
 	cols := append(before, column{title, n, func(r row) string {
 		if r.kind == runs {
 			return runTarget(r, n-1)
+		}
+		if r.kind == sessions && width(r.name) >= n && n >= 10 {
+			head, _ := cut(r.name, (n-1)/2)
+			return head + tail(r.name, n-1-width(head))
 		}
 		return tail(r.name, n-1)
 	}})

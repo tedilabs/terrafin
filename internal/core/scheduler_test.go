@@ -180,7 +180,7 @@ func TestChangeParallelLimitWithQueuedRuns(t *testing.T) {
 	first := z.next()
 	before, _ := a.Snapshot("")
 	viewer := z.Connect([]string{"VIEWER"})
-	if err := viewer.Attach(before.Session.ID); err != nil {
+	if err := viewer.Attach(before.Session.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if viewer.SetMaxParallel(3) == nil || a.SetMaxParallel(0) == nil || a.SetMaxParallel(-1) == nil {
@@ -234,6 +234,57 @@ func TestLimitChangeRequiresHistory(t *testing.T) {
 	}
 }
 
+func TestViewersMustClaimReleasedControl(t *testing.T) {
+	z := setup(t)
+	owner := z.client("ONE", 1)
+	z.send(owner, "start", z.job(0, tf.Plan))
+	z.next().done <- nil
+	z.wait(owner, 1, Pending)
+	id := owner.session.ID
+	first, second := z.Connect([]string{"TWO"}), z.Connect([]string{"THREE"})
+	if err := first.Attach(id, false); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := first.Snapshot("")
+	if !before.ReadOnly || before.ControlAvailable || first.Claim(id) == nil {
+		t.Fatal("displaced the active controller")
+	}
+	owner.Close()
+	// The owner left between rendering the picker and opening the row.
+	if err := second.Attach(id, true); err != nil {
+		t.Fatal(err)
+	}
+	available, _ := first.SnapshotSince("", before.Revision)
+	if !available.ControlAvailable || !available.ReadOnly || first.Claim("other") == nil {
+		t.Fatal("unexpected control after detach")
+	}
+	for _, viewer := range []*Client{first, second} {
+		if _, err := viewer.Inspect(1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	results := make(chan error, 2)
+	for _, viewer := range []*Client{first, second} {
+		go func() { results <- viewer.Claim(id) }()
+	}
+	one, two := <-results, <-results
+	if (one == nil) == (two == nil) {
+		t.Fatal("expected exactly one controller")
+	}
+	for _, viewer := range []*Client{first, second} {
+		after, err := viewer.SnapshotSince("", available.Revision)
+		if err != nil || after.Unchanged || after.ControlAvailable {
+			t.Fatal("control change did not invalidate the snapshot", err)
+		}
+		if err := viewer.SetMaxParallel(2); (err != nil) != after.ReadOnly {
+			t.Fatal("unexpected control", err)
+		}
+		if _, err := viewer.Approve(Approval{Request: "stale", Confirmed: true, Items: []Choice{{ID: 1}}}); err == nil {
+			t.Fatal("approved using inspection from before taking control")
+		}
+	}
+}
+
 func TestIndependentQueuesAndReconnect(t *testing.T) {
 	z := setup(t)
 	a, b := z.client("ONE", 2), z.client("TWO", 2)
@@ -257,7 +308,7 @@ func TestIndependentQueuesAndReconnect(t *testing.T) {
 	}
 	snap, _ := a.Snapshot("")
 	viewer := z.Connect([]string{"VIEWER"})
-	if err := viewer.Attach(snap.Session.ID); err != nil {
+	if err := viewer.Attach(snap.Session.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := viewer.Cancel(1, ""); err == nil {
@@ -279,7 +330,7 @@ func TestIndependentQueuesAndReconnect(t *testing.T) {
 	third.done <- nil
 	fourth.done <- nil
 	a = z.Connect([]string{"RESUMED"})
-	if err := a.Attach(snap.Session.ID); err != nil {
+	if err := a.Attach(snap.Session.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, i := range got {

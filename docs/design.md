@@ -75,7 +75,8 @@ when the next group contains it.
 State details reopen at the workspace list. Resuming restores the original
 paths and logs. A missing directory leaves history accessible. One terminal
 can submit work per session. Other attached terminals can follow along
-read-only.
+read-only. Once the controller leaves, a viewer may explicitly
+[take control](tui.md#resume-or-take-control) without losing its place.
 
 ## Execution boundaries
 

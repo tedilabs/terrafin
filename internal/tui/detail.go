@@ -138,8 +138,25 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 			if rec.Controlled {
 				action = "Enter  View read-only · controlled in another terminal"
 			}
+		} else if rec.ID == m.snap.Session.ID {
+			action = "Enter  Open runs · this terminal controls the session"
+			if m.snap.ControlAvailable {
+				action = "C  Take control · available now"
+			} else if m.snap.ReadOnly {
+				action = "Enter  Open runs · controlled in another terminal"
+			}
 		}
-		return "Session  /  " + shortID(rec.ID), fmt.Sprintf("%s\n\nStarted      %s\nActivity     %d active · %d in review · %d need attention\n\n%s", rec.Root, rec.Created.Local().Format(time.RFC1123), rec.Active, rec.Pending, rec.Unresolved, action)
+		path := rec.Root
+		var dirs []string
+		for w > 1 && width(path) > w {
+			left, _ := cut(path, w)
+			if i := strings.LastIndexByte(left, '/'); i > 0 {
+				left = left[:i+1]
+			}
+			dirs, path = append(dirs, left), path[len(left):]
+		}
+		fullPath := strings.Join(append(dirs, path), "\n")
+		return "Session  /  " + shortID(rec.ID), fmt.Sprintf("%s\n\n%s\nStarted      %s\nActivity     %d active · %d in review · %d need attention", action, fullPath, rec.Created.Local().Format(time.RFC1123), rec.Active, rec.Pending, rec.Unresolved)
 	}
 	return "Details", m.empty()
 }
@@ -296,7 +313,20 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		return
 	}
 	if m.picker {
-		c.keys(1, y, c.w-2, "Enter", "Resume", "/", "Filter", "↑↓", "Move", "q", "Quit")
+		switch {
+		case m.focus == preview:
+			c.keys(1, y, c.w-2, "↑↓", "Scroll", "Esc", "List", "q", "Quit")
+		case r.kind == "" && m.filter != "":
+			c.keys(1, y, c.w-2, "Esc", "Clear filter", "/", "Edit filter", "q", "Quit")
+		case r.kind == "":
+			c.keys(1, y, c.w-2, "q", "Quit")
+		default:
+			action := "Resume"
+			if r.summary.Controlled {
+				action = "View read-only"
+			}
+			c.keys(1, y, c.w-2, "Enter", action, "/", "Filter", "↑↓", "Move", "3", "Details", "q", "Quit")
+		}
 		return
 	}
 	if m.focus == preview && m.view == runs && m.logFilter != "" {
@@ -347,7 +377,13 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		}
 	}
 	if m.view == sessions {
-		if c.top == 0 {
+		if r.id == m.snap.Session.ID {
+			if m.canClaim() {
+				keys("C", "Take control", "Enter", "Runs", "/", "Filter", "Esc", "Back")
+			} else {
+				keys("Enter", "Runs", "/", "Filter", "3", "Details", "Esc", "Back")
+			}
+		} else if c.top == 0 {
 			keys("Enter", "History", "/", "Filter", ":", "Views", "3", "Details")
 		} else {
 			keys("Enter", "History", "3", "Details", "Esc", "Back")

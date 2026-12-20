@@ -270,7 +270,7 @@ func (m *model) open(r row) {
 		}
 	case sessions:
 		if m.picker {
-			m.begin(d.Request{Op: d.Attach, Session: r.id})
+			m.begin(d.Request{Op: d.Attach, Session: r.id, ViewOnly: r.summary.Controlled})
 		} else if r.id == m.snap.Session.ID {
 			m.switchTo(runs)
 		} else {
@@ -414,6 +414,10 @@ func (m *model) key(e *tcell.EventKey) {
 		return
 	}
 	if m.help {
+		return
+	}
+	if k == tcell.KeyRune && ch == 'C' && m.canClaim() {
+		m.claim()
 		return
 	}
 	if k == tcell.KeyRune && (ch == '<' || ch == '>') && m.view == runs && m.focus == list {

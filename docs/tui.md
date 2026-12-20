@@ -236,10 +236,24 @@ on a single run in either view.
   appeared or disappeared, `Ctrl+W` or `r` reloads the inputs first. Check
   them and use `p` for a new plan. Unlock always starts again from `U`.
 - `q` in navigation mode detaches. Approved work continues in the background.
-  Use `terrafin --resume` and `Enter` to take control. A second connection
-  to a controlled session is read-only. Detach and reattach after the first
-  controller leaves. Use `:sessions` to browse other histories without
-  transferring control.
+
+### Resume or take control
+
+Run `terrafin --resume` and search with `/`. The picker matches any part
+of the full path, session ID or status. When root names repeat, it shows
+enough of the path to distinguish directories. Sessions in the same
+directory have different IDs. Press `3` for the full path and start time.
+
+- **Enter Resume** restores a session when no other terminal controls it.
+- **Enter View read-only** opens an observer. Logs and status updates
+  continue. Another terminal detaching never makes you a writer automatically.
+- When **C Take control** appears, press `C`, check the session, then
+  `Tab` and `Enter`. Only one terminal can succeed. Existing jobs continue.
+  New jobs use your terminal's environment. Inspect saved plans again
+  before approval. With older daemons, detach with `q` and use
+  `terrafin --resume` after the controller leaves.
+- `:sessions` lets you browse other histories. `Esc` returns to Sessions.
+  You can claim only the session you attached to at startup.
 
 ### Change the run limit
 

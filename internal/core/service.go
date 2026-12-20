@@ -197,7 +197,17 @@ func (a *Client) Start(ctx context.Context, root, warning string, all bool, sett
 	return nil
 }
 
-func (a *Client) Attach(id string) error {
+// Call with the core lock held, including while testing and claiming a slot.
+func (c *Core) controlled(s *Session) bool {
+	for cl := range c.clients {
+		if cl.session == s && !cl.readOnly {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Client) Attach(id string, viewOnly bool) error {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -208,11 +218,9 @@ func (a *Client) Attach(id string) error {
 	if !ok {
 		return errors.New("session no longer exists")
 	}
-	for other := range c.clients {
-		if other.session == s && !other.readOnly {
-			a.readOnly = true
-			break
-		}
+	a.readOnly = viewOnly || c.controlled(s)
+	if !a.readOnly {
+		c.generation++
 	}
 	a.session = s
 	for root, targets := range s.Workspaces {
@@ -221,6 +229,27 @@ func (a *Client) Attach(id string) error {
 			a.checkInventory(c.makeExecutor(a.env, s.Settings.LockTimeout, ""), targets)
 		}
 	}
+	return nil
+}
+
+// Claim never changes sessions or displaces a controller. A viewer must
+// inspect each pending review again after acquiring control.
+func (a *Client) Claim(id string) error {
+	c := a.core
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a.session == nil || a.session.ID != id || !a.readOnly {
+		return errors.New("select the attached read-only session")
+	}
+	if c.failure != nil {
+		return c.failure
+	}
+	if c.controlled(a.session) {
+		return errors.New("another terminal controls this session")
+	}
+	clear(a.seen)
+	a.readOnly = false
+	c.generation++
 	return nil
 }
 
@@ -238,11 +267,7 @@ func (a *Client) Recent() []Summary {
 	var out []Summary
 	for _, s := range c.sessions {
 		row := Summary{ID: s.ID, Root: s.Catalog.Root, Created: s.Created, Updated: s.Updated, Runs: len(s.Runs)}
-		for cl := range c.clients {
-			if cl.session == s && !cl.readOnly {
-				row.Controlled = true
-			}
-		}
+		row.Controlled = c.controlled(s)
 		for _, r := range s.Runs {
 			if r.Status.Active() {
 				row.Active++
@@ -277,6 +302,7 @@ type Snapshot struct {
 	StateReads        []int
 	Session           Session
 	ReadOnly          bool
+	ControlAvailable  bool
 	Warning           string
 }
 
@@ -305,6 +331,7 @@ func (a *Client) SnapshotSince(id string, known Revision) (Snapshot, error) {
 		SupportsInventory: true, SupportsLiveLimit: true, ChecksOutputs: true, ChecksCancel: true,
 	}
 	if s == a.session {
+		snap.ControlAvailable = a.readOnly && c.failure == nil && !c.controlled(s)
 		snap.Inventory = a.inventorySnapshot()
 	}
 	for k := range c.resources {

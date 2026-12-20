@@ -20,6 +20,7 @@ type Operation string
 const (
 	Start    Operation = "start"
 	Attach   Operation = "attach"
+	Claim    Operation = "claim"
 	Recent   Operation = "recent"
 	Snapshot Operation = "snapshot"
 	Events   Operation = "events"
@@ -38,6 +39,7 @@ type Request struct {
 	Op                     Operation
 	Root, Warning, Session string
 	All                    bool
+	ViewOnly               bool
 	Settings               config.Settings
 	Run                    int
 	ExpectedStatus         core.Status
@@ -103,7 +105,11 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 	case Start:
 		err = a.Start(h.ctx, r.Root, r.Warning, r.All, r.Settings)
 	case Attach:
-		err = a.Attach(r.Session)
+		err = a.Attach(r.Session, r.ViewOnly)
+	case Claim:
+		if err = a.Claim(r.Session); err == nil {
+			out.Snapshot, err = a.Snapshot("")
+		}
 	case Recent:
 		out.Sessions = a.Recent()
 	case Snapshot:

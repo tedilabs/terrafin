@@ -367,9 +367,46 @@ func (m *model) warn(err error) {
 	m.alert = true
 	m.until = time.Now().Add(8 * time.Second)
 }
+func (m *model) canClaim() bool {
+	if m.picker || m.history != "" || !m.snap.ReadOnly || !m.snap.ControlAvailable {
+		return false
+	}
+	if m.view == sessions {
+		r, ok := m.current(false)
+		return ok && r.id == m.snap.Session.ID
+	}
+	return true
+}
+
+func (m *model) claim() {
+	id := m.snap.Session.ID
+	body := fmt.Sprintf("Session %s\n%s\n\nNew runs will use this terminal's environment.\nInspect pending plans again before applying. Existing runs continue.", shortID(id), m.snap.Session.Catalog.Root)
+	m.confirm("Take control", body, "Take control", false, func(string) {
+		m.dialog = nil
+		m.send(d.Request{Op: d.Claim, Session: id}, func(out d.Response, err error) {
+			if err != nil {
+				m.warn(err)
+				m.refresh()
+				return
+			}
+			if m.history == "" {
+				m.setSnapshot(out.Snapshot)
+				m.notice("This terminal now controls session " + shortID(id))
+			}
+		})
+	})
+}
+
 func (m *model) writable() bool {
-	if m.picker || m.history != "" || m.snap.ReadOnly {
-		m.notice("Read only · attach the session with terrafin --resume to control it")
+	switch {
+	case m.picker || m.history != "":
+		m.notice("Read only · attach with terrafin --resume to control this session")
+		return false
+	case m.canClaim():
+		m.notice("Read only · C Take control")
+		return false
+	case m.snap.ReadOnly:
+		m.notice("Read only · after the controller detaches, use C or terrafin --resume")
 		return false
 	}
 	return true
