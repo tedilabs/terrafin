@@ -41,11 +41,11 @@ func (m *model) draw(s tcell.Screen) {
 	}
 	if m.focus == preview && c.h < 15 {
 		r, _ := m.current(false)
-		m.details(c, 0, 1, c.w, c.h-2, r)
+		m.details(c, 0, 1, c.w, c.h-2, r, nil)
 		if m.help {
 			m.helpPanel(c)
 		}
-		m.footer(c, r)
+		m.footer(c, r, false)
 		return
 	}
 	timeline := m.view == runs && m.timeline
@@ -79,13 +79,16 @@ func (m *model) draw(s tcell.Screen) {
 	}
 	if drawer && split < c.w-1 {
 		r, _ := m.current(true)
-		m.details(c, split, 1, c.w-split, c.h-2, r)
+		m.details(c, split, 1, c.w-split, c.h-2, r, nil)
 		c.put(split, 1, 1, "┬", teal)
 		c.put(split, c.h-2, 1, "┴", border)
 	}
 	var current row
+	changed := false
 	if !drawer {
 		rows := m.rows(false)
+		selected := m.marked.targets(rows)
+		changed = len(m.marked) != len(selected)
 		if m.focus != preview && c.h >= 15 && m.view != stateView {
 			mid = min(c.h-8, max(6, len(rows)+3))
 			if timeline {
@@ -100,17 +103,15 @@ func (m *model) draw(s tcell.Screen) {
 			mid = c.h - 2
 		}
 		title := "2 " + titles[m.view]
-		if len(m.marked) > 0 {
+		if changed {
+			title += " · Selection changed"
+		} else if len(m.marked) > 0 {
 			title += fmt.Sprintf(" · %d selected", len(m.marked))
 		}
 		if m.picker {
 			title = "Resume a session"
 		}
-		if m.view == workspaces && m.root != "" {
-			if p, ok := m.snap.Session.Project(m.root); ok {
-				title += "  /  " + name(p)
-			}
-		}
+		contextAt := len(title)
 		if m.view == stateView {
 			title += "  /  " + m.label(m.state.target)
 		}
@@ -140,6 +141,13 @@ func (m *model) draw(s tcell.Screen) {
 			}
 		}
 		st := border
+		if m.view == workspaces && m.root != "" {
+			if p, ok := m.snap.Session.Project(m.root); ok {
+				if room := c.w - split - 11 - width(title); room > 3 {
+					title = title[:contextAt] + "  /  " + tail(name(p), room) + title[contextAt:]
+				}
+			}
+		}
 		if m.focus == list {
 			st = teal
 		}
@@ -157,7 +165,7 @@ func (m *model) draw(s tcell.Screen) {
 			if m.focus == explorer {
 				r, _ = m.current(true)
 			}
-			m.details(c, split, mid, c.w-split, c.h-1-mid, r)
+			m.details(c, split, mid, c.w-split, c.h-1-mid, r, selected)
 		}
 		if split > 0 {
 			c.put(split, c.h-2, 1, "┴", border)
@@ -166,7 +174,7 @@ func (m *model) draw(s tcell.Screen) {
 	if m.help {
 		m.helpPanel(c)
 	}
-	m.footer(c, current)
+	m.footer(c, current, changed)
 }
 
 func countLabel(n int, noun string) string {
@@ -533,7 +541,7 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			c.put(x+1, ty, 1, "›", teal.Background(bg).Bold(true))
 		}
 		if len(m.marked) > 0 {
-			if m.marked[r.id] {
+			if m.marked.contains(r) {
 				c.put(x+3, ty, 3, "[x]", teal.Bold(true).Background(bg))
 			} else {
 				c.put(x+3, ty, 3, "[ ]", muted.Background(bg))

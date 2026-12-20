@@ -19,10 +19,34 @@ var actions = map[rune]tf.Action{
 	'i': tf.Init, 'u': tf.Upgrade, 'f': tf.Format, 'v': tf.Validate,
 }
 
+// A reload can remove a workspace or rebind its name to a different state.
+// Never silently submit the surviving subset of an explicit selection.
+type marks map[string]tf.Target
+
+func (s marks) contains(r row) bool {
+	target, ok := s[r.id]
+	return ok && target == r.target
+}
+
+func (s marks) targets(rows []row) []row {
+	if len(s) == 0 {
+		return nil
+	}
+	selected := make([]row, 0, len(s))
+	for _, r := range rows {
+		if s.contains(r) {
+			selected = append(selected, r)
+		}
+	}
+	if len(selected) != len(s) {
+		return nil
+	}
+	return selected
+}
+
 func (m *model) selection() []row {
 	if m.focus == list && len(m.marked) != 0 {
-		rows := m.rows(false)
-		return slices.DeleteFunc(rows, func(r row) bool { return !m.marked[r.id] })
+		return m.marked.targets(m.rows(false))
 	}
 	if r, ok := m.current(m.focus == explorer); ok {
 		return []row{r}
@@ -40,17 +64,18 @@ func (m *model) action(e *tcell.EventKey) bool {
 			return false
 		}
 		if m.marked == nil {
-			m.marked = map[string]bool{}
+			m.marked = marks{}
 		}
 		if k == tcell.KeyCtrlA {
+			clear(m.marked)
 			for _, r := range m.rows(false) {
-				m.marked[r.id] = true
+				m.marked[r.id] = r.target
 			}
 		} else if r, ok := m.current(false); ok {
-			if m.marked[r.id] {
+			if m.marked.contains(r) {
 				delete(m.marked, r.id)
 			} else {
-				m.marked[r.id] = true
+				m.marked[r.id] = r.target
 			}
 		}
 		return true
@@ -63,6 +88,10 @@ func (m *model) action(e *tcell.EventKey) bool {
 			return m.runAction(r.run, ch)
 		}
 		return false
+	}
+	if len(m.marked) > 0 && (actions[ch] != "" || strings.ContainsRune("sXUDmR", ch)) && len(m.selection()) == 0 {
+		m.notice("Selection changed · Esc to clear and select again")
+		return true
 	}
 	if m.stateAction(ch) {
 		return true
@@ -269,7 +298,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 			}
 		})
 	}
-	if len(jobs) == 1 && !all && !candidate && len(jobs[0].Addresses) == 0 && action == tf.Plan {
+	if len(jobs) == 1 && len(m.marked) == 0 && !all && !candidate && len(jobs[0].Addresses) == 0 && action == tf.Plan {
 		proceed("")
 		return
 	}

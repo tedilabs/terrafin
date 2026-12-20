@@ -17,6 +17,7 @@ type input struct {
 	prefix                    rune
 	value, previous, original string
 	log                       bool
+	marked                    marks
 	matches                   []string
 	choice                    int
 }
@@ -76,6 +77,7 @@ func (m *model) edit(e *tcell.EventKey) {
 			m.logFilter = i.previous
 		} else if i.prefix == '/' {
 			m.filter = i.previous
+			m.marked = i.marked
 			m.cursor[m.view] = i.original
 			if m.view == runs {
 				m.readLog()
@@ -344,7 +346,9 @@ func (m *model) key(e *tcell.EventKey) {
 			m.quit = true
 		}
 		if !m.paste && k == tcell.KeyEsc {
-			m.input = nil
+			if m.input != nil {
+				m.edit(e)
+			}
 			m.dialog = nil
 			m.help = false
 		}
@@ -480,7 +484,7 @@ func (m *model) key(e *tcell.EventKey) {
 				return
 			}
 			m.setFocus(list)
-			m.input = &input{prefix: ch, previous: m.filter, value: m.filter, original: m.cursor[m.view]}
+			m.input = &input{prefix: ch, previous: m.filter, value: m.filter, original: m.cursor[m.view], marked: m.marked}
 		}
 	}
 }
