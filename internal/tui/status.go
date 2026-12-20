@@ -34,26 +34,8 @@ func (m *model) header(c canvas) {
 	for i := 0; i < len(links); i += 2 {
 		right -= width(links[i]+links[i+1]) + 3
 	}
-	nav := right - 40
-	visible := views
-	if nav < x {
-		visible = []string{projects, workspaces, runs}
-		if m.view == modules {
-			visible = []string{projects, modules, runs}
-		}
-		nav = right - 31
-	}
-	if w := nav - x - 1; w >= width(location) || w >= 10 {
-		c.put(x, 0, w, tail(location, w), bright)
-	}
-	for _, view := range visible {
-		label, st := ":"+view, muted
-		if view == m.view || view == workspaces && m.view == stateView {
-			label = "[" + label + "]"
-			st = teal.Bold(true).Background(surface)
-		}
-		nav = c.put(nav, 0, len(label), label, st) + 1
-	}
+	room := right - x - 1
+	c.put(x, 0, room, tail(location, room), bright)
 	c.keys(right, 0, c.w-right, links...)
 }
 

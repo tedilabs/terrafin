@@ -82,7 +82,7 @@ func TestNavigationAndScopeStayVisible(t *testing.T) {
 		m.snap.Workspaces[m.root][2].Current = true
 		m.cursor[workspaces] = "default"
 		view := render(t, m, w, 24)
-		for _, text := range []string{":projects", ":workspaces", ":runs", "Space Select", "? Keys", "q Detach", "prod *"} {
+		for _, text := range []string{"infra", "WORKSPACES", "Space Select", "? Keys", "q Detach", "prod *"} {
 			if !strings.Contains(view, text) {
 				t.Fatalf("missing %q at %d\n%s", text, w, view)
 			}
@@ -99,15 +99,20 @@ func TestNavigationAndScopeStayVisible(t *testing.T) {
 		}
 		press(m, tcell.KeyEsc)
 		m.notice("Testing a notice")
-		if v := render(t, m, w, 24); !strings.Contains(v, ":projects") || !strings.Contains(v, "Testing a notice") || strings.Contains(v, "[x]") {
+		if v := render(t, m, w, 24); !strings.Contains(v, "WORKSPACES") || !strings.Contains(v, "Testing a notice") || strings.Contains(v, "[x]") {
 			t.Fatal(v)
 		}
 	}
 }
 
 func TestNavigationDoesNotClipKeys(t *testing.T) {
-	for _, w := range []int{64, 75, 76, 80, 81, 85, 86, 90, 91, 100} {
+	for _, w := range []int{64, 75, 76, 80, 81, 85, 86, 90, 91, 100, 110, 124} {
 		header := strings.Split(render(t, sample(), w, 24), "\n")[0]
+		for _, name := range views {
+			if strings.Contains(header, ":"+name) {
+				t.Fatalf("view command still in header at %d: %s", w, header)
+			}
+		}
 		if !strings.Contains(header, "q Detach") || strings.Contains(header, "…") || w >= 110 && !strings.Contains(header, "1 Explorer") {
 			t.Fatal(header)
 		}
