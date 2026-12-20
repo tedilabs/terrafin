@@ -33,6 +33,7 @@ func (s Settings) Valid() bool {
 type Options struct {
 	Settings
 	All, Resume, Help, Version bool
+	NerdFont                   bool
 }
 
 const Usage = `terrafin — a Terraform workspace manager
@@ -47,6 +48,7 @@ Options
   --lock-timeout DURATION Wait for a state lock (default 30s)
   --archive-after DURATION  Archive settled runs after 12h by default (0s disables)
   --log-retention-days N  Keep settled history for N days (default 30)
+  --nerd-font[=false]     Use Nerd Font icons in this terminal (default off)
   -h, --help              Show help
   --version               Show version
 
@@ -65,9 +67,13 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 	fs.BoolVar(&o.Version, "version", false, "")
 	fs.BoolVar(&o.Help, "h", false, "")
 	fs.BoolVar(&o.Help, "help", false, "")
-	keys := []string{"max-parallel", "lock-timeout", "log-retention-days", "archive-after"}
+	keys := []string{"max-parallel", "lock-timeout", "log-retention-days", "archive-after", "nerd-font"}
 	for _, key := range keys {
-		fs.String(key, "", "")
+		if key == "nerd-font" {
+			fs.Bool(key, false, "")
+		} else {
+			fs.String(key, "", "")
+		}
 	}
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -110,7 +116,13 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 		if !ok {
 			continue
 		}
-		if k == "archive-after" {
+		if k == "nerd-font" {
+			enabled, err := strconv.ParseBool(v)
+			if err != nil {
+				return o, fmt.Errorf("%s: nerd-font must be true or false", source)
+			}
+			o.NerdFont = enabled
+		} else if k == "archive-after" {
 			d, e := time.ParseDuration(v)
 			if e != nil || d < 0 {
 				return o, fmt.Errorf("%s: archive-after must be a non-negative duration", source)

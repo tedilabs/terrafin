@@ -131,6 +131,12 @@ module "worker" {
 
 	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, bin, "-a")
 	show("", "gateway")
+	out, err := command(bin, "--version").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	show("", "terrafin  "+strings.TrimPrefix(strings.TrimSpace(string(out)), "terrafin "))
+	show("", "PROJECTS ▶ harbor ▶")
 	show(":mo Tab Enter", "Modules · 1")
 	show("", "example/network/aws")
 	show("", "VERSION")

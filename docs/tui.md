@@ -4,9 +4,10 @@
 
 Terrafin borrows panel navigation from [lazygit](https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md)
 and commands and filters from [k9s](https://k9scli.io/topics/commands/).
-The top row shows your location and shortcuts. Press `:` to see view
-commands. The bottom bar names the current view on the left. The counters
-on the right cover all terminals, even when a filter or project narrows
+The top row shows the same build as `terrafin --version` beside the app
+name. Press `:` to see commands. The bottom bar starts with the view name
+and the discovery directory. Runs shows `All projects`, or `All` on a small
+screen. The counters on the right cover all terminals, even when a filter narrows
 the list. The parallel limit applies to that same queue.
 The row above it contains shortcuts, prompts and notices.
 
@@ -90,6 +91,22 @@ the list. To plan the whole project, select it in `:projects` and press
 Navigation needs 38×9. Review needs at least 48×14 and may ask for
 more rows to show a long confirmation.
 Set `NO_COLOR=1` to rely on text and symbols alone.
+
+### Read the status bar
+
+In small windows `Σ6 ○2 ●1/10` means six retained runs, two pending
+reviews and one of ten execution slots in use. `…` counts queued work,
+`×` counts failures, `!` flags writes that need checking and `LOG!`
+warns of a log error. The `?` guide lists the compact symbols. The
+workspace marked `*` is Terraform's current workspace.
+
+For [Nerd Font icons](https://www.nerdfonts.com/cheat-sheet), select a
+compatible font in the terminal and start `terrafin --nerd-font`.
+This changes the explorer folders, Powerline dividers and counters.
+The list, clock, eye, cross, warning and play icons represent total,
+queued, review, failed, check and running/limit respectively. The icons
+are optional and independent of color. Use `--nerd-font=false` to
+override `nerd-font: true` or `TERRAFIN_NERD_FONT=true` for one terminal.
 
 If you see an incompatible daemon message, follow the
 [upgrade procedure](architecture.md#upgrading-from-sessions).

@@ -41,6 +41,8 @@ const (
 )
 
 type model struct {
+	version      string
+	nerdFont     bool
 	send         sendFunc
 	quit         bool
 	fatal        error
@@ -95,11 +97,11 @@ type model struct {
 	pausedAt              int
 }
 
-func newModel() *model {
-	return &model{focus: list, view: projects, boot: true, cursor: map[string]string{}, expanded: map[string]bool{}, loading: map[string]bool{}, issues: map[string]string{}, now: time.Now(), follow: true}
+func newModel(version string, nerdFont bool) *model {
+	return &model{version: version, nerdFont: nerdFont, focus: list, view: projects, boot: true, cursor: map[string]string{}, expanded: map[string]bool{}, loading: map[string]bool{}, issues: map[string]string{}, now: time.Now(), follow: true}
 }
 
-func Run(client caller, start d.Request) error {
+func Run(client caller, start d.Request, version string, nerdFont bool) error {
 	screen, err := tcell.NewScreen()
 	if err != nil {
 		return err
@@ -116,7 +118,7 @@ func Run(client caller, start d.Request) error {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	m := newModel()
+	m := newModel(version, nerdFont)
 	answers := make(chan func(), 16)
 	m.send = func(req d.Request, accept func(d.Response, error)) {
 		go func() {

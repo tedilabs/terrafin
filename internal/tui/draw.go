@@ -246,7 +246,12 @@ func (m *model) tree(c canvas, w int) {
 		y := 2 + i - start
 		st := base
 		marker := "  ▸ "
-		if m.expanded[r.project.Path] {
+		if m.nerdFont {
+			marker = "  \uf07b "
+			if m.expanded[r.project.Path] {
+				marker = "  \uf07c "
+			}
+		} else if m.expanded[r.project.Path] {
 			marker = "  ▾ "
 		}
 		if r.kind == workspaces {

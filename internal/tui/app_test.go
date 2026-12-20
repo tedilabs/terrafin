@@ -14,7 +14,7 @@ import (
 )
 
 func sample() *model {
-	m := newModel()
+	m := newModel("dev-0123456", false)
 	m.boot = false
 	m.w, m.h = 124, 34
 	m.root = "/infra/network"
