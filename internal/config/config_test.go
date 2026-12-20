@@ -12,7 +12,7 @@ func TestOptions(t *testing.T) {
 	home := t.TempDir()
 	empty := func(string) (string, bool) { return "", false }
 	o, err := Parse(nil, home, empty)
-	if err != nil || o.All || o.Resume || o.Settings != (Settings{10, 30 * time.Second, 30, 12 * time.Hour}) {
+	if err != nil || o.All || o.Resume || o.NerdFont || o.Settings != (Settings{10, 30 * time.Second, 30, 12 * time.Hour}) {
 		t.Fatal(o, err)
 	}
 	file := filepath.Join(home, ".config", "terrafin", "config.yaml")
@@ -43,12 +43,12 @@ func TestOptions(t *testing.T) {
 	if err != nil || o.MaxParallel != 7 {
 		t.Fatal(o, err)
 	}
-	for _, s := range []string{"-a --resume", "--archive-after -1s", "--archive-after=5", "--archive-after 120h", "--max-parallel=0", "--lock-timeout=0", "--log-retention-days=-1", "unexpected", "--other"} {
+	for _, s := range []string{"--nerd-font=unknown", "-a --resume", "--archive-after -1s", "--archive-after=5", "--archive-after 120h", "--max-parallel=0", "--lock-timeout=0", "--log-retention-days=-1", "unexpected", "--other"} {
 		if _, err = Parse(strings.Fields(s), home, empty); err == nil {
 			t.Error(s)
 		}
 	}
-	for _, data := range []string{"bad: SECRET", "max-parallel: SECRET", "lock-timeout: 77", "max-parallel: 1\nmax-parallel: 2", "log-retention-days: 0", "---\nmax-parallel: 2\n---\nmax-parallel: 3"} {
+	for _, data := range []string{"nerd-font: SECRET", "bad: SECRET", "max-parallel: SECRET", "lock-timeout: 77", "max-parallel: 1\nmax-parallel: 2", "log-retention-days: 0", "---\nmax-parallel: 2\n---\nmax-parallel: 3"} {
 		write(data)
 		if _, err = Parse(nil, home, empty); err == nil || strings.Contains(err.Error(), "SECRET") {
 			t.Fatalf("invalid config: %v", err)
@@ -57,6 +57,29 @@ func TestOptions(t *testing.T) {
 	for _, s := range []string{"--help", "--version"} {
 		if _, err = Parse([]string{s}, home, empty); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestTerminalIcons(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".config/terrafin")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("nerd-font: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args, env string
+		want      bool
+	}{
+		{"", "", true}, {"--resume", "false", false}, {"--nerd-font", "false", true},
+		{"--nerd-font=false -a", "true", false},
+	} {
+		o, err := Parse(strings.Fields(tc.args), home, func(k string) (string, bool) { return tc.env, k == "TERRAFIN_NERD_FONT" && tc.env != "" })
+		if err != nil || o.NerdFont != tc.want || o.Settings != Defaults() {
+			t.Error(tc, o, err)
 		}
 	}
 }

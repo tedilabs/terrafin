@@ -67,5 +67,5 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(tui.Run(client, start), client.Close())
+	return errors.Join(tui.Run(client, start, version, o.NerdFont), client.Close())
 }

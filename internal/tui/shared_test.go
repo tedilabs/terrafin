@@ -47,7 +47,17 @@ func TestPowerlineAndQuickFilter(t *testing.T) {
 						}
 					}
 				}
-				if strings.Contains(status, "Shared") || strings.Count(status, "▶")+strings.Count(status, ">") != 1 {
+				if !strings.Contains(header, "terrafin  dev-0123456") || strings.Contains(header, "infra") || strings.Contains(header, "All projects") {
+					t.Fatal("expected build beside application name", header)
+				}
+				scope := "infra"
+				if view == runs {
+					scope = "All projects"
+				}
+				if w >= 64 && !strings.Contains(status, scope) {
+					t.Fatalf("%d missing %q in %q", w, scope, status)
+				}
+				if strings.Contains(status, "Shared") || strings.Count(status, "▶")+strings.Count(status, ">") != 2 {
 					t.Fatal(status)
 				}
 				if view != runs {
@@ -78,6 +88,41 @@ func TestPowerlineAndQuickFilter(t *testing.T) {
 				t.Fatal(v[22])
 			}
 			press(m, tcell.KeyEsc)
+		}
+	}
+}
+
+func TestTerminalSymbolsAndScope(t *testing.T) {
+	for _, plain := range []string{"", "1"} {
+		t.Setenv("NO_COLOR", plain)
+		m := sharedSample()
+		m.view = workspaces
+		m.snap.Catalog.Root = "/home/서울-테스트"
+		for _, nerd := range []bool{false, true} {
+			m.nerdFont = nerd
+			for _, w := range []int{38, 48, 80, 120} {
+				screen := strings.Split(render(t, m, w, 24), "\n")
+				footer := screen[23]
+				if strings.Contains(footer, "\ue0b0") != nerd || strings.Contains(footer, "\uf04b") != nerd {
+					t.Fatalf("wrong glyphs for Nerd Font %t in %q", nerd, footer)
+				}
+				if w >= 80 && !strings.Contains(footer, "서울-테스트") {
+					t.Fatal("lost the checkout scope", footer)
+				}
+				if w == 120 && (strings.Contains(screen[2], "\uf07c") != nerd || strings.Contains(footer, "\uf071 1") != nerd) {
+					t.Fatal("wrong tree or recovery symbols", screen[2], footer)
+				}
+				if w == 38 && !nerd && (!strings.Contains(footer, "●2/10") || !strings.Contains(footer, "!1")) {
+					t.Fatal("missing compact execution or recovery count", footer)
+				}
+				m.snap.Warning = "disk full"
+				alert := strings.Split(render(t, m, w, 24), "\n")[23]
+				if !strings.Contains(alert, "LOG") || !strings.Contains(alert, "2/10") && !strings.Contains(alert, "2 running") ||
+					!strings.Contains(alert, "!1") && !strings.Contains(alert, "\uf071 1") && !strings.Contains(alert, "1 check") {
+					t.Fatal("log errors must not hide running or unresolved counts", alert)
+				}
+				m.snap.Warning = ""
+			}
 		}
 	}
 }

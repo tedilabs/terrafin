@@ -22,7 +22,8 @@ resources and loopback services with test credentials. Go may download module
 dependencies before the tests start.
 
 `make smoke` builds the executable and drives it through a private tmux socket.
-It starts inside a nested Git directory at 80×24, completes `:modules`,
+It starts inside a nested Git directory at 80×24, compares the header to
+`--version`, checks the view and scope in the footer, completes `:modules`,
 checks an offline registry response and two calls grouped into one row,
 opens the scope picker and returns
 to Projects. It checks the empty inventory, marks `dev`, moves to `prod`,

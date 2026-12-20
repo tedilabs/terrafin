@@ -151,6 +151,7 @@ max-parallel: 10
 lock-timeout: 30s
 archive-after: 12h
 log-retention-days: 30
+nerd-font: false
 ```
 
 | YAML | Environment | Flag | Default |
@@ -159,6 +160,7 @@ log-retention-days: 30
 | `lock-timeout` | `TERRAFIN_LOCK_TIMEOUT` | `--lock-timeout` | 30s for a backend lock |
 | `archive-after` | `TERRAFIN_ARCHIVE_AFTER` | `--archive-after` | 12h after settlement |
 | `log-retention-days` | `TERRAFIN_LOG_RETENTION_DAYS` | `--log-retention-days` | 30 days after settlement |
+| `nerd-font` | `TERRAFIN_NERD_FONT` | `--nerd-font` or `--nerd-font=false` | Off for each terminal |
 
 For example, `TERRAFIN_MAX_PARALLEL=2 terrafin -a --max-parallel 3` starts
 a new daemon with three slots. An existing daemon keeps its current limit.
@@ -168,6 +170,8 @@ daemon exits. Each Terraform process controls its own resource graph with
 Terrafin leaves that setting alone. Initial workspace state checks have
 their own limit of four per daemon.
 
+[Nerd Font icons](tui.md#read-the-status-bar) apply only to the client.
+They never change the daemon or another terminal.
 All startup modes accept execution settings. Each submission uses the acting
 terminal's lock timeout, [archive delay](#archive-delay) and retention.
 A missing file uses defaults. Reject unknown or duplicate keys, non-positive
@@ -217,14 +221,15 @@ terminal or remembering a session ID.
 
 Keep a Powerline-style status bar at the bottom of every view, including
 during search, command entry, help and confirmation. Put the view name at
-the far left. The right side shows the total retained run count, open
+the far left and the discovery scope immediately after it. Use `All projects`
+for shared Runs. The right side shows the total retained run count, open
 issues, reviews, queued and running jobs, and the shared limit. Show only
 nonzero counts for checks, failures, reviews and the queue. Use compact
-labels as space runs out. Use the header for location and shortcuts. Show view
-commands when the operator presses `:`.
+symbols as space runs out. Show the client build beside `terrafin` in the
+header and shortcut hints on the right. Show commands on `:`.
 
 ```text
- terrafin  All projects                                / Find  ? Keys  q Detach
+ terrafin  dev-0123456                                 / Find  ? Keys  q Detach
  4 ALL [5 OPEN] 6 ARCHIVED │ 7 ACTIVE  8 REVIEW  9 ISSUES │ w Time  x Action 0 ↺
 
     RUN    GROUP   TARGET              ACTION    STATUS        ELAPSED
@@ -236,7 +241,7 @@ commands when the operator presses `:`.
  #106   /work/infra/network   prod   ·   State outcome uncertain
  Verify processes, state and locks before acknowledging this run.
  t Timeline    3 Log    / Filter    : Views
- RUNS ▶ #106                   4 runs 1 check 1 review 1 running  :parallel 10
+ RUNS ▶ All projects ▶ #106    4 runs 1 check 1 review 1 running  :parallel 10
 ```
 
 **Runs** covers all projects served by the local daemon for this OS user.

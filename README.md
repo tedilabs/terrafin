@@ -121,6 +121,10 @@ shorten the delay or `--archive-after 0s` to disable it. History retention
 defaults to 30 days and the lock timeout to 30 seconds. [Configure defaults](docs/design.md#configuration)
 in `~/.config/terrafin/config.yaml`, the environment or command-line flags.
 
+The header shows the client build. Read the current view and scope at the
+bottom left. Use `terrafin --nerd-font` for [optional icons](docs/tui.md#read-the-status-bar)
+or set `nerd-font: true` in the configuration file. Standard Unicode is the default.
+
 **Upgrading from sessions?** Finish reviews, wait for running jobs and detach
 all older clients. The first new daemon [backs up and migrates history](docs/architecture.md#upgrading-from-sessions)
 and assigns unique run numbers across projects.

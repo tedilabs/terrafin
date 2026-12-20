@@ -106,8 +106,9 @@ until the next matching row leaves the interval or the query or history
 changes. Check that deadline on the normal poll so an idle daemon does
 not return an expired page. The TUI checks its own row deadline as well.
 
-Show the view at the far left of a fixed bottom status bar. Put global
-counts and the effective limit on the right and the command prompt and
+Start the fixed bottom bar with the view and its scope. Show the client
+build beside `terrafin` at the top. Put global counts and the effective
+limit on the right of the bottom bar and the command prompt and
 shortcuts above it. Use `4`–`6` for scope, `7`–`9` for status, `w` for time
 and `x` for actions. Pressing `0` in the list restores the defaults and
 preserves the text query and sort. A picker owns its shortcuts until

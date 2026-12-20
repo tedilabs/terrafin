@@ -200,6 +200,15 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("v", "Validate an isolated copy")
 	}
 	add("q Ctrl+C", "Detach from the main view · terrafin --resume")
+	if m.nerdFont {
+		add("", "Status bar")
+		add("\uf03a  \uf017  \uf06e", "Runs, queued, pending review")
+		add("\uf00d  \uf071  \uf04b", "Failed, needs checking, running / limit")
+	} else if m.w < 80 {
+		add("", "Status bar")
+		add("Σ  …  ○", "Runs, queued, pending review")
+		add("×  !  ●", "Failed, needs checking, running / limit")
+	}
 	return title, items
 }
 

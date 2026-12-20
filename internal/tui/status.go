@@ -12,42 +12,28 @@ import (
 
 func (m *model) header(c canvas) {
 	x := c.put(0, 0, 10, " terrafin ", teal.Bold(true).Reverse(true)) + 1
-	location := filepath.Base(m.snap.Catalog.Root)
-	if m.view == runs {
-		location = "All projects"
-	} else if m.snap.Catalog.Root == "" {
-		location = ""
-	}
-	if m.picker != nil {
-		key, hint := "0–6", "Set immediately"
+	links := []string{"?", "Keys"}
+	switch {
+	case m.picker != nil:
+		links = []string{"0–6", "Set"}
 		if m.picker.action {
-			key, hint = "1–3", "Toggle  0 Any"
+			links = []string{"1–3", "Toggle"}
 		}
-		right := c.w - width(key+hint) - 2
-		if x+width(location) < right {
-			c.put(x, 0, right-x, location, bright)
+	case c.w >= 64:
+		links = append(links, "q", "Detach")
+		if c.w >= 80 {
+			links = append([]string{"/", "Find"}, links...)
 		}
-		c.keys(right, 0, c.w-right, key, hint)
-		return
-	}
-	if c.w < 64 {
-		c.put(x, 0, c.w-x-10, tail(location, c.w-x-10), bright)
-		c.keys(c.w-8, 0, 7, "?", "Keys")
-		return
-	}
-	links := []string{"?", "Keys", "q", "Detach"}
-	if c.w >= 80 {
-		links = append([]string{"/", "Find"}, links...)
-	}
-	if c.w >= 110 && len(m.snap.Catalog.Projects) > 0 {
-		links = append([]string{"1", "Explorer"}, links...)
+		if c.w >= 110 && len(m.snap.Catalog.Projects) > 0 {
+			links = append([]string{"1", "Explorer"}, links...)
+		}
 	}
 	right := c.w + 1
 	for i := 0; i < len(links); i += 2 {
 		right -= width(links[i]+links[i+1]) + 3
 	}
 	room := right - x - 1
-	c.put(x, 0, room, tail(location, room), bright)
+	c.put(x, 0, room, m.version, sky)
 	c.keys(right, 0, c.w-right, links...)
 }
 
@@ -83,72 +69,41 @@ func (m *model) statusBar(c canvas) {
 	if c.plain {
 		mode, arrow = bright.Background(selected), ">"
 	}
+	if m.nerdFont {
+		arrow = "\ue0b0"
+	}
 	name := " " + strings.ToUpper(m.view) + " "
 	left := c.put(0, y, len(name), name, mode)
 	left = c.put(left, y, 1, arrow, teal.Background(surface))
+	scope := ""
+	if m.view == runs {
+		scope = "All projects"
+		if c.w < 50 {
+			scope = "All"
+		}
+	} else if m.snap.Catalog.Root != "" {
+		scope = filepath.Base(m.snap.Catalog.Root)
+	}
 	right := c.w
-	a := m.activity()
-	total := max(m.snap.Total, len(m.snap.Runs))
-	limit := m.snap.Settings.MaxParallel
-	type counter struct {
-		n           int
-		long, short string
-		style       tcell.Style
-	}
-	items := []counter{
-		{a.checks, countLabel(a.checks, "check"), "chk", red.Bold(true)},
-		{a.failed, fmt.Sprintf("%d failed", a.failed), "fail", red},
-		{a.review, fmt.Sprintf("%d review", a.review), "rev", amber.Bold(true)},
-		{a.queued, fmt.Sprintf("%d queued", a.queued), "q", amber},
-	}
 	if m.snap.Warning != "" {
-		right -= 11
-		c.put(right, y, 11, " LOG ERROR ", red.Background(surface).Bold(true))
-	}
-	gap := 1
-	fit := func(label string, st tcell.Style) {
-		w := width(label) + gap
-		if right-w <= left {
-			return
+		warning := " LOG ERROR "
+		if c.w < 50 {
+			warning = " LOG! "
 		}
-		right -= w
-		c.put(right, y, w, label, st.Background(surface))
+		right -= len(warning)
+		c.put(right, y, len(warning), warning, red.Background(surface).Bold(true))
 	}
-	all := countLabel(total, "run")
-	running := strconv.Itoa(a.running)
-	room := right - left - len(all) - len(running) - 12
-	for _, it := range items {
-		if it.n > 0 {
-			room -= len(it.long) + 1
-		}
+	// Reserve the second segment before choosing full labels or symbols.
+	budget := right - left - 1
+	if scope != "" {
+		budget -= min(width(scope), 12, max(3, budget-26)) + 3
 	}
-	if room >= 34 && (c.w >= 90 || m.view != workspaces) {
-		gap = 2
+	right = m.counts(c, y, right, budget)
+	if scope != "" {
+		label := " " + tail(scope, right-left-4) + " "
+		left = c.put(left, y, width(label), label, bright.Background(surface))
+		left = c.put(left, y, 1, arrow, muted.Background(surface))
 	}
-	if limit > 0 {
-		arg := strconv.Itoa(limit)
-		if room >= len(arg)+13 {
-			fit(":parallel "+arg, sky)
-		} else {
-			running += "/" + arg
-			room -= len(arg) + 1
-		}
-	}
-	if room >= 0 {
-		running += " running"
-	}
-	fit(running, teal.Bold(true))
-	for _, it := range items {
-		if it.n == 0 {
-			continue
-		}
-		text := it.long
-		if room < 0 {
-			text = strconv.Itoa(it.n) + it.short
-		}
-		fit(text, it.style)
-	}
-	fit(all, bright)
 	if m.dialog != nil || m.help {
 		return
 	}
@@ -165,6 +120,9 @@ func (m *model) statusBar(c canvas) {
 		for _, t := range m.snap.Workspaces[m.root] {
 			if t.Current {
 				hint = "Terraform current · " + t.Workspace
+				if width(hint)+2 > right-left {
+					hint = "* " + t.Workspace
+				}
 				break
 			}
 		}
@@ -172,4 +130,74 @@ func (m *model) statusBar(c canvas) {
 	if hint != "" && width(hint)+2 <= right-left {
 		c.put(left+1, y, right-left-2, hint, sky.Background(surface))
 	}
+}
+
+// Draw from the right so execution and recovery counts survive tight layouts.
+func (m *model) counts(c canvas, y, right, budget int) int {
+	a := m.activity()
+	total := max(m.snap.Total, len(m.snap.Runs))
+	type counter struct {
+		n                   int
+		label, symbol, icon string
+		style               tcell.Style
+	}
+	items := []counter{
+		{a.checks, countLabel(a.checks, "check"), "!", "\uf071", red.Bold(true)},
+		{a.failed, fmt.Sprintf("%d failed", a.failed), "×", "\uf00d", red},
+		{a.review, fmt.Sprintf("%d review", a.review), "○", "\uf06e", amber.Bold(true)},
+		{a.queued, fmt.Sprintf("%d queued", a.queued), "…", "\uf017", amber},
+		{total, countLabel(total, "run"), "Σ", "\uf03a", bright},
+	}
+	running := strconv.Itoa(a.running)
+	limit := ""
+	if m.snap.Settings.MaxParallel > 0 {
+		limit = strconv.Itoa(m.snap.Settings.MaxParallel)
+	}
+	full := len(running+" running") + 1
+	for i, item := range items {
+		if item.n != 0 || i == len(items)-1 {
+			full += len(item.label) + 1
+		}
+	}
+	compact := m.nerdFont || full+len(limit)+1 > budget
+	gap := 1
+	if budget >= full+len(limit)+24 {
+		gap = 2
+	}
+	fit := func(label string, st tcell.Style) {
+		n := width(label) + gap
+		if n <= budget {
+			right -= n
+			budget -= n
+			c.put(right, y, n, label, st.Background(surface))
+		}
+	}
+	if limit != "" {
+		if !compact && full+len(limit)+11 <= budget {
+			fit(":parallel "+limit, sky)
+		} else {
+			running += "/" + limit
+		}
+	}
+	if m.nerdFont {
+		running = "\uf04b " + running
+	} else if compact {
+		running = "●" + running
+	} else {
+		running += " running"
+	}
+	fit(running, teal.Bold(true))
+	for i, item := range items {
+		if item.n == 0 && i != len(items)-1 {
+			continue
+		}
+		label := item.label
+		if m.nerdFont {
+			label = item.icon + " " + strconv.Itoa(item.n)
+		} else if compact {
+			label = item.symbol + strconv.Itoa(item.n)
+		}
+		fit(label, item.style)
+	}
+	return right
 }
