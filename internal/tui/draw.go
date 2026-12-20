@@ -477,7 +477,12 @@ func (m *model) columns(w int, rows []row) []column {
 	for _, col := range after {
 		n -= col.size
 	}
-	cols := append(before, column{title, n, func(r row) string { return tail(r.name, n-1) }})
+	cols := append(before, column{title, n, func(r row) string {
+		if r.kind == runs {
+			return runTarget(r, n-1)
+		}
+		return tail(r.name, n-1)
+	}})
 	return append(cols, after...)
 }
 

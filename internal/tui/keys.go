@@ -415,6 +415,15 @@ func (m *model) key(e *tcell.EventKey) {
 	if m.help {
 		return
 	}
+	if k == tcell.KeyRune && ch == 'F' && m.view == runs && m.focus == list {
+		if next, ok := m.nextFailure(); ok {
+			m.cursor[runs] = next.id
+			m.readLog()
+		} else {
+			m.notice("No other matching failures in this group")
+		}
+		return
+	}
 	if k == tcell.KeyRune && m.view == runs && m.focus != explorer && m.timelineKey(ch) {
 		return
 	}

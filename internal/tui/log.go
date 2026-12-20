@@ -41,16 +41,21 @@ type formattedLog struct {
 
 func (m *model) logPreview(r row, w int) (string, []string) {
 	run := r.run
-	title := fmt.Sprintf("Log  #%d  /  %s  ·  G%d", run.ID, r.name, run.Group)
+	prefix := fmt.Sprintf("Log  #%d  /  ", run.ID)
+	suffix := fmt.Sprintf("  ·  G%d", run.Group)
 	if run.Commit && run.Action == tf.Apply {
-		title += fmt.Sprintf("  ·  apply #%d", run.Parent)
+		suffix += fmt.Sprintf("  ·  apply #%d", run.Parent)
 		if run.Job.Action != tf.Plan {
-			title += " (" + string(run.Job.Action) + ")"
+			suffix += " (" + string(run.Job.Action) + ")"
 		}
 	}
 	if !m.follow && len(m.events) > m.pausedAt {
-		title = fmt.Sprintf("%d new · G follow  /  ", len(m.events)-m.pausedAt) + title
+		prefix = fmt.Sprintf("%d new · G follow  /  ", len(m.events)-m.pausedAt) + prefix
 	}
+	if m.logFilter != "" {
+		prefix = "/" + m.logFilter + "  ·  " + prefix
+	}
+	title := prefix + runTarget(r, w-2-width(prefix+suffix)) + suffix
 	if m.logID != m.snap.Session.ID+"/"+r.id {
 		return title, []string{"Loading events…"}
 	}
@@ -76,7 +81,6 @@ func (m *model) logPreview(r row, w int) (string, []string) {
 	}
 	v.count = len(m.events)
 	if filter != "" {
-		title += "  /" + m.logFilter
 		if len(v.lines) == 0 {
 			return title, wrap("No matching log entries · Esc clears the filter", w)
 		}

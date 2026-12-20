@@ -140,6 +140,12 @@ var lockID = regexp.MustCompile(`(?mi)^\s*Lock Info:\s*\n\s*ID:\s+([a-z0-9-]+)\s
 func diagnostic(op, msg string) error {
 	lower := strings.ToLower(msg)
 	for _, pair := range [][2]string{
+		{"invalid value for input variable", "invalid input variable value"},
+		{"invalid count argument", "invalid count argument"},
+		{"unterminated tuple constructor expression", "invalid expression"},
+		{"unterminated object constructor expression", "invalid expression"},
+		{"missing expression", "invalid expression"},
+		{"invalid expression", "invalid expression"},
 		{"unsupported argument", "unsupported argument in configuration"},
 		{"unsupported attribute", "object has no such attribute"},
 		{"undeclared", "reference to an undeclared input or resource"},
@@ -214,7 +220,9 @@ func (e event) report(out *Outcome, log Log) error {
 	case "change_summary":
 		c := e.Changes
 		out.Counts.Add, out.Counts.Change, out.Counts.Remove, out.Counts.Import = *c.Add, *c.Change, *c.Remove, c.Import
-		log(out.Counts.String())
+		if out.Counts != (Counts{}) {
+			log(out.Counts.String())
+		}
 	case "planned_change":
 		// The UI summary counts destroys. A removed block that leaves
 		// the object intact appears only in the per-resource events.

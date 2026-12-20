@@ -282,6 +282,26 @@ removed {
 		t.Fatal(out, err)
 	}
 }
+
+func TestInputFailureIsUsefulWithoutEchoingValues(t *testing.T) {
+	for summary, label := range map[string]string{
+		"Invalid value for input variable":          "invalid input variable value",
+		"Invalid count argument":                    "invalid count argument",
+		"Unterminated tuple constructor expression": "invalid expression",
+		"Missing expression":                        "invalid expression",
+	} {
+		raw := `{"type":"version","ui":"1.2"}
+{"type":"change_summary","changes":{"add":0,"change":0,"remove":0}}
+{"type":"diagnostic","diagnostic":{"severity":"error","summary":"` + summary + `","detail":"DO-NOT-LOG","range":{"filename":"private/prod.tfvars","start":{"line":3}}}}`
+		var lines []string
+		_, err := readEvents(strings.NewReader(raw), func(line string) { lines = append(lines, line) }, &Outcome{})
+		log := strings.Join(lines, "\n")
+		if err == nil || !strings.Contains(err.Error(), label) || !strings.Contains(log, "prod.tfvars:3") || strings.Contains(log, "DO-NOT-LOG") || strings.Contains(log, "private/") || strings.Contains(log, "+0") {
+			t.Fatalf("wrong input failure for %q", summary)
+		}
+	}
+}
+
 func TestIncompletePlanStreamCannotAuthorizeApply(t *testing.T) {
 	version := `{"type":"version","ui":"1.3"}` + "\n"
 	summary := `{"type":"change_summary","changes":{"add":1,"change":0,"remove":0,"operation":"plan"}}`
