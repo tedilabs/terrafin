@@ -40,11 +40,11 @@ in the failure message before removing any files.
 ### Workspace init concurrency
 
 `make check` uses a loopback remote backend and a mock tfvault helper.
-Both workspaces must enter init before either can finish. An offline
-provider mirror starts with an empty cache. One of ten initializations
-populates it and the other nine must overlap. A separate checksum
-mismatch must leave the shared package untouched. Run these tests alone
-with the following command.
+Both workspaces must enter init before either can finish. A second test
+uses a local provider mirror and an empty plugin cache. One of ten
+initializations populates the cache and the other nine must overlap.
+A checksum mismatch must leave the shared package untouched. Run these
+tests alone with the following command.
 
 ```sh
 go test -race -count=1 -run 'Test(ConcurrentWorkspaceInit|SharedProviderInit|ProviderCacheSettings|CancelProviderCacheWait)$' ./internal/terraform
