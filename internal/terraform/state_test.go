@@ -9,6 +9,53 @@ import (
 	"testing"
 )
 
+func TestDeleteRefusesOutputsAtPreviewAndCommit(t *testing.T) {
+	r, root := cli(t)
+	write(t, root, "main.tf", `
+variable "label" { type = string }
+output "private_output" {
+  sensitive = true
+  value = "DO-NOT-LOG"
+}
+`)
+	ts, err := r.List(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := Job{Action: Delete, Target: ts[1]}
+	log := func(line string) {
+		if strings.Contains(line, "DO-NOT-LOG") || strings.Contains(line, "private_output") {
+			t.Fatal("leaked output in a run log")
+		}
+	}
+	empty, err := r.Prepare(t.Context(), job, log)
+	if err != nil || empty.Review == nil {
+		t.Fatal("unused workspace should be eligible for review", err)
+	}
+	defer func() { _ = empty.Review.Discard() }()
+	plan, err := r.Prepare(t.Context(), Job{Action: Plan, Target: ts[1]}, log)
+	if err != nil || plan.Review == nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Commit(t.Context(), plan.Review, plan.Review.Challenge, log); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(ts[1].Location)
+	if err != nil || !strings.Contains(string(before), "private_output") {
+		t.Fatal("expected output-only state", err)
+	}
+	if out, err := r.Prepare(t.Context(), job, log); err == nil || !strings.Contains(err.Error(), "still has outputs") || out.Review != nil {
+		t.Fatal("accepted output-only state at preview", err)
+	}
+	if _, err := r.Commit(t.Context(), empty.Review, empty.Review.Challenge, log); err == nil || !strings.Contains(err.Error(), "still has outputs") {
+		t.Fatal("missed outputs added after preview", err)
+	}
+	after, err := os.ReadFile(ts[1].Location)
+	if err != nil || string(after) != string(before) {
+		t.Fatal("changed output-only state", err)
+	}
+}
+
 func TestStateEditPreviewAndBackup(t *testing.T) {
 	r, root := cli(t)
 	ctx := context.Background()
@@ -78,6 +125,12 @@ func TestStateEditPreviewAndBackup(t *testing.T) {
 	if len(prepare(State, "", "").Resources) != 0 {
 		t.Fatal("address still present")
 	}
+	if _, err := r.Prepare(ctx, Job{Action: Delete, Target: target}, log); err == nil || !strings.Contains(err.Error(), "still has outputs") {
+		t.Fatal("expected output protection after forgetting the last binding", err)
+	}
+	// An ordinary reviewed plan removes the remaining outputs in the fixture.
+	write(t, root, "main.tf", `variable "label" { type = string }`)
+	commit(prepare(Plan, "", "").Review)
 	commit(prepare(Delete, "", "").Review)
 	if _, err = os.Stat(filepath.Join(root, "terraform.tfstate.d", target.Workspace)); !os.IsNotExist(err) {
 		t.Fatal(err)

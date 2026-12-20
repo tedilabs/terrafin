@@ -269,6 +269,7 @@ type Revision struct {
 type Snapshot struct {
 	SupportsInventory bool
 	SupportsLiveLimit bool
+	ChecksOutputs     bool
 	Inventory         map[string]map[string]InventoryStatus
 	Revision          Revision
 	Unchanged         bool
@@ -298,7 +299,10 @@ func (a *Client) SnapshotSince(id string, known Revision) (Snapshot, error) {
 	if known == revision && c.failure == nil {
 		return Snapshot{Revision: revision, Unchanged: true}, nil
 	}
-	snap := Snapshot{Revision: revision, Session: *s, ReadOnly: a.readOnly || s != a.session, SupportsInventory: true, SupportsLiveLimit: true}
+	snap := Snapshot{
+		Revision: revision, Session: *s, ReadOnly: a.readOnly || s != a.session,
+		SupportsInventory: true, SupportsLiveLimit: true, ChecksOutputs: true,
+	}
 	if s == a.session {
 		snap.Inventory = a.inventorySnapshot()
 	}

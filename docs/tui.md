@@ -278,7 +278,12 @@ between a preview and the CLI taking its lock. Reload stale state with `s`.
 
 Back on Workspaces, `X` deletes one empty workspace after you type its name.
 This can erase workspace history. Terrafin rejects `default`, the current
-selection, fixed names, busy targets and workspaces with resource instances.
+selection, fixed names, busy targets and workspaces with resource instances
+or root outputs. Zero managed resources alone cannot establish emptiness.
+Terrafin checks live state both before showing a deletion preview and
+immediately before deletion. If an older daemon lacks the output check,
+the new terminal disables deletion. Discard old deletion previews with
+`c` in Runs and allow the daemon to exit before retrying.
 The deletion check includes `TF_WORKSPACE` and the selections recorded in
 `.terraform` and any custom `TF_DATA_DIR`, including changes since preview.
 Use `d` to review actual infrastructure destruction separately.

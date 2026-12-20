@@ -150,7 +150,10 @@ A review can instead end as `stale`, `expired` or `canceled`.
   Stop on mismatch or failure. A CLI preview and mutation have separate lock
   windows, so external writers still require coordination.
 - [Workspace deletion](https://developer.hashicorp.com/terraform/cli/commands/workspace/delete)
-  checks emptiness and active jobs. For local and S3 use an isolated management
+  checks emptiness and active jobs. At preview and commit, read live state
+  and require no instances or root outputs. A missing state is eligible.
+  Reject an unreadable or unrecognized state. Keep output names and values
+  out of the review and journal. For local and S3 use an isolated management
   context on another workspace. For HCP and TFE recheck Local mode, permissions
   and ID and use [safe delete](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/workspaces).
   Never fall back to forced deletion.
