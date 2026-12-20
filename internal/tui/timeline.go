@@ -388,6 +388,9 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 			c.fill(1, y, w, base.Background(bg))
 			c.put(2, y, 1, "›", teal.Bold(true).Background(bg))
 		}
+		if m.quick == allRuns && !r.run.Open() {
+			c.put(3, y, 1, "A", muted.Bold(true).Background(bg))
+		}
 		pos := 4
 		for _, col := range cols {
 			style := muted

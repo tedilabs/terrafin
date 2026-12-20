@@ -15,6 +15,7 @@ type dialog struct {
 	source, destination      string
 	monitor, pending         int
 	cancelRun                *core.Run
+	plan                     *reviewItem
 	deadline                 time.Time
 	danger, focused, waiting bool
 	warning                  string

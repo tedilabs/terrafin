@@ -94,6 +94,9 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("Shift+S", "Status")
 		add("", "Quick filters")
 		add("4 5 6", "All, open or archived runs")
+		if m.quick == allRuns {
+			add("A#12", "Archived run · read-only")
+		}
 		add("7 8 9", "Toggle active jobs, reviews and issues")
 		add("w", "Choose a window by recent activity")
 		add("x", "Toggle plan, apply and destroy, then Enter")
@@ -101,6 +104,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		if !hasRow {
 			if m.timeline {
 				add("t", "Return to the run table")
+				add("*", "Switch between one group and all groups")
 			} else {
 				add("t", "Switch to the timeline")
 			}

@@ -25,6 +25,44 @@ func (f quickFilter) matches(r *core.Run) bool {
 	return f == allRuns || f == openRuns && r.Open() || f == archivedRuns && !r.Open()
 }
 
+// Explain the narrowest constraint first. Resetting the quick filters
+// leaves both the text query and the selected timeline group intact.
+func (m *model) emptyRuns() (string, []string) {
+	f := m.filters
+	switch {
+	case m.quick == archivedRuns && !f.Issues && (f.Active || f.Review):
+		return "5 OPEN · active runs & reviews", []string{"5", "Open", "4", "All", "0", "Reset filters"}
+	case m.quick == openRuns && m.snap.Total > 0 && !slices.ContainsFunc(m.snap.Runs, core.Run.Open):
+		return "No open runs · 6 Archived", []string{"6", "Archived", "4", "All"}
+	case m.filter != "":
+		if m.quick != openRuns || f != (core.RunFilter{}) {
+			return "No matches · text and filters", []string{"Esc", "Clear text", "0", "Reset filters"}
+		}
+		return "No matches · Esc clears the filter", []string{"Esc", "Clear filter"}
+	case m.timeline && m.runGroup != 0:
+		return "No matches in G" + strconv.Itoa(m.runGroup), []string{"*", "All groups", "0", "Reset filters"}
+	case f != (core.RunFilter{}):
+		message := "No matching runs"
+		if m.quick == openRuns {
+			switch f {
+			case core.RunFilter{Review: true}:
+				message = "No pending reviews"
+			case core.RunFilter{Active: true}:
+				message = "No active runs"
+			case core.RunFilter{Issues: true}:
+				message = "No open issues"
+			}
+		}
+		return message, []string{"0", "Reset filters"}
+	case m.quick == archivedRuns:
+		return "No archived runs · 4 ALL", []string{"4", "All"}
+	case len(m.snap.Catalog.Projects) == 0:
+		return "No runs yet · Start terrafin in a Terraform project.", nil
+	default:
+		return "No runs yet · :workspaces to choose a target, then p to plan.", nil
+	}
+}
+
 func (m *model) pinnedLog() int {
 	if m.view == runs && m.focus == preview {
 		id, _ := strconv.Atoi(m.cursor[runs])

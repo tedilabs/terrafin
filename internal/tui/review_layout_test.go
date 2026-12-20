@@ -230,3 +230,65 @@ func TestFinishedPlanGroupFocusesRequestedAttempt(t *testing.T) {
 		t.Fatal("wrong focus or inactive navigation")
 	}
 }
+
+func TestSharedPlanWithdrawsStalePromptsAndKeepsKnownOutcomes(t *testing.T) {
+	for _, mode := range []string{"used", "canceled", "expired", "changed", "missing"} {
+		t.Run(mode, func(t *testing.T) {
+			m := sample()
+			addPlans(m, tf.Plan, 1)
+			m.view = runs
+			original := m.send
+			m.send = func(req d.Request, reply func(d.Response, error)) {
+				if req.Op == d.Inspect {
+					reply(d.Response{Details: core.Details{Body: "saved contents", Challenge: "include plan"}}, nil)
+					return
+				}
+				original(req, reply)
+			}
+			press(m, tcell.KeyEnter)
+			if m.dialog == nil || m.dialog.inspect == nil {
+				t.Fatal("inspector not open")
+			}
+			if mode == "canceled" {
+				typeText(m, " ")
+				if !m.dialog.typing() {
+					t.Fatal("missing confirmation")
+				}
+			}
+			next := m.snap
+			next.Runs = append([]core.Run(nil), next.Runs...)
+			plan := next.Run(1)
+			want := mode
+			switch mode {
+			case "used":
+				plan.Status = core.Used
+				next.Runs = append(next.Runs, core.Run{ID: 2, Parent: 1, Commit: true, Job: plan.Job, Action: tf.Apply, Status: core.Succeeded})
+				want = "Apply #2 · succeeded"
+			case "canceled":
+				plan.Status = core.Canceled
+			case "changed":
+				plan.Revision++
+				want = "changed"
+			case "expired":
+				m.now = plan.Expires.Add(time.Second)
+			case "missing":
+				next.Runs = nil
+				want = "unavailable"
+			}
+			m.setSnapshot(next)
+			m.observeState()
+			if m.dialog == nil || m.dialog.review == nil || m.dialog.review.items[0].included {
+				t.Fatal("stale inspector or challenge still open")
+			}
+			if mode == "used" || mode == "canceled" {
+				next.Runs = nil
+				m.setSnapshot(next)
+				m.observeState()
+			}
+			v := render(t, m, 96, 24)
+			if !strings.Contains(v, "#1") || !strings.Contains(v, want) || strings.Contains(v, "queued") || strings.Contains(v, "Space Include") || strings.Contains(v, "saved contents") {
+				t.Fatal(v)
+			}
+		})
+	}
+}

@@ -151,3 +151,49 @@ func TestQuickFiltersKeepTextAndReviewScopeVisible(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestEmptyRunRecoveryPreservesFilterContext(t *testing.T) {
+	m := sharedSample()
+	m.snap.Run(58).Group = 58
+	typeText(m, "6t0")
+	if v := render(t, m, 38, 9); !strings.Contains(v, "G58") || !strings.Contains(v, "* All groups") {
+		t.Fatal(v)
+	}
+	typeText(m, "*68/archived-api")
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 38, 9); !strings.Contains(v, "5 OPEN") || !strings.Contains(v, "reviews") {
+		t.Fatal(v)
+	}
+	typeText(m, "9")
+	if len(m.runRows()) != 1 {
+		t.Fatal("archived issues hidden by review")
+	}
+	typeText(m, "89x2")
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 38, 9); !strings.Contains(v, "Esc Clear text") || !strings.Contains(v, "0 Reset filters") {
+		t.Fatal(v)
+	}
+	m = sharedSample()
+	m.snap.Runs = m.snap.Runs[7:]
+	m.snap.Total = 1
+	typeText(m, "6t0")
+	if v := render(t, m, 38, 9); !strings.Contains(v, "6 Archived") {
+		t.Fatal(v)
+	}
+}
+
+func TestMixedRunScopesMarkArchivedRows(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	m := sharedSample()
+	typeText(m, "4")
+	m.cursor[runs] = "58"
+	for _, key := range []string{"", "t"} {
+		typeText(m, key)
+		for _, w := range []int{48, 83, 114} {
+			v := render(t, m, w, 14)
+			if !strings.Contains(v, "A#58") || strings.Contains(v, "A#56") || !strings.Contains(v, "failed") {
+				t.Fatal(v)
+			}
+		}
+	}
+}

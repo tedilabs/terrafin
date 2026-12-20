@@ -83,7 +83,7 @@ func (m *model) statusBar(c canvas) {
 	if m.view == runs {
 		scope = "All projects"
 		if c.w < 50 {
-			scope = "All"
+			scope = "Global"
 		}
 	} else if m.snap.Catalog.Root != "" {
 		scope = filepath.Base(m.snap.Catalog.Root)

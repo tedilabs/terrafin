@@ -258,6 +258,7 @@ func (m *model) setSnapshot(s core.Snapshot) {
 	}
 	previous := m.snap.Run(m.groupSource)
 	m.snap = s
+	m.rememberReview()
 	m.runList = runList{}
 	m.workspaceRuns = nil
 	m.projectNames = nil
