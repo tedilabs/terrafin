@@ -18,18 +18,20 @@ const protocol = 2
 type Operation string
 
 const (
-	Start      Operation = "start"
-	OpenTarget Operation = "open-target"
-	Snapshot   Operation = "snapshot"
-	Events     Operation = "events"
-	SetLimit   Operation = "set-max-parallel"
-	Rescan     Operation = "rescan"
-	Load       Operation = "load"
-	Submit     Operation = "submit"
-	Inspect    Operation = "inspect"
-	Approve    Operation = "approve"
-	Cancel     Operation = "cancel"
-	Resolve    Operation = "resolve"
+	Start            Operation = "start"
+	OpenTarget       Operation = "open-target"
+	Snapshot         Operation = "snapshot"
+	Events           Operation = "events"
+	SetLimit         Operation = "set-max-parallel"
+	Rescan           Operation = "rescan"
+	Load             Operation = "load"
+	Modules          Operation = "modules"
+	ModuleWorkspaces Operation = "module-workspaces"
+	Submit           Operation = "submit"
+	Inspect          Operation = "inspect"
+	Approve          Operation = "approve"
+	Cancel           Operation = "cancel"
+	Resolve          Operation = "resolve"
 )
 
 type Request struct {
@@ -55,6 +57,8 @@ type Response struct {
 	Events   []core.Event
 	IDs      []int
 	Details  core.Details
+	Modules  []core.ModuleProject
+	Names    []string
 }
 
 type Client struct{ rpc *rpc.Client }
@@ -122,6 +126,10 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 		err = a.Rescan(h.ctx)
 	case Load:
 		err = a.Load(h.ctx, r.Root)
+	case Modules:
+		out.Modules, err = a.Modules(h.ctx)
+	case ModuleWorkspaces:
+		out.Names, err = a.ModuleWorkspaces(h.ctx, r.Root)
 	case Submit:
 		out.IDs, err = a.Submit(h.ctx, r.Batch)
 	case Inspect:

@@ -1,0 +1,250 @@
+package tui
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
+	d "github.com/tedilabs/terrafin/internal/daemon"
+	"github.com/tedilabs/terrafin/internal/project"
+)
+
+func moduleFixture(t *testing.T) (*model, *[]string) {
+	t.Helper()
+	m := sample()
+	m.snap.All = true
+	m.view = projects
+	m.snap.Catalog.Projects = nil
+	var lookups []string
+	shared := project.ModuleCall{Name: "vpc", Source: "team/network/aws", Version: "1.0.0", Installed: "1.0.0"}
+	other := shared
+	other.Name = "mirror"
+	newer := shared
+	newer.Version = "2.0.0"
+	all := []core.ModuleProject{
+		{Root: "/infra/apps/api", Calls: []project.ModuleCall{shared, other, newer}, Listed: true, Workspaces: []string{"default", "dev"}},
+		{Root: "/infra/apps/www", Calls: []project.ModuleCall{shared}, Listed: true, Workspaces: []string{"default", "prod"}},
+		{Root: "/infra/apps-old/api", Calls: []project.ModuleCall{shared}},
+	}
+	for _, p := range all {
+		m.snap.Catalog.Projects = append(m.snap.Catalog.Projects, project.Project{Path: p.Root, Name: strings.TrimPrefix(p.Root, "/infra/")})
+	}
+	base := m.send
+	m.send = func(r d.Request, reply func(d.Response, error)) {
+		switch r.Op {
+		case d.Modules:
+			reply(d.Response{Modules: slices.Clone(all)}, nil)
+		case d.ModuleWorkspaces:
+			lookups = append(lookups, r.Root)
+			if len(lookups) == 1 {
+				reply(d.Response{}, errors.New("workspace list unavailable"))
+				return
+			}
+			for _, p := range all {
+				if r.Root == p.Root && p.Listed {
+					reply(d.Response{Names: p.Workspaces}, nil)
+					return
+				}
+			}
+			reply(d.Response{Names: []string{"stage"}}, nil)
+		default:
+			base(r, reply)
+		}
+	}
+	typeText(m, ":mo")
+	press(m, tcell.KeyTab)
+	if m.input.value != "modules" {
+		t.Fatal(m.input.value)
+	}
+	press(m, tcell.KeyEnter)
+	return m, &lookups
+}
+
+func TestModuleBrowser(t *testing.T) {
+	m, lookups := moduleFixture(t)
+	rows := m.rows(false)
+	if m.view != modules || len(rows) != 2 || len(*lookups) != 0 {
+		t.Fatal("not grouped, or contacted backend on open")
+	}
+	for _, size := range [][2]int{{38, 9}, {60, 18}, {80, 24}, {124, 32}} {
+		v := render(t, m, size[0], size[1])
+		for _, term := range []string{"MODULES", "1.0.0", "2.0.0"} {
+			if !strings.Contains(v, term) {
+				t.Fatal(v)
+			}
+		}
+	}
+	typeText(m, " p a d r i v x")
+	press(m, tcell.KeyCtrlA)
+	if m.dialog != nil || len(m.marked) != 0 || len(*lookups) != 0 {
+		t.Fatal("action leaked into module list")
+	}
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 113, 30); !strings.Contains(v, "workspace list unavailable") || len(*lookups) != 1 {
+		t.Fatal(v, *lookups)
+	}
+	press(m, tcell.KeyCtrlW)
+	v := render(t, m, 113, 32)
+	for _, term := range []string{"apps/api", "apps/www", "apps-old/api", "dev", "prod", "stage", "5 workspaces", "module.vpc", "module.mirror", "Last init 1.0.0"} {
+		if !strings.Contains(v, term) {
+			t.Fatalf("missing %q\n%s", term, v)
+		}
+	}
+	if !slices.Equal(*lookups, []string{"/infra/apps-old/api", "/infra/apps/api", "/infra/apps/www", "/infra/apps-old/api"}) {
+		t.Fatal(*lookups)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, "/mirror")
+	press(m, tcell.KeyEnter)
+	if len(m.rows(false)) != 1 {
+		t.Fatal("alias search")
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, "D")
+	if m.rows(false)[0].module.version != "1.0.0" {
+		t.Fatal("version sort")
+	}
+	typeText(m, "D")
+	if m.rows(false)[0].module.version != "2.0.0" {
+		t.Fatal("reverse version sort")
+	}
+}
+
+func TestModuleScopeExcludesSiblingPrefixes(t *testing.T) {
+	m, _ := moduleFixture(t)
+	typeText(m, "s/apps")
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyEnter)
+	v := render(t, m, 120, 30)
+	if !strings.Contains(v, "4 workspaces") || strings.Contains(v, "apps-old/api") || !strings.Contains(v, "apps/www") {
+		t.Fatal(v)
+	}
+	typeText(m, "s")
+	press(m, tcell.KeyEsc)
+	if v := render(t, m, 120, 30); !strings.Contains(v, "4 workspaces") {
+		t.Fatal("scope lost", v)
+	}
+	typeText(m, ":projects")
+	press(m, tcell.KeyEnter)
+	m.cursor[projects] = "/infra/apps/www"
+	typeText(m, "m")
+	if v := render(t, m, 120, 30); len(m.rows(false)) != 1 || !strings.Contains(v, "2 workspaces") || strings.Contains(v, "apps/api") {
+		t.Fatal(v)
+	}
+}
+
+func TestPartialModuleScanStaysVisible(t *testing.T) {
+	m, _ := moduleFixture(t)
+	m.modules.projects[0].Problem = "dynamic module source"
+	m.groupModules()
+	v := render(t, m, 38, 9)
+	if !strings.Contains(v, "!1 partial") {
+		t.Fatal(v)
+	}
+	typeText(m, "!")
+	if v := render(t, m, 85, 20); !strings.Contains(v, "apps/api") || !strings.Contains(v, "dynamic module source") || !strings.Contains(v, "Ctrl+R") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, "s/apps/api")
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "! Project") || !strings.Contains(v, "dynamic module source") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	press(m, tcell.KeyEsc)
+	typeText(m, "s/apps/www")
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 80, 24); strings.Contains(v, "partial") || !strings.Contains(v, "apps/www") {
+		t.Fatal(v)
+	}
+}
+
+func TestLateModuleResponsesCannotReplaceAnotherScope(t *testing.T) {
+	m, _ := moduleFixture(t)
+	base := m.send
+	var complete func(d.Response, error)
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.ModuleWorkspaces {
+			complete = reply
+			return
+		}
+		base(req, reply)
+	}
+	typeText(m, "3")
+	if complete == nil || !strings.Contains(render(t, m, 112, 28), "Listing workspaces") {
+		t.Fatal("expected a lookup")
+	}
+	press(m, tcell.KeyEsc)
+	press(m, tcell.KeyEsc)
+	m.cursor[projects] = "/infra/apps/api"
+	typeText(m, "m")
+	complete(d.Response{Names: []string{"from-other-root"}}, nil)
+	if v := render(t, m, 90, 24); strings.Contains(v, "from-other-root") || !strings.Contains(v, "2 workspaces") {
+		t.Fatal(v)
+	}
+}
+
+func TestModulesNoCheckoutAndPlainSearch(t *testing.T) {
+	m, _ := moduleFixture(t)
+	typeText(m, "/12!MDPW")
+	press(m, tcell.KeyEnter)
+	if m.filter != "12!MDPW" || m.modules.column != 0 || m.dialog != nil {
+		t.Fatal("query changed actions")
+	}
+	press(m, tcell.KeyEsc)
+	press(m, tcell.KeyEsc)
+	m.snap.Catalog = project.Catalog{}
+	m.view = runs
+	typeText(m, ":modules")
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 80, 22); !strings.Contains(v, "Ctrl+W") || !strings.Contains(v, "MODULES") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	if m.view != runs {
+		t.Fatal("resume navigation lost")
+	}
+}
+
+func TestModuleSortKeepsConsumerDetails(t *testing.T) {
+	m, _ := moduleFixture(t)
+	p := m.modules.projects[0]
+	p.Calls = p.Calls[2:]
+	p.Listed, p.Workspaces = false, nil
+	m.groupModules()
+	base := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.ModuleWorkspaces {
+			reply(d.Response{Names: []string{"default", "dev", "stage", "prod"}}, nil)
+			return
+		}
+		base(req, reply)
+	}
+	// Version 2 moves behind version 1 once its four names arrive.
+	typeText(m, "W")
+	render(t, m, 80, 24)
+	id := m.cursor[modules]
+	press(m, tcell.KeyEnter)
+	if r, ok := m.current(false); !ok || r.id != id || r.module.version != "2.0.0" || r.module.count() != "4" || m.rows(false)[1].id != id {
+		t.Fatal("opening details changed the selected module")
+	}
+}
+
+func TestModuleEscapeFromFilteredRunLog(t *testing.T) {
+	m, _ := moduleFixture(t)
+	m.switchTo(runs)
+	m.logFilter = "warning"
+	m.setFocus(preview)
+	typeText(m, ":modules")
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyEsc)
+	if m.focus != list || m.view != modules || m.logFilter != "warning" {
+		t.Fatal("Esc in Consumers should return to Modules without changing a Runs filter")
+	}
+}

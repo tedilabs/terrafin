@@ -65,6 +65,17 @@ func (m *model) action(e *tcell.EventKey) bool {
 		return false
 	}
 	k, ch := e.Key(), e.Rune()
+	if m.view == modules && m.focus == list {
+		return k == tcell.KeyRune && m.moduleKey(ch)
+	}
+	if k == tcell.KeyRune && ch == 'm' && (m.focus == explorer || m.view == projects || m.view == workspaces) {
+		if r, ok := m.current(m.focus == explorer); ok {
+			m.switchTo(modules)
+			m.modules.scope = moduleScope{"Project", r.project.Path}
+			m.groupModules()
+		}
+		return true
+	}
 	if m.focus == list && (k == tcell.KeyCtrlA || k == tcell.KeyRune && ch == ' ') {
 		if m.view == runs {
 			return false

@@ -27,6 +27,8 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		return fmt.Sprintf("%-13s%s", label, strings.Join(wrapText(value, w-13, true), "\n             "))
 	}
 	switch r.kind {
+	case modules:
+		return m.moduleDetails(r, w)
 	case projects:
 		p := r.project
 		title := "Project  /  " + m.projectName(p.Path)
@@ -181,7 +183,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 		} else {
 			title, content = m.body(r, w-6, stacked)
 		}
-		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects)
+		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects || r.kind == modules)
 	}
 	c.box(x, y, w, h, "3 "+title, st)
 	if y > 1 {
@@ -206,6 +208,16 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 			break
 		}
 		style := base
+		if r.kind == modules && r.module != nil {
+			switch {
+			case i+m.scroll == 0:
+				style = sky.Bold(true)
+			case strings.HasPrefix(line, "  module."):
+				style = muted
+			case strings.Contains(line, "Ctrl+W to retry"):
+				style = amber
+			}
+		}
 		if strings.HasPrefix(line, "Blocked") || strings.Contains(line, "failed") {
 			style = red
 		}
@@ -299,6 +311,21 @@ func (m *model) footer(c canvas, r row, changed bool) {
 	}
 	keys := func(pairs ...string) {
 		c.keys(1, y, c.w-2, pairs...)
+	}
+	if m.view == modules && m.focus != explorer {
+		switch {
+		case m.focus == preview:
+			keys("↑↓", "Scroll", "Ctrl+W", "Reload names", "Esc", "List")
+		case m.modules.choosing:
+			keys("Enter", "Choose scope", "/", "Filter", "Esc", "Back")
+		case len(m.modules.issues) > 0:
+			keys("!", "Issues", "Enter", "Consumers", "s", "Scope", "/", "Filter", "Ctrl+R", "Rescan")
+		case m.filter != "" && r.kind == "":
+			keys("Esc", "Clear filter", "/", "Edit filter")
+		default:
+			keys("Enter", "Consumers", "s", "Scope", "/", "Filter", "Ctrl+R", "Rescan", "?", "Keys")
+		}
+		return
 	}
 	if m.focus == preview {
 		if m.view == runs {
@@ -448,7 +475,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		if c.w < 110 {
 			pairs = append(pairs, "1", "Explorer")
 		}
-		keys(append(pairs, "Ctrl+A", "All visible", "d", "Destroy", "r", "Refresh")...)
+		keys(append(pairs, "m", "Modules", "Ctrl+A", "All visible", "d", "Destroy", "r", "Refresh")...)
 		return
 	}
 	keys(":", "Views", "/", "Filter", "Enter", action, "1", "Explorer", "Tab", "Focus")

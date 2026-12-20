@@ -170,6 +170,19 @@ credentials "example.invalid" { token="mock" }
 	write(t, root, "network-dev.tfvars", `label="label-network-dev"`)
 	return r, root, s
 }
+func TestHostedModuleWorkspaceLabels(t *testing.T) {
+	for _, tc := range []struct{ selector, labels string }{
+		{`prefix="network-"`, "dev prod"},
+		{`name="network-dev"`, "default → network-dev"},
+	} {
+		r, root, _ := hostedFixture(t, "remote", tc.selector)
+		names, err := r.ModuleWorkspaces(t.Context(), root)
+		if err != nil || strings.Join(names, " ") != tc.labels {
+			t.Fatal(names, err)
+		}
+	}
+}
+
 func TestHostedLocalExecution(t *testing.T) {
 	for _, tc := range []struct {
 		mode, selector, name string

@@ -13,7 +13,7 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-var views = []string{projects, workspaces, runs}
+var views = []string{projects, workspaces, modules, runs}
 
 type input struct {
 	prefix                    rune
@@ -194,8 +194,20 @@ func (m *model) switchTo(view string) {
 	if m.view == stateView && view != stateView {
 		m.state = stateTable{}
 	}
+	back := m.view
 	m.view = view
 	m.filter = ""
+	if view == modules {
+		if back == modules {
+			back = m.modules.back
+		}
+		if back == stateView {
+			back = workspaces
+		}
+		m.loadModules(moduleScope{}, back)
+	} else {
+		m.modules = nil
+	}
 	if view != runs {
 		m.jumpRun = 0
 	}
@@ -268,6 +280,15 @@ func (m *model) openRecorded(r *core.Run, next func()) {
 
 func (m *model) open(r row) {
 	switch r.kind {
+	case modules:
+		if m.modules.choosing {
+			m.modules.scope = moduleScope{r.status, r.details}
+			m.modules.choosing = false
+			m.filter, m.cursor[modules] = "", ""
+			m.groupModules()
+			return
+		}
+		m.setFocus(preview)
 	case projects:
 		if m.root != r.project.Path {
 			delete(m.cursor, workspaces)
@@ -326,6 +347,9 @@ func (m *model) setFocus(next pane) {
 		}
 	}
 	m.focus = next
+	if m.view == modules && next == preview {
+		m.moduleWorkspaces(false)
+	}
 	m.scroll = 0
 	m.follow = true
 }
@@ -333,7 +357,7 @@ func (m *model) escape() {
 	switch {
 	case m.help:
 		m.help = false
-	case m.focus == preview && m.logFilter != "":
+	case m.view == runs && m.focus == preview && m.logFilter != "":
 		m.logFilter = ""
 	case len(m.marked) > 0:
 		m.marked = nil
@@ -341,6 +365,11 @@ func (m *model) escape() {
 		m.setFocus(list)
 	case m.filter != "":
 		m.filter = ""
+	case m.view == modules && m.modules.choosing:
+		m.modules.choosing = false
+		m.cursor[modules], m.filter = m.modules.savedID, m.modules.savedFilter
+	case m.view == modules:
+		m.switchTo(m.modules.back)
 	case m.view == runs && m.timeline:
 		m.timelineKey('t')
 	case m.view == workspaces && m.snap.All:
@@ -504,6 +533,10 @@ func (m *model) key(e *tcell.EventKey) {
 	case tcell.KeyCtrlR:
 		m.rescan()
 	case tcell.KeyCtrlW:
+		if m.view == modules && m.focus != explorer {
+			m.moduleWorkspaces(true)
+			return
+		}
 		if m.view == runs && m.focus != explorer {
 			m.reloadRun()
 			return

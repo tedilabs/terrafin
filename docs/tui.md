@@ -5,7 +5,8 @@
 Terrafin borrows panel navigation from [lazygit](https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md)
 and commands and filters from [k9s](https://k9scli.io/topics/commands/).
 The top row shows your location and view commands. Look at the far left
-of the bottom bar for **PROJECTS**, **WORKSPACES**, **STATE** or **RUNS**.
+of the bottom bar for **PROJECTS**, **WORKSPACES**, **MODULES**,
+**STATE** or **RUNS**.
 The right side reports shared activity even as you filter or open a dialog.
 The row above it contains shortcuts, prompts and notices.
 
@@ -26,6 +27,7 @@ open [Runs](#runs) first. Use `:projects` for your own checkout.
 | --- | --- | --- |
 | `:projects` | Roots, backend, readiness and managed counts for opened projects | Browse workspaces |
 | `:workspaces` | Managed instances, state versions, variables and activity | Read state |
+| [`:modules`](#browse-modules) | Module sources, declared versions and consumer counts | List the declaring projects and all their workspaces |
 | `:runs` | Shared work across projects, newest first | Inspect a pending plan, open an available state result or focus the log |
 
 - Press `1` for the explorer, `2` for the list and `3` for details. `Tab` and
@@ -46,7 +48,7 @@ open [Runs](#runs) first. Use `:projects` for your own checkout.
   disappeared, Terrafin returns to the updated Projects list. Rescanning
   clears marks.
 
-The explorer opens as a drawer on narrow screens, in Projects, in a
+The explorer opens as a drawer on narrow screens, in Projects and Modules, in a
 single project's workspace list and on the run timeline. It follows the
 focused target. Press `1` then `h` from a workspace to select its parent
 project. On short screens, press `3` to give the log the main panel.
@@ -108,6 +110,46 @@ Terrafin reads up to 64 MiB per state for this
 index. An unsupported or unreadable state leaves the count unknown. An
 explicit `s` still requests a full state view. See the
 [cache design and privacy limits](adr/0007-state-cache.md).
+
+## Browse modules
+
+Before upgrading a module, find the projects that declare it. Start
+`terrafin -a`, type `:mo`, press `Tab` and then `Enter`. The default scope
+covers the discovery root, usually the Git worktree. Starting without
+`-a` limits discovery to the current project. From `--resume`, first
+press `Ctrl+W` on a run to open its recorded project.
+
+![Modules shows two VPC versions. The selected constraint covers ten workspaces in three projects. The api project calls this module twice.](images/modules.png)
+
+Here, `apps/api` declares both `module.vpc` and `module.peer` with
+`~> 5.0`. Its four workspaces count once. The other two projects contribute
+three each. The row for `4.0.0` has its own consumers. Each project counts
+all of its workspaces, including empty ones and those where `count = 0`.
+
+| Key | Action |
+| --- | --- |
+| `m` in Projects or Workspaces | Open Modules for that project |
+| `s`, then `Enter` | Choose all projects, a directory and its descendants, or one exact project |
+| `/` | Filter by source, declaration, last installed version, call name or project path. Use it inside the scope picker too |
+| `M`, `D`, `P`, `W` | Sort by module, declared text, project count or known workspace count. Repeat to reverse |
+| `Enter` or `3` | Expand consumers, fetch missing workspace names and scroll with the arrows |
+| `Ctrl+W` | Reload names for the selected module, including failed lookups |
+| `!` | Show projects with an incomplete scan and the reason |
+| `Ctrl+R` | Rescan projects and declarations in the current scope |
+| `Esc` | Leave details, clear a filter, cancel the picker or return to the previous view |
+
+**DECLARED** shows a registry version or constraint (`any` if omitted),
+a Git ref (`HEAD` if omitted), `local` for a local directory or `—` for
+other unversioned downloads. **Last init** in details comes from a local
+Terraform manifest and can be stale. See [ADR 0010](adr/0010-module-inventory.md)
+for the grouping rules and the limits of static analysis.
+
+Opening the table reads direct declarations and reuses known workspace
+names. A `?` means a list is missing. A count such as `≥4` means at least
+four are known. Focusing details can contact the selected projects'
+backends to list names. If an S3 configuration needs Terraform initialization
+for discovery, open that project's Workspaces first, then return to Modules.
+The module browser never runs init, downloads state or starts a run.
 
 ## Choose the scope
 

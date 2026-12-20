@@ -39,6 +39,11 @@ inside the sandbox. No cloud credentials are needed.
 5. Press `q` to detach. Use the printed `make demo DEMO=…` command to return
    to the same sandbox. Resuming preserves the state you created.
 
+To see which workspaces share a dependency, type `:modules` and press
+`Enter`. A fresh demo shows one local module, `../shared/labels`, used
+by three projects and 12 workspaces. Press `s` and choose `api` to narrow
+the list to four workspaces. Press `Enter` on the module for the names.
+
 ![The api project after applying dev and stage. Five instances are managed across four workspaces. The default and prod plans are still in review.](docs/images/workspaces.png)
 
 ## Work with a real project
@@ -70,6 +75,11 @@ on the right. Press `?` for shortcuts, `:` for views, `1` for the explorer and
 `6` for ARCHIVED, `7` for ACTIVE, `8` for REVIEW or `9` for ISSUES.
 Use `/` for literal text, `f` for the next failure and `>` for the latest retry.
 See the [terminal guide](docs/tui.md) for approvals, cancellation and recovery.
+
+Use [`:modules`](docs/tui.md#browse-modules) across the checkout or press
+`m` on a project or workspace to see its direct dependencies. Each source
+and declared version appears once. Every workspace in a declaring project
+counts, including ones where a condition disables the module.
 
 Opening a project checks each loaded workspace in the background.
 [Managed counts and state revisions](docs/tui.md#read-the-workspace-list)

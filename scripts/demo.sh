@@ -9,13 +9,15 @@ if [ ! -t 0 ] || [ ! -t 1 ]; then
 fi
 if [ -z "${DEMO:-}" ]; then
     demo=$(mktemp -d /tmp/terrafin-demo.XXXXXXXX)
-    mkdir "$demo/home"
+    mkdir -p "$demo/home" "$demo/shared/labels"
+    echo 'output "environment" { value = terraform.workspace }' >"$demo/shared/labels/main.tf"
     for service in api gateway workers; do
         dir="$demo/harbor/$service"
         for workspace in dev prod stage; do
             mkdir -p "$dir/terraform.tfstate.d/$workspace"
         done
         cp examples/demo/main.tf "$dir/main.tf"
+        echo 'module "labels" { source = "../../shared/labels" }' >"$dir/modules.tf"
         printf 'service = "%s"\n' "$service" >"$dir/terraform.tfvars"
         echo 'zones = ["west"]' >"$dir/dev.tfvars"
         echo 'zones = ["east", "west"]' >"$dir/stage.tfvars"
