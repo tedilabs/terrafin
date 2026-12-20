@@ -24,7 +24,7 @@ has workspaces `default`, `dev` and `prod`.
    Independent applies run concurrently. There is no apply for `default`.
 5. Detach with `q`. Later run `terrafin --resume` from any directory to
    inspect both logs. If one failed, open the recorded project with
-   `Ctrl+W`, fix the problem and replan that workspace alone.
+   `Ctrl+L`, fix the problem and replan that workspace alone.
 
 ## Startup and project discovery
 
@@ -104,9 +104,11 @@ The CLI still loads its normal variable files and `TF_VAR_*` inputs.
 Terrafin passes `<CLI-workspace>.tfvars` explicitly if present. In the
 prefix example the additional file is `prod.tfvars`. For a fixed-name
 `remote` backend the CLI name is `default`. If a workspace file appears
-or disappears after loading the list, reload with `Ctrl+W` before planning.
+or disappears after loading the list, reload with `Ctrl+L` before planning.
 Changes to its contents after submission invalidate the original input digest.
 
+- [Terminal shortcuts](adr/0011-terminal-shortcuts.md) follow the focused pane.
+  Run Terraform actions from the list and keep navigation available in other panes.
 - The same plan, apply, refresh and destroy keys work on one workspace,
   a selection or an entire project. Expand the full list for project commands,
   including any rows hidden by a filter.

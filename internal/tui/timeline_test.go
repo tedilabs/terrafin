@@ -348,7 +348,7 @@ func TestRetireStaleCancelConfirmation(t *testing.T) {
 func TestTimelineCancelUsesSelectedLane(t *testing.T) {
 	m := parallelSample()
 	typeText(m, "tj")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "c Cancel #3") || !strings.Contains(v, "Ctrl+W Workspaces") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "c Cancel #3") || !strings.Contains(v, "Ctrl+L Workspaces") {
 		t.Fatal(v)
 	}
 	orig := m.send

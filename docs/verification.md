@@ -27,7 +27,7 @@ checks an offline registry response and two calls grouped into one row,
 opens the scope picker and returns
 to Projects. It checks the empty inventory, marks `dev`, moves to `prod`,
 visits details and verifies that the plan prompt still names only `dev`.
-It backs out, clears the mark and plans all three workspaces.
+It backs out with `Ctrl+C`, clears the mark and plans all three workspaces.
 It checks the default run limit of 10, confirms a shared limit of two,
 inspects and includes one plan, then
 verifies the selected and untouched state paths. It detaches, opens
@@ -35,11 +35,12 @@ verifies the selected and untouched state paths. It detaches, opens
 the parent plan and the log filter. It discards both remaining reviews
 through `8`, checks the empty result and resets the filters with `0`.
 It chooses one hour via `w 3`, toggles Plan and Apply with `x`, narrows
-to the single apply, cancels a draft and resets the quick filters.
+to the single apply, cancels a draft with `q` and resets the quick filters.
 After navigating the timeline it opens the recorded project, verifies
 a warm count, follows the workspace into the explorer and inspects its
 state without a desktop key store. It verifies that the State guide
-explains `x`, that `r` stays in State and that discarding a removal preview
+explains `:forget`, that `r` stays in State and that completing `:for` with
+`Tab`, then opening and discarding a removal preview
 leaves state byte-for-byte unchanged. Finally it waits for daemon shutdown.
 Allow about a minute.
 If a run fails with a live daemon, inspect the temporary path

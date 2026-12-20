@@ -258,7 +258,7 @@ func TestResumeAndActiveWorkOpenSharedRuns(t *testing.T) {
 		}
 		typeText(m, ":sessions")
 		press(m, tcell.KeyEnter)
-		if m.view != runs || slices.Contains(matches(""), "sessions") {
+		if m.view != runs || slices.Contains(m.matches(""), "sessions") {
 			t.Fatal("legacy alias should only accept exact input")
 		}
 	}

@@ -539,7 +539,7 @@ func (m *model) empty() string {
 		case m.modules.err != "":
 			return m.modules.err
 		case len(m.snap.Catalog.Projects) == 0:
-			return "Open a project from :runs with Ctrl+W or start terrafin in its directory."
+			return "Open a project from :runs with Ctrl+L or start terrafin in its directory."
 		case len(m.modules.issues) > 0:
 			return "Incomplete scan · " + strings.Join(m.modules.issues, "\n")
 		}
@@ -574,7 +574,7 @@ func (m *model) empty() string {
 		return "No runs yet · :workspaces to choose a target, then p to plan."
 	case projects:
 		if m.snap.Catalog.Root == "" {
-			return "Open a project from :runs with Ctrl+W or start terrafin in its directory."
+			return "Open a project from :runs with Ctrl+L or start terrafin in its directory."
 		}
 		return "No Terraform projects found\n" + m.snap.Catalog.Root + "\n\nCtrl+R to rescan"
 	case stateView:
@@ -592,9 +592,9 @@ func (m *model) empty() string {
 			return "Blocked · " + p.Problem + "\n" + p.Path + "\n\nFix the configuration, then press Ctrl+R to rescan"
 		}
 		if issue := m.issues[m.root]; issue != "" {
-			return issue + "\nCtrl+W to retry"
+			return issue + "\nCtrl+L to retry"
 		}
-		return "No workspaces · Ctrl+W to reload"
+		return "No workspaces · Ctrl+L to reload"
 	}
 	return ""
 }

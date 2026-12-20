@@ -14,7 +14,7 @@ import (
 	"github.com/tedilabs/terrafin/internal/project"
 )
 
-var ErrWorkspaceFileChanged = errors.New("workspace .tfvars changed. Press Ctrl+W to reload inputs")
+var ErrWorkspaceFileChanged = errors.New("workspace .tfvars changed. Press Ctrl+L to reload inputs")
 
 type Log func(string)
 type Action string

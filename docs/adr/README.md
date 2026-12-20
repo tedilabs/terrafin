@@ -14,6 +14,7 @@
 | [0008](0008-shared-runs.md) | Share runs across terminals and archive completed work after 12 hours by default | Accepted |
 | [0009](0009-concurrent-provider-init.md) | Initialize independent workspaces in parallel and coordinate shared cache writes | Accepted |
 | [0010](0010-module-inventory.md) | Group direct module declarations and list every workspace of the declaring projects | Accepted |
+| [0011](0011-terminal-shortcuts.md) | Reserve movement for navigation and use explicit commands for state recovery | Accepted |
 
 Accepted records define agreed constraints. Proposed records describe choices
 to validate during development. Implementation status belongs in the release

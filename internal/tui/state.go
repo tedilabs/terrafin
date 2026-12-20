@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/tedilabs/terrafin/internal/core"
@@ -20,12 +19,14 @@ type stateTable struct {
 	stale     bool
 }
 
-func (m *model) stateAction(ch rune) bool {
+func (m *model) stateAction(key string) bool {
 	if m.focus == list && m.view == stateView {
-		if !strings.ContainsRune("paedxms", ch) && ch != destroyPlanKey {
+		switch key {
+		case "p", "a", "e", "d", "m", "s", "forget", "destroy-plan":
+		default:
 			return false
 		}
-		if ch == 's' {
+		if key == "s" {
 			m.startState(tf.Job{Target: m.state.target, Action: tf.State})
 			return true
 		}
@@ -42,13 +43,13 @@ func (m *model) stateAction(ch rune) bool {
 		for _, r := range rows {
 			j.Addresses = append(j.Addresses, r.name)
 		}
-		switch ch {
-		case 'm', 'x':
+		switch key {
+		case "m", "forget":
 			if len(rows) != 1 {
 				m.notice("Choose one resource instance")
 				return true
 			}
-			if ch == 'x' {
+			if key == "forget" {
 				j.Action = tf.Forget
 				m.startState(j)
 			} else {
@@ -60,15 +61,15 @@ func (m *model) stateAction(ch rune) bool {
 				m.dialog.prompt = "Destination address"
 			}
 		default:
-			j.Action = actions[ch]
-			if ch == 'e' {
+			j.Action = actions[key]
+			if key == "e" {
 				j.Action = tf.Replace
 			}
-			m.plan([]tf.Job{j}, ch == 'a' || ch == 'd' || ch == 'e', false)
+			m.plan([]tf.Job{j}, key == "a" || key == "d" || key == "e", false)
 		}
 		return true
 	}
-	if ch != 's' && ch != 'x' && ch != unlockKey {
+	if key != "s" && key != "delete-workspace" && key != "unlock" {
 		return false
 	}
 	rows := m.selection()
@@ -78,17 +79,17 @@ func (m *model) stateAction(ch rune) bool {
 	}
 	t := rows[0].target
 	j := tf.Job{Target: t, Action: tf.State}
-	switch ch {
-	case 's':
+	switch key {
+	case "s":
 		m.startState(j)
-	case 'x':
+	case "delete-workspace":
 		if t.Workspace == "default" || t.Current {
 			m.notice("Cannot delete the default, current or fixed workspace")
 			return true
 		}
 		j.Action = tf.Delete
 		m.startState(j)
-	case unlockKey:
+	case "unlock":
 		m.unlock(t, nil)
 	}
 	return true

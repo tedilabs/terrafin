@@ -50,4 +50,4 @@ after a rotation.
 Helpers may prompt through a password manager. A lookup has a 90-second
 limit. Cancellation stops the processes in that lookup's process group.
 A missing executable, empty result or invalid response stops the operation.
-Use `Ctrl+W` to reload workspaces after restoring access.
+Use `Ctrl+L` to reload workspaces after restoring access.

@@ -13,7 +13,7 @@ import (
 
 func TestUnlockIsExplicitSingleTargetAndTimeLimited(t *testing.T) {
 	m := sample()
-	press(m, tcell.KeyCtrlU)
+	command(m, "unlock")
 	if m.dialog != nil {
 		t.Fatal("local unlock")
 	}
@@ -22,12 +22,13 @@ func TestUnlockIsExplicitSingleTargetAndTimeLimited(t *testing.T) {
 		target.Backend = "s3"
 		target.Location = "s3://example/env:/" + target.Workspace + "/network"
 	}
-	typeText(m, " j U")
+	typeText(m, " j ")
+	command(m, "unlock")
 	if m.dialog != nil {
 		t.Fatal("bulk unlock")
 	}
 	press(m, tcell.KeyEsc)
-	press(m, tcell.KeyCtrlU)
+	command(m, "unlock")
 	if m.dialog == nil || !m.dialog.typing() {
 		t.Fatal("missing identifier prompt")
 	}
@@ -91,7 +92,7 @@ func TestNoStaleStateActions(t *testing.T) {
 	press(m, tcell.KeyEscape)
 	m.snap.StateReads = nil
 	m.observeState()
-	typeText(m, "x")
+	command(m, "forget")
 	if m.dialog != nil || !m.state.stale || len(m.state.resources) != 0 {
 		t.Fatal("stale edit allowed")
 	}
@@ -102,7 +103,7 @@ func TestEmptyStateShowsRecoveryKeys(t *testing.T) {
 	m.view = stateView
 	m.state.target = m.snap.Workspaces[m.root][1]
 	v := render(t, m, 80, 24)
-	if !strings.Contains(v, "outputs") || !strings.Contains(v, "Esc Workspaces") || strings.Contains(v, "x Forget") || strings.Contains(v, "m Move") {
+	if !strings.Contains(v, "outputs") || !strings.Contains(v, "Esc Workspaces") || strings.Contains(v, ":forget") || strings.Contains(v, "m Move") {
 		t.Fatal(v)
 	}
 	m.state.cache = "memory only"
@@ -116,12 +117,13 @@ func TestEmptyStateShowsRecoveryKeys(t *testing.T) {
 func TestWorkspaceDeletionControls(t *testing.T) {
 	m := sample()
 	render(t, m, 80, 24)
-	typeText(m, "x")
+	command(m, "delete-workspace")
 	if m.dialog != nil {
 		t.Fatal("default deletion prompt")
 	}
 	m.snap.Workspaces[m.root][1].Current = true
-	typeText(m, "jx")
+	typeText(m, "j")
+	command(m, "delete-workspace")
 	if m.dialog != nil {
 		t.Fatal("current deletion prompt")
 	}
@@ -173,12 +175,12 @@ func TestReviewReportedLockFromFailedRun(t *testing.T) {
 	const id = "12345678-1234-1234-1234-123456789abc"
 	run := core.Run{ID: 1, Job: tf.Job{Target: *target, Action: tf.Plan}, Status: core.Failed, LockID: id}
 	m.snap.Runs = []core.Run{run}
-	if view := render(t, m, 80, 24); !strings.Contains(view, "U Review lock") {
+	if view := render(t, m, 80, 24); !strings.Contains(view, ":unlock Review lock") {
 		t.Fatal("no recovery path on the failed run")
 	}
 	var sent []d.Request
 	m.send = func(req d.Request, _ func(d.Response, error)) { sent = append(sent, req) }
-	press(m, tcell.KeyCtrlU)
+	command(m, "unlock")
 	view := render(t, m, 80, 24)
 	for _, want := range []string{"run #1", id, target.Location} {
 		if !strings.Contains(view, want) {
@@ -200,7 +202,7 @@ func TestReviewReportedLockFromFailedRun(t *testing.T) {
 	}
 	m.dialog = nil
 	target.Location = "s3://new-bucket/test"
-	press(m, tcell.KeyCtrlU)
+	command(m, "unlock")
 	if m.dialog != nil || len(sent) != 1 {
 		t.Fatal("old lock offered for a changed target")
 	}

@@ -209,7 +209,7 @@ func TestModulesNoCheckoutAndPlainSearch(t *testing.T) {
 	m.view = runs
 	typeText(m, ":modules")
 	press(m, tcell.KeyEnter)
-	if v := render(t, m, 80, 22); !strings.Contains(v, "Ctrl+W") || !strings.Contains(v, "MODULES") {
+	if v := render(t, m, 80, 22); !strings.Contains(v, "Ctrl+L") || !strings.Contains(v, "MODULES") {
 		t.Fatal(v)
 	}
 	press(m, tcell.KeyEsc)
