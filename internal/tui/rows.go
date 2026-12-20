@@ -191,6 +191,7 @@ type runList struct {
 	rows     []row
 	timeline bool
 	group    int
+	retries  map[int]*core.Run
 }
 
 func (m *model) runRows() []row {
@@ -204,8 +205,20 @@ func (m *model) runRows() []row {
 	}
 	query := strings.ToLower(m.filter)
 	rows := make([]row, 0, len(s.Runs))
+	retries := make(map[int]*core.Run)
 	for i := len(s.Runs) - 1; i >= 0; i-- {
 		r := &s.Runs[i]
+		// Resolve chains before filtering. A write also has a parent,
+		// but it consumes a review and is never a retry.
+		if r.Parent > 0 && !r.Commit {
+			last := r
+			if retry := retries[r.ID]; retry != nil {
+				last = retry
+			}
+			if prev := retries[r.Parent]; prev == nil || prev.ID < last.ID {
+				retries[r.Parent] = last
+			}
+		}
 		if m.timeline && m.runGroup != 0 && r.Group != m.runGroup {
 			continue
 		}
@@ -232,7 +245,7 @@ func (m *model) runRows() []row {
 	if m.timeline {
 		slices.Reverse(rows)
 	}
-	m.runList = runList{filter: m.filter, rows: rows, timeline: m.timeline, group: m.runGroup}
+	m.runList = runList{filter: m.filter, rows: rows, timeline: m.timeline, group: m.runGroup, retries: retries}
 	if m.timeline {
 		m.runList.peak = peakRuns(rows, m.now)
 	}

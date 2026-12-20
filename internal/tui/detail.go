@@ -371,6 +371,14 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		if _, ok := m.nextFailure(); ok {
 			pairs = append(pairs, "F", "Next failure")
 		}
+		if r.run != nil {
+			if retry := m.runList.retries[r.run.ID]; retry != nil {
+				pairs = append(pairs, ">", fmt.Sprintf("View #%d", retry.ID))
+			}
+			if r.run.Parent > 0 && !r.run.Commit {
+				pairs = append(pairs, "<", fmt.Sprintf("From #%d", r.run.Parent))
+			}
+		}
 		if r.kind == runs && !m.snap.ReadOnly {
 			switch {
 			case r.run.Unresolved:
@@ -392,7 +400,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 					}
 				}
 				pairs = append(pairs, "Enter", "Inspect", "a", review, "c", "Discard #"+r.id)
-			case r.run.Status.Active():
+			case r.run.Status == core.Queued || r.run.Status == core.Running:
 				if c.w < 68 {
 					pairs = append([]string{"c", "Cancel #" + r.id}, pairs...)
 				} else {

@@ -39,6 +39,14 @@ type formattedLog struct {
 	lines        []string
 }
 
+func retryLabel(r *core.Run) string {
+	status := r.Status
+	if r.Unresolved {
+		status = "check"
+	}
+	return fmt.Sprintf("retry #%d %s", r.ID, status)
+}
+
 func (m *model) logPreview(r row, w int) (string, []string) {
 	run := r.run
 	prefix := fmt.Sprintf("Log  #%d  /  ", run.ID)
@@ -48,6 +56,11 @@ func (m *model) logPreview(r row, w int) (string, []string) {
 		if run.Job.Action != tf.Plan {
 			suffix += " (" + string(run.Job.Action) + ")"
 		}
+	} else if run.Parent > 0 && !run.Commit {
+		suffix += fmt.Sprintf("  ·  retry of #%d", run.Parent)
+	}
+	if retry := m.runList.retries[run.ID]; retry != nil {
+		suffix += "  ·  " + retryLabel(retry)
 	}
 	if !m.follow && len(m.events) > m.pausedAt {
 		prefix = fmt.Sprintf("%d new · G follow  /  ", len(m.events)-m.pausedAt) + prefix

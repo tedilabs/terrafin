@@ -7,12 +7,14 @@ import (
 	"unicode"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
 )
 
 type dialog struct {
 	title, body, button      string
 	context, scope           string
 	monitor, pending         int
+	cancelRun                *core.Run
 	deadline                 time.Time
 	danger, focused, waiting bool
 	warning                  string

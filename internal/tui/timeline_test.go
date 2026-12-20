@@ -236,6 +236,111 @@ func TestTimelineShowsScopeForReviewAndDiscard(t *testing.T) {
 	}
 }
 
+func TestRetryLinksSurviveFiltersAndGroups(t *testing.T) {
+	m := parallelSample()
+	s := &m.snap.Session
+	s.Run(2).Status = core.Failed
+	s.Run(1).Job.SourceHash = "before"
+	s.Run(1).Expires = m.now.Add(time.Hour)
+	s.Run(5).Job.SourceHash = "after"
+	s.Run(5).Job.Target = s.Run(2).Job.Target
+	s.Run(5).Parent = 2
+	s.Runs = append(s.Runs, core.Run{ID: 6, Group: 6, Action: tf.Apply, Job: s.Run(3).Job, Parent: 3, Commit: true, Status: core.Failed})
+	typeText(m, "t/failed")
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "retry #5 clean") || !strings.Contains(v, "failed") {
+		t.Fatal(v)
+	}
+	typeText(m, "r")
+	if m.dialog == nil || !strings.Contains(m.dialog.body, "retry #5 clean") || !strings.Contains(m.dialog.body, "1 pending plan") {
+		t.Fatal(m.dialog)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, ">")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "retry of #2") || m.runGroup != 5 || !strings.HasSuffix(m.logID, "/5") {
+		t.Fatal(v)
+	}
+	typeText(m, "<")
+	if m.runGroup != 1 || m.cursor[runs] != "2" {
+		t.Fatal("lost original failure")
+	}
+	typeText(m, "ka")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Project inputs differ from #5") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, "jj")
+	if v := render(t, m, 80, 24); strings.Contains(v, "retry #6") {
+		t.Fatal("an approval was shown as a retry")
+	}
+}
+
+func TestLatestRetryAcrossBranches(t *testing.T) {
+	m := parallelSample()
+	s := &m.snap.Session
+	s.Run(2).Parent = 1
+	s.Run(3).Parent = 1
+	s.Run(4).Parent = 2
+	s.Run(5).Parent = 4
+	s.Run(5).Unresolved = true
+	m.cursor[runs] = "1"
+	if v := render(t, m, 80, 24); !strings.Contains(v, "retry #5 check") {
+		t.Fatal(v)
+	}
+	typeText(m, ">")
+	if m.cursor[runs] != "5" {
+		t.Fatal("did not follow the newest descendant")
+	}
+	typeText(m, "<")
+	if m.cursor[runs] != "4" {
+		t.Fatal("did not follow the immediate parent")
+	}
+}
+
+func TestTimelineDistinguishesSharedWorkspaceNames(t *testing.T) {
+	m := sample()
+	m.view = runs
+	addPlans(m, tf.Plan, 3)
+	m.snap.Session.Catalog.Projects[0].Name = "operations-network-asia"
+	for i, kind := range []string{"analytics", "payments"} {
+		m.snap.Session.Runs[i].Job.Target.Workspace = "shared-" + kind + "-processing-long-name"
+	}
+	m.snap.Session.Runs[2].Job.Target.Root = m.snap.Session.Catalog.Projects[1].Path
+	typeText(m, "t")
+	v := render(t, m, 80, 24)
+	if !strings.Contains(v, "analy") || !strings.Contains(v, "payme") {
+		t.Fatal(v)
+	}
+}
+
+func TestRetireStaleCancelConfirmation(t *testing.T) {
+	m := parallelSample()
+	typeText(m, "tGc")
+	press(m, tcell.KeyTab)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Remove from queue") || !strings.Contains(v, "queued") {
+		t.Fatal(v)
+	}
+	next := m.snap
+	next.Session.Runs = append([]core.Run(nil), next.Session.Runs...)
+	next.Session.Run(4).Status = core.Running
+	m.setSnapshot(next)
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Status changed · #4 running") || m.dialog.submit != nil {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, "c")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "running") || !strings.Contains(v, "Interrupt") {
+		t.Fatal(v)
+	}
+	next.Session.Runs = append([]core.Run(nil), next.Session.Runs...)
+	next.Session.Run(4).Status = core.Succeeded
+	m.setSnapshot(next)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Status changed · #4 succeeded") || m.dialog.submit != nil {
+		t.Fatal(v)
+	}
+}
+
 func TestTimelineCancelUsesSelectedLane(t *testing.T) {
 	m := parallelSample()
 	typeText(m, "tj")
@@ -246,6 +351,9 @@ func TestTimelineCancelUsesSelectedLane(t *testing.T) {
 	canceled := 0
 	m.send = func(req d.Request, reply func(d.Response, error)) {
 		if req.Op == d.Cancel {
+			if req.ExpectedStatus != core.Running {
+				t.Fatal("lost confirmation status")
+			}
 			canceled = req.Run
 			reply(d.Response{}, nil)
 			return

@@ -60,10 +60,10 @@ resource "terraform_data" "fixture" {
 	}
 	z.send(b, "waiting", j)
 	z.wait(b, 1, Queued)
-	if err = a.Cancel(2); err != nil {
+	if err = a.Cancel(2, Running); err != nil {
 		t.Fatal(err)
 	}
-	_ = a.Cancel(2)
+	_ = a.Cancel(2, "")
 	until := time.Now().Add(8 * time.Second)
 	for {
 		snapshot, e := a.Snapshot("")

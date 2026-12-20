@@ -198,6 +198,7 @@ Confirming `c` here would send a cancellation request only to run `#10`.
 | `[` or `]` | Previous or next matching group, keeping the same project and workspace when present |
 | `*` | Switch between the selected group and the whole session |
 | `j` or `k` | Select a run and follow its log below |
+| `<` or `>` | Go to the attempt this run retried or follow its latest retry |
 | `1` | Open the explorer as a drawer |
 | `t` | Return to the table with the same selected run and filter |
 
@@ -217,9 +218,20 @@ on a single run in either view.
   Scroll up to pause following. `G` resumes.
   The explorer never limits the session's run list.
 - `c` discards a pending review, removes a queued job or requests
-  cancellation of one running job. Verify the run ID in the prompt and
-  wait for the final status. Work already performed may persist.
+  cancellation of one running job. Verify the ID and status in the
+  prompt. If the status changes, return to Runs and check again. A
+  current daemon also verifies the status at execution time. An older
+  daemon may interrupt a job that started during confirmation or discard
+  a review that just completed. Wait for the final status. Work already
+  performed may persist.
 - `r` retries a failed or canceled attempt after any necessary reconciliation.
+  The original keeps its historical status. Its log title and retry
+  prompt show the latest linked attempt and outcome. Use `>` to visit
+  that run and `<` to follow its immediate parent. The table and timeline
+  clear a filter only if it hides the destination.
+  Editing a single `.tfvars` file can invalidate other plans for the same
+  project. Review warns when the latest plan used different project
+  files. Replan affected workspaces. Apply still checks the live files.
   Retrying an apply prepares a new plan. If a workspace variable file
   appeared or disappeared, `Ctrl+W` or `r` reloads the inputs first. Check
   them and use `p` for a new plan. Unlock always starts again from `U`.

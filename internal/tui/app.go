@@ -263,6 +263,12 @@ func (m *model) setSnapshot(s core.Snapshot) {
 	m.snap = s
 	m.runList = runList{}
 	m.workspaceRuns = nil
+	if p := m.dialog; p != nil && p.cancelRun != nil {
+		if r := s.Session.Run(p.cancelRun.ID); r != nil && r.Status != p.cancelRun.Status {
+			m.dialog = p.parent
+			m.message(fmt.Sprintf("Status changed · #%d %s", r.ID, r.Status), "No cancellation was sent. Press Esc to return to Runs.")
+		}
+	}
 }
 
 func (m *model) refresh() {

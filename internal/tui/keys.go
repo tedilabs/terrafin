@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
 	d "github.com/tedilabs/terrafin/internal/daemon"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
@@ -415,6 +416,10 @@ func (m *model) key(e *tcell.EventKey) {
 	if m.help {
 		return
 	}
+	if k == tcell.KeyRune && (ch == '<' || ch == '>') && m.view == runs && m.focus == list {
+		m.followRetry(ch)
+		return
+	}
 	if k == tcell.KeyRune && ch == 'F' && m.view == runs && m.focus == list {
 		if next, ok := m.nextFailure(); ok {
 			m.cursor[runs] = next.id
@@ -496,6 +501,32 @@ func (m *model) key(e *tcell.EventKey) {
 			m.input = &input{prefix: ch, previous: m.filter, value: m.filter, original: m.cursor[m.view], marked: m.marked}
 		}
 	}
+}
+
+func (m *model) followRetry(ch rune) {
+	r, ok := m.current(false)
+	if !ok {
+		return
+	}
+	var next *core.Run
+	if ch == '>' {
+		next = m.runList.retries[r.run.ID]
+	} else if !r.run.Commit {
+		next = m.snap.Session.Run(r.run.Parent)
+	}
+	if next == nil {
+		m.notice("No linked attempt in this direction")
+		return
+	}
+	if m.timeline && m.runGroup != 0 {
+		m.runGroup = next.Group
+	}
+	m.cursor[runs] = strconv.Itoa(next.ID)
+	if visible, ok := m.current(false); !ok || visible.run.ID != next.ID {
+		m.filter = ""
+		m.notice("Cleared filter to show the linked attempt")
+	}
+	m.readLog()
 }
 
 func (m *model) expand(open bool) {

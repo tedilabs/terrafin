@@ -151,6 +151,28 @@ func (z *rig) send(a *Client, request string, jobs ...tf.Job) []int {
 	return ids
 }
 
+func TestCancelOnlyTheConfirmedStatus(t *testing.T) {
+	z := setup(t)
+	a := z.client("ONE", 1)
+	z.send(a, "batch", z.job(0, tf.Plan), z.job(1, tf.Plan))
+	first := z.next()
+	z.wait(a, 2, Queued)
+	first.done <- nil
+	second := z.next()
+	if err := a.Cancel(2, Queued); err == nil {
+		t.Error("queue removal interrupted a running plan")
+	}
+	if err := a.Cancel(1, Running); err == nil {
+		t.Error("interrupt discarded a completed review")
+	}
+	second.done <- nil
+	z.wait(a, 2, Pending)
+	if err := a.Cancel(1, Pending); err != nil {
+		t.Fatal(err)
+	}
+	z.wait(a, 1, Canceled)
+}
+
 func TestChangeParallelLimitWithQueuedRuns(t *testing.T) {
 	z := setup(t)
 	a := z.client("ONE", 1)
@@ -238,7 +260,7 @@ func TestIndependentQueuesAndReconnect(t *testing.T) {
 	if err := viewer.Attach(snap.Session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := viewer.Cancel(1); err == nil {
+	if err := viewer.Cancel(1, ""); err == nil {
 		t.Fatal("read-only cancellation")
 	}
 	a.Close()
@@ -318,10 +340,10 @@ func TestCancellationExclusionAndInvalidRequests(t *testing.T) {
 	}
 	z.send(a, "start", p, q)
 	z.next()
-	if err := a.Cancel(2); err != nil {
+	if err := a.Cancel(2, Queued); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Cancel(1); err != nil {
+	if err := a.Cancel(1, Running); err != nil {
 		t.Fatal(err)
 	}
 	z.wait(a, 1, Canceled)
