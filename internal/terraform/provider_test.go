@@ -51,6 +51,12 @@ resource "random_password" "fixture" {
 				t.Error("plan", target.Workspace, err)
 				return
 			}
+			// A warm init must reuse the locked package, leaving the
+			// per-run cache for new downloads empty.
+			files, err := os.ReadDir(filepath.Join(plan.Review.work.dir, "plugin-cache"))
+			if err != nil || len(files) != 0 {
+				t.Error("unexpected provider download", target.Workspace, err)
+			}
 			if _, err := r.Commit(ctx, plan.Review, "", emit); err != nil {
 				t.Error("apply", target.Workspace, err)
 				return

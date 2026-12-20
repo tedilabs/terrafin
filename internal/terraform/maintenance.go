@@ -36,7 +36,7 @@ func (r Runner) maintain(ctx context.Context, j Job, log Log) error {
 			return err
 		}
 		log("Preparing isolated validation")
-		if err = r.install(ctx, w, "", "-backend=false", "-lockfile=readonly"); err == nil {
+		if err = r.install(ctx, w, "", log, "-backend=false", "-lockfile=readonly"); err == nil {
 			err = r.validate(ctx, w, log)
 		}
 		return errors.Join(err, w.remove())
@@ -71,7 +71,7 @@ func (r Runner) maintain(ctx context.Context, j Job, log Log) error {
 		args = append(args, "-upgrade")
 	}
 	log("Updating modules and providers · backend disabled")
-	return r.install(ctx, w, "", args...)
+	return r.install(ctx, w, "", log, args...)
 }
 
 func (r Runner) validate(ctx context.Context, w work, log Log) error {

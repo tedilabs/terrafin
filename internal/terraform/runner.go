@@ -167,7 +167,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		}
 	}
 	log("Initializing isolated working directory")
-	if err = r.init(ctx, w, t.Workspace); err != nil {
+	if err = r.init(ctx, w, t.Workspace, log); err != nil {
 		return result, err
 	}
 	if err = r.verify(ctx, v); err != nil {

@@ -41,17 +41,8 @@ func (r Runner) cliFiles() []string {
 	return files
 }
 
-// Look up the submitting terminal's credentials, never the daemon's.
-// A host-specific setting in any CLI file takes priority over the helper.
-func (r Runner) token(ctx context.Context, host string) (string, error) {
-	for i := len(r.Env) - 1; i >= 0; i-- {
-		name, value, _ := strings.Cut(r.Env[i], "=")
-		key, ok := strings.CutPrefix(name, "TF_TOKEN_")
-		if ok && strings.EqualFold(strings.ReplaceAll(strings.ReplaceAll(key, "__", "-"), "_", "."), host) {
-			return value, nil
-		}
-	}
-	var credential, helper *hcl.Block
+func (r Runner) cliConfig() ([]hcl.Body, error) {
+	var files []hcl.Body
 	for _, path := range r.cliFiles() {
 		parser := hclparse.NewParser()
 		parse := parser.ParseHCLFile
@@ -63,9 +54,30 @@ func (r Runner) token(ctx context.Context, host string) (string, error) {
 			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) && r.get("TF_CLI_CONFIG_FILE") == "" {
 				continue
 			}
-			return "", errors.New("cannot read Terraform CLI configuration")
+			return nil, errors.New("cannot read Terraform CLI configuration")
 		}
-		content, _, diags := f.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
+		files = append(files, f.Body)
+	}
+	return files, nil
+}
+
+// Look up the submitting terminal's credentials, never the daemon's.
+// A host-specific setting in any CLI file takes priority over the helper.
+func (r Runner) token(ctx context.Context, host string) (string, error) {
+	for i := len(r.Env) - 1; i >= 0; i-- {
+		name, value, _ := strings.Cut(r.Env[i], "=")
+		key, ok := strings.CutPrefix(name, "TF_TOKEN_")
+		if ok && strings.EqualFold(strings.ReplaceAll(strings.ReplaceAll(key, "__", "-"), "_", "."), host) {
+			return value, nil
+		}
+	}
+	var credential, helper *hcl.Block
+	files, err := r.cliConfig()
+	if err != nil {
+		return "", err
+	}
+	for _, body := range files {
+		content, _, diags := body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
 			{Type: "credentials", LabelNames: []string{"host"}},
 			{Type: "credentials_helper", LabelNames: []string{"name"}},
 		}})

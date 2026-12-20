@@ -102,7 +102,7 @@ func (r *Discovery) List(ctx context.Context, root string) ([]Target, error) {
 		if e != nil {
 			return nil, e
 		}
-		if err = r.init(ctx, w, ""); err == nil {
+		if err = r.init(ctx, w, "", nil); err == nil {
 			names, err = r.names(ctx, w)
 		}
 		err = errors.Join(err, w.remove())
@@ -260,23 +260,7 @@ func (r Runner) names(ctx context.Context, w work) ([]string, error) {
 	return names, nil
 }
 
-// Terraform's shared plugin cache is not safe for concurrent installation.
-var installing = make(chan struct{}, 1)
-
-func (r Runner) install(ctx context.Context, w work, ws string, args ...string) error {
-	if r.get("TF_PLUGIN_CACHE_DIR") != "" || r.get("TF_CLI_CONFIG_FILE") != "" || hasCLIConfig(r.get("HOME")) {
-		select {
-		case installing <- struct{}{}:
-			defer func() { <-installing }()
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	_, err := r.capture(ctx, w, ws, append([]string{"init", "-no-color", "-input=false"}, args...)...)
-	return err
-}
-
-func (r Runner) init(ctx context.Context, w work, ws string) error {
+func (r Runner) init(ctx context.Context, w work, ws string, log Log) error {
 	args := []string{"-lockfile=readonly"}
 	if w.conf.Kind == "s3" {
 		// Passing a stale TF_WORKSPACE to init can silently create an empty
@@ -288,7 +272,7 @@ func (r Runner) init(ctx context.Context, w work, ws string) error {
 		file, dir := w.conf.LocalPaths(w.root)
 		args = append(args, "-backend-config=path="+file, "-backend-config=workspace_dir="+dir)
 	}
-	return r.install(ctx, w, ws, args...)
+	return r.install(ctx, w, ws, log, args...)
 }
 
 func (r Runner) verify(ctx context.Context, v *Review) error {
@@ -325,8 +309,4 @@ func (r Runner) verify(ctx context.Context, v *Review) error {
 		return errors.New("workspace no longer exists")
 	}
 	return nil
-}
-func hasCLIConfig(home string) bool {
-	_, err := os.Stat(filepath.Join(home, ".terraformrc"))
-	return err == nil
 }
