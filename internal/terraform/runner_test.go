@@ -151,6 +151,41 @@ func TestRejectChangedPlans(t *testing.T) {
 		}
 	}
 }
+func TestBatchPreflightLeavesReviewsIntact(t *testing.T) {
+	r, root := cli(t)
+	ctx := t.Context()
+	targets, err := r.List(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reviews []*Review
+	for _, target := range targets[:2] {
+		out, err := r.Prepare(ctx, Job{Target: target, Action: Plan}, func(string) {})
+		if err != nil || out.Review == nil {
+			t.Fatal(err)
+		}
+		defer out.Review.Discard()
+		reviews = append(reviews, out.Review)
+	}
+	other := r
+	other.Env = append(slices.Clone(r.Env), "TERM_SESSION_ID=other", "TERRAFIN_ARCHIVE_AFTER=0s")
+	if err := other.CheckReviews(ctx, reviews); err != nil {
+		t.Fatal("terminal metadata invalidated a plan", err)
+	}
+	write(t, root, "dev.tfvars", `label="changed"`)
+	if err := other.CheckReviews(ctx, reviews); err == nil || !strings.Contains(err.Error(), "inputs changed") {
+		t.Fatal("accepted changed inputs", err)
+	}
+	write(t, root, "dev.tfvars", `label = "label-dev"`)
+	write(t, reviews[1].work.dir, "plan.tfplan", "changed")
+	if err := other.CheckReviews(ctx, reviews); err == nil || !strings.Contains(err.Error(), "saved plan") {
+		t.Fatal("accepted modified second plan", err)
+	}
+	if reviews[0].consumed.Load() || reviews[1].consumed.Load() {
+		t.Fatal("preflight consumed a plan")
+	}
+}
+
 func TestReviewModes(t *testing.T) {
 	r, root := cli(t)
 	ctx := context.Background()

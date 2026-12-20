@@ -76,5 +76,5 @@ the higher number.
 
 An example of a blocking finding follows.
 
-> **P1** Two sessions can compute different lock keys for the same S3 object.
+> **P1** Two terminals can compute different lock keys for the same S3 object.
 > Use the resolved object key and add a regression test covering both paths.

@@ -1,25 +1,24 @@
 # ADR 0008 · Share runs across terminals and archive completed work
 
-2026-12-20 · Proposed · [Index](README.md) · [Product workflow](../design.md#shared-runs-and-automatic-archiving)
+2026-12-20 · Accepted 2026-12-21 · [Index](README.md) · [Product workflow](../design.md#shared-runs-and-automatic-archiving)
 
 ## Context
 
-The daemon can keep a job running after its terminal closes. Today another
-terminal starts with an empty run list. A state conflict can therefore
-reject an entire project plan while the run that explains it is visible
+The daemon can keep a job running after its terminal closes. Before this change another
+terminal started with an empty run list. A state conflict could therefore
+reject an entire project plan while the run that explained it was visible
 only in a different session. [PR #76](https://github.com/tedilabs/terrafin/pull/76)
 corrected a false block from interrupted inspections. Operators still need
 to find a genuine interrupted write from any terminal.
 
-## Proposed decision
+## Decision
 
 Keep one daemon and one durable run history per local OS user and state
 directory. Every terminal can monitor and act on that history. Remove
-the session picker and controller role. This proposal would replace
+the session picker and controller role. This replaces
 the session ownership rules in [ADR 0003](0003-session-daemon.md),
 the scope of the run limit in [ADR 0002](0002-isolated-workspaces.md#scheduling)
 and the controller requirement in [ADR 0005](0005-saved-plan-review.md).
-Those decisions remain in force until this proposal is accepted and shipped.
 
 | Owner | Data and responsibilities |
 | --- | --- |
@@ -65,7 +64,7 @@ rule still applies. No scheduler or timer needs to run while the daemon is off.
 
 ### Keep archiving separate from the result
 
-Capture the [archive delay](../design.md#proposed-configuration) and log
+Capture the [archive delay](../design.md#archive-delay) and log
 retention on submission. Preserve `ended_at` for execution timing. Record
 `settled_at` when the run has finished and no review or recovery decision
 remains. For ordinary completions both times are equal.
@@ -94,7 +93,10 @@ ARCHIVED requires an archive time. ACTIVE, REVIEW and ISSUES narrow OPEN
 by execution status or outstanding recovery.
 
 Apply the chosen scope and literal case-insensitive substring together
-before sorting and paging. Keep the global counters independent. A query
+before sorting and paging. Show the current view at the far left
+of a fixed bottom status bar. Keep shared counts and the effective limit on
+that line, independent of the selected filter. Place the command prompt and
+contextual shortcuts immediately above it. A query
 cannot change the selected scope, even when it contains a filter name.
 Only plain digits `4`–`9` select Quick Filters in Runs navigation. Never
 interpret typed or pasted input as a shortcut. Reserve Shift + letter

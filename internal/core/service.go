@@ -2,8 +2,6 @@ package core
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -20,54 +18,52 @@ import (
 type executor interface {
 	List(context.Context, string) ([]tf.Target, error)
 	Prepare(context.Context, tf.Job, tf.Log) (tf.Outcome, error)
+	CheckReviews(context.Context, []*tf.Review) error
 	Commit(context.Context, *tf.Review, string, tf.Log) (tf.Outcome, error)
 }
-type key struct {
-	session string
-	run     int
-}
-
-func (k key) slot() string { return fmt.Sprintf("%s-%d", k.session, k.run) }
 
 type Core struct {
-	mu           sync.Mutex
-	dir          string
-	history      *history
-	inventory    *inventoryDB
-	probes       sync.WaitGroup
-	probeSlots   chan struct{}
-	sessions     map[string]*Session
-	clients      map[*Client]bool
-	tasks        []*task
-	reviews      map[key]*tf.Review
-	resources    map[key][]tf.Resource
-	makeExecutor func([]string, time.Duration, string) executor
-	failure      error
-	generation   uint64
+	mu            sync.Mutex
+	dir           string
+	history       *history
+	inventory     *inventoryDB
+	probes        sync.WaitGroup
+	probeSlots    chan struct{}
+	clients       map[*Client]bool
+	runs          []Run
+	lastID, limit int
+	tasks         []*task
+	reviews       map[int]*tf.Review
+	makeExecutor  func([]string, time.Duration, string) executor
+	failure       error
+	generation    uint64
 }
 
 type Client struct {
-	core     *Core
-	env      []string
-	session  *Session
-	readOnly bool
-	seen     map[int]bool
+	core      *Core
+	env       []string
+	scope     *Scope
+	seen      map[int]uint64
+	resources map[int][]tf.Resource
 	// Reject older network responses after a newer rescan or lookup.
 	scan      uint64
 	loading   map[string]uint64
 	inventory map[string]map[string]*check
 }
 
-func Open(dir string) (*Core, error) {
-	h, err := openHistory(dir)
+func Open(dir string, settings config.Settings) (*Core, error) {
+	if !settings.Valid() {
+		return nil, errors.New("invalid daemon settings")
+	}
+	h, err := openHistory(dir, settings.ArchiveAfter)
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := h.load()
+	runs, last, err := h.load()
 	if err != nil {
 		return nil, errors.Join(err, h.Close())
 	}
-	c := &Core{dir: dir, history: h, sessions: sessions, clients: map[*Client]bool{}, reviews: map[key]*tf.Review{}, resources: map[key][]tf.Resource{}}
+	c := &Core{dir: dir, history: h, runs: runs, lastID: last, limit: settings.MaxParallel, clients: map[*Client]bool{}, reviews: map[int]*tf.Review{}, generation: 1}
 	c.makeExecutor = func(env []string, timeout time.Duration, slot string) executor {
 		r := tf.Runner{Data: dir, Slot: slot, Env: env, Timeout: timeout}
 		if slot == "" {
@@ -79,7 +75,7 @@ func Open(dir string) (*Core, error) {
 		return r
 	}
 	c.restore()
-	c.Tick(time.Now())
+	c.archive(time.Now())
 	if c.failure != nil {
 		return nil, errors.Join(c.failure, h.Close())
 	}
@@ -91,7 +87,7 @@ func Open(dir string) (*Core, error) {
 func (c *Core) Connect(env []string) *Client {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	client := &Client{core: c, env: slices.Clone(env), seen: map[int]bool{}, loading: map[string]uint64{}}
+	client := &Client{core: c, env: slices.Clone(env), seen: map[int]uint64{}, resources: map[int][]tf.Resource{}, loading: map[string]uint64{}}
 	client.inventory = map[string]map[string]*check{}
 	c.clients[client] = true
 	return client
@@ -104,14 +100,9 @@ func (a *Client) Close() {
 	delete(c.clients, a)
 	a.clearInventory("")
 	a.env = nil
-	if a.session != nil && !a.readOnly {
-		a.session.Updated = time.Now()
-		_ = c.save(a.session, nil)
-	}
-	if a.session != nil {
-		c.forgetResources(a.session)
-	}
-	a.session = nil
+	a.resources = nil
+	a.seen = nil
+	a.scope = nil
 }
 
 func (c *Core) Idle() bool {
@@ -141,7 +132,7 @@ func (c *Core) Close() error {
 	return errors.Join(err, c.history.Close())
 }
 
-// Latch the first storage failure so every controller and subsequent
+// Latch the first storage failure so every terminal and subsequent
 // snapshot sees it, including errors raised on a worker goroutine.
 func (c *Core) fail(err error) error {
 	if err != nil && c.failure == nil {
@@ -150,271 +141,207 @@ func (c *Core) fail(err error) error {
 	return c.failure
 }
 
-func (c *Core) save(s *Session, runs []Run, events ...Event) error {
-	// A write can invalidate other sessions that share the same state.
-	// Live event tails have their own sequence and do not need a new catalog.
+func (c *Core) run(id int) *Run { return findRun(c.runs, id) }
+
+// Publish a group and consume approvals only after their transaction commits.
+func (c *Core) save(runs []Run, events ...Event) error {
+	for i := range runs {
+		runs[i].Revision++
+	}
 	c.generation++
-	return c.fail(c.history.save(s, runs, events...))
+	if err := c.fail(c.history.save(runs, events...)); err != nil {
+		return err
+	}
+	for _, r := range runs {
+		if r.ID > c.lastID {
+			c.runs = append(c.runs, r)
+			c.lastID = r.ID
+		} else {
+			*c.run(r.ID) = r
+		}
+	}
+	return nil
 }
 
 func (a *Client) Start(ctx context.Context, root, warning string, all bool, settings config.Settings) error {
-	if !filepath.IsAbs(root) || settings.MaxParallel < 1 || settings.LockTimeout <= 0 || settings.RetentionDays < 1 {
-		return errors.New("invalid session options")
+	if !settings.Valid() || root == "" && all {
+		return errors.New("invalid startup settings")
 	}
-	canonical, err := filepath.EvalSymlinks(root)
-	if err != nil || canonical != root {
-		return errors.New("project root unavailable")
+	var catalog project.Catalog
+	if root != "" {
+		canonical, err := filepath.EvalSymlinks(root)
+		if err != nil || !filepath.IsAbs(root) || canonical != root {
+			return errors.New("project root unavailable")
+		}
+		catalog, err = project.Scan(ctx, root, all)
+		if err != nil {
+			return err
+		}
+		catalog.Warning = warning
 	}
-	catalog, err := project.Scan(ctx, root, all)
-	if err != nil {
-		return err
-	}
-	catalog.Warning = warning
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.clients[a] || a.session != nil {
-		return errors.New("client is already attached or closed")
+	if !c.clients[a] || a.scope != nil {
+		return errors.New("client already started or closed")
 	}
-	if c.failure != nil {
-		return c.failure
-	}
-	var id [12]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		return err
-	}
-	now := time.Now()
-	nav := Navigation{View: "projects"}
-	if !all {
-		nav = Navigation{View: "workspaces", Project: root}
-	}
-	s := &Session{ID: hex.EncodeToString(id[:]), Created: now, Updated: now, Catalog: catalog, All: all, Settings: settings, Navigation: nav, Workspaces: map[string][]tf.Target{}}
-	if err = c.save(s, nil); err != nil {
-		return err
-	}
-	c.sessions[s.ID] = s
-	a.session = s
+	a.scope = &Scope{Catalog: catalog, All: all, Settings: settings, Workspaces: map[string][]tf.Target{}}
 	return nil
 }
 
-// Call with the core lock held, including while testing and claiming a slot.
-func (c *Core) controlled(s *Session) bool {
-	for cl := range c.clients {
-		if cl.session == s && !cl.readOnly {
-			return true
-		}
-	}
-	return false
+type ArchiveQuery struct {
+	Limit, Focus, Group  int
+	Column               rune
+	Descending, Timeline bool
+	Search               string
 }
 
-func (a *Client) Attach(id string, viewOnly bool) error {
-	c := a.core
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.clients[a] || a.session != nil {
-		return errors.New("client is already attached or closed")
-	}
-	s, ok := c.sessions[id]
-	if !ok {
-		return errors.New("session no longer exists")
-	}
-	a.readOnly = viewOnly || c.controlled(s)
-	if !a.readOnly {
-		c.generation++
-	}
-	a.session = s
-	for root, targets := range s.Workspaces {
-		// The controller reloads the visible workspace list on resume.
-		if a.readOnly || s.Navigation.View != "workspaces" || s.Navigation.Project != root {
-			a.checkInventory(c.makeExecutor(a.env, s.Settings.LockTimeout, ""), targets)
-		}
-	}
-	return nil
-}
-
-// Claim never changes sessions or displaces a controller. A viewer must
-// inspect each pending review again after acquiring control.
-func (a *Client) Claim(id string) error {
-	c := a.core
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if a.session == nil || a.session.ID != id || !a.readOnly {
-		return errors.New("select the attached read-only session")
-	}
-	if c.failure != nil {
-		return c.failure
-	}
-	if c.controlled(a.session) {
-		return errors.New("another terminal controls this session")
-	}
-	clear(a.seen)
-	a.readOnly = false
-	c.generation++
-	return nil
-}
-
-type Summary struct {
-	ID, Root                          string
-	Created, Updated                  time.Time
-	Runs, Active, Pending, Unresolved int
-	Controlled                        bool
-}
-
-func (a *Client) Recent() []Summary {
-	c := a.core
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	var out []Summary
-	for _, s := range c.sessions {
-		row := Summary{ID: s.ID, Root: s.Catalog.Root, Created: s.Created, Updated: s.Updated, Runs: len(s.Runs)}
-		row.Controlled = c.controlled(s)
-		for _, r := range s.Runs {
-			if r.Status.Active() {
-				row.Active++
-			}
-			if r.Status == Pending {
-				row.Pending++
-			}
-			if r.Unresolved {
-				row.Unresolved++
-			}
-		}
-		out = append(out, row)
-	}
-	slices.SortFunc(out, func(a, b Summary) int { return b.Updated.Compare(a.Updated) })
-	return out
-}
-
-// A revision is only meaningful on this connection to a running core.
 type Revision struct {
-	Session    string
 	Generation uint64
+	Archive    ArchiveQuery
 }
 
 type Snapshot struct {
-	SupportsInventory bool
-	SupportsLiveLimit bool
-	ChecksOutputs     bool
-	ChecksCancel      bool
-	Inventory         map[string]map[string]InventoryStatus
-	Revision          Revision
-	Unchanged         bool
-	StateReads        []int
-	Session           Session
-	ReadOnly          bool
-	ControlAvailable  bool
-	Warning           string
+	Scope
+	Runs                    []Run
+	RequestedLimit, Total   int
+	Retries                 map[int]int
+	ArchiveGroups           []int
+	Inventory               map[string]map[string]InventoryStatus
+	Revision                Revision
+	Unchanged, MoreArchives bool
+	StateReads              []int
+	Warning                 string
 }
 
-// A session ID different from the attached one gives history-only access.
-func (a *Client) Snapshot(id string) (Snapshot, error) {
-	return a.SnapshotSince(id, Revision{})
+func (s *Snapshot) Run(id int) *Run { return findRun(s.Runs, id) }
+
+func (a *Client) Snapshot() (Snapshot, error) {
+	return a.SnapshotSince(Revision{}, ArchiveQuery{})
 }
 
-func (a *Client) SnapshotSince(id string, known Revision) (Snapshot, error) {
+func (a *Client) SnapshotSince(known Revision, query ArchiveQuery) (Snapshot, error) {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := a.session
-	if id != "" {
-		s = c.sessions[id]
+	if a.scope == nil {
+		return Snapshot{}, errors.New("start a terminal first")
 	}
-	if s == nil {
-		return Snapshot{}, errors.New("session unavailable")
-	}
-	revision := Revision{Session: s.ID, Generation: c.generation}
+	revision := Revision{Generation: c.generation, Archive: query}
 	if known == revision && c.failure == nil {
 		return Snapshot{Revision: revision, Unchanged: true}, nil
 	}
-	snap := Snapshot{
-		Revision: revision, Session: *s, ReadOnly: a.readOnly || s != a.session,
-		SupportsInventory: true, SupportsLiveLimit: true, ChecksOutputs: true, ChecksCancel: true,
-	}
-	if s == a.session {
-		snap.ControlAvailable = a.readOnly && c.failure == nil && !c.controlled(s)
-		snap.Inventory = a.inventorySnapshot()
-	}
-	for k := range c.resources {
-		if k.session == s.ID {
-			snap.StateReads = append(snap.StateReads, k.run)
+	snap := Snapshot{Scope: *a.scope, Revision: revision, RequestedLimit: a.scope.Settings.MaxParallel, Inventory: a.inventorySnapshot()}
+	snap.Settings.MaxParallel = c.limit
+	snap.Workspaces = maps.Clone(a.scope.Workspaces)
+	// Always include open work. Filter and order the archive before paging
+	// it, then merge by ID so callers can look up sparse run numbers.
+	snap.Total = len(c.runs)
+	retries := RetryLinks(c.runs)
+	var archived []*Run
+	groups := map[int]bool{}
+	open := 0
+	for i := range c.runs {
+		r := &c.runs[i]
+		if r.Open() {
+			open++
+		} else if query.Limit > 0 && r.Matches(query.Search) {
+			if query.Timeline && !groups[r.Group] {
+				groups[r.Group] = true
+				snap.ArchiveGroups = append(snap.ArchiveGroups, r.Group)
+			}
+			if query.Group == 0 || r.Group == query.Group {
+				archived = append(archived, r)
+			}
 		}
+	}
+	if query.Limit > 0 && len(archived) > query.Limit {
+		if query.Column != 0 {
+			slices.SortFunc(archived, func(a, b *Run) int { return CompareRuns(a, b, query.Column, query.Descending) })
+			archived = archived[:query.Limit]
+		} else {
+			archived = archived[len(archived)-query.Limit:]
+		}
+		snap.MoreArchives = true
+	}
+	page := make(map[int]bool, len(archived)+1)
+	for _, r := range archived {
+		page[r.ID] = true
+	}
+	if query.Focus > 0 {
+		page[query.Focus] = true
+	}
+	snap.Runs = make([]Run, 0, open+len(page))
+	snap.Retries = map[int]int{}
+	for i := range c.runs {
+		r := &c.runs[i]
+		if r.Open() || page[r.ID] {
+			snap.Runs = append(snap.Runs, *r)
+			if retry := retries[r.ID]; retry > 0 {
+				snap.Retries[r.ID] = retry
+			}
+		}
+	}
+	for id := range a.resources {
+		snap.StateReads = append(snap.StateReads, id)
 	}
 	if c.failure != nil {
 		snap.Warning = c.failure.Error()
 	}
-	// Targets and address slices are immutable once published.
-	snap.Session.Workspaces = maps.Clone(s.Workspaces)
-	snap.Session.Runs = slices.Clone(s.Runs)
 	return snap, nil
 }
 
-func (a *Client) Events(session string, run int, after int64) ([]Event, error) {
+func (a *Client) Events(id int, after int64) ([]Event, error) {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if session == "" && a.session != nil {
-		session = a.session.ID
+	if a.scope == nil {
+		return nil, errors.New("start a terminal first")
 	}
-	return c.history.events(session, run, after)
+	return c.history.events(id, after)
 }
 
-func (a *Client) control() error {
-	if a.session == nil {
-		return errors.New("attach a session first")
-	}
-	if a.readOnly {
-		return errors.New("another terminal controls this session")
+func (a *Client) ready() error {
+	if a.scope == nil {
+		return errors.New("start a terminal first")
 	}
 	return a.core.failure
 }
 
-func (a *Client) SetMaxParallel(n int) error {
+func (a *Client) SetMaxParallel(expected, n int) error {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := a.control(); err != nil {
+	if err := a.ready(); err != nil {
 		return err
 	}
 	if n < 1 {
 		return errors.New("run limit must be a positive integer")
 	}
-	if n == a.session.Settings.MaxParallel {
-		return nil
+	if expected != c.limit {
+		return fmt.Errorf("shared limit changed to %d. Confirm again", c.limit)
 	}
-	// Persist the new limit before admitting any queued work. Running
-	// tasks keep their slots even when the limit is reduced.
-	next := *a.session
-	next.Settings.MaxParallel = n
-	next.Updated = time.Now()
-	if err := c.save(&next, nil); err != nil {
-		return err
-	}
-	a.session.Settings.MaxParallel = n
-	a.session.Updated = next.Updated
+	c.limit = n
+	c.generation++
 	c.schedule()
-	return c.failure
-}
-
-func (a *Client) Navigate(n Navigation) error {
-	c := a.core
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := a.control(); err != nil {
-		return err
+	if c.failure != nil {
+		c.limit = expected
 	}
-	a.session.Navigation = n
-	a.session.Updated = time.Now()
-	return c.save(a.session, nil)
+	return c.failure
 }
 
 func (a *Client) Rescan(ctx context.Context) error {
 	c := a.core
 	c.mu.Lock()
-	if err := a.control(); err != nil {
+	if err := a.ready(); err != nil {
 		c.mu.Unlock()
 		return err
 	}
-	s := a.session
+	s := a.scope
+	if s.Catalog.Root == "" {
+		c.mu.Unlock()
+		return errors.New("open a project from Runs first")
+	}
 	a.scan++
 	seq := a.scan
 	root := s.Catalog.Root
@@ -425,21 +352,59 @@ func (a *Client) Rescan(ctx context.Context) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if a.session != s || seq != a.scan {
+	if a.scope != s || seq != a.scan {
 		return errors.New("rescan superseded")
 	}
 	s.Catalog = catalog
-	for client := range c.clients {
-		if client.session == s {
-			client.clearInventory("")
-		}
-	}
+	a.clearInventory("")
 	s.Workspaces = map[string][]tf.Target{}
-	s.Updated = time.Now()
-	return c.save(s, nil)
+	c.generation++
+	return nil
 }
 
-func (s *Session) Project(root string) (project.Project, bool) {
+// Only an explicit choice of a recorded run may extend this terminal's
+// explorer. Re-read the checkout and use this connection's credentials.
+func (a *Client) OpenTarget(ctx context.Context, id int, rev uint64) error {
+	c := a.core
+	c.mu.Lock()
+	if err := a.ready(); err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	r := c.run(id)
+	if r == nil || r.Revision != rev {
+		c.mu.Unlock()
+		return errors.New("run changed. Select it again")
+	}
+	s, seq, root := a.scope, a.scan, r.Job.Target.Root
+	c.mu.Unlock()
+	path, err := filepath.EvalSymlinks(root)
+	if err != nil || path != root || !filepath.IsAbs(root) {
+		return errors.New("checkout unavailable. Logs are still available")
+	}
+	catalog, err := project.Scan(ctx, root, false)
+	if err != nil {
+		return err
+	}
+	if len(catalog.Projects) != 1 || catalog.Projects[0].Path != root || catalog.Projects[0].Problem != "" {
+		return errors.New("recorded project unavailable")
+	}
+	c.mu.Lock()
+	if a.scope != s || a.scan != seq || c.run(id) == nil || c.run(id).Revision != rev {
+		c.mu.Unlock()
+		return errors.New("run or project changed. Select it again")
+	}
+	if s.Catalog.Root == "" {
+		s.Catalog = catalog
+	} else if _, ok := s.Project(root); !ok {
+		s.Catalog.Projects = append(slices.Clone(s.Catalog.Projects), catalog.Projects[0])
+	}
+	c.generation++
+	c.mu.Unlock()
+	return a.Load(ctx, root)
+}
+
+func (s *Scope) Project(root string) (project.Project, bool) {
 	for _, p := range s.Catalog.Projects {
 		if p.Path == root {
 			return p, true
@@ -451,11 +416,11 @@ func (s *Session) Project(root string) (project.Project, bool) {
 func (a *Client) Load(ctx context.Context, root string) error {
 	c := a.core
 	c.mu.Lock()
-	if err := a.control(); err != nil {
+	if err := a.ready(); err != nil {
 		c.mu.Unlock()
 		return err
 	}
-	s := a.session
+	s := a.scope
 	p, found := s.Project(root)
 	if !found || p.Problem != "" {
 		c.mu.Unlock()
@@ -468,7 +433,7 @@ func (a *Client) Load(ctx context.Context, root string) error {
 	targets, err := runner.List(ctx, root)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if a.session != s || generation != a.scan || seq != a.loading[root] {
+	if a.scope != s || generation != a.scan || seq != a.loading[root] {
 		return errors.New("lookup superseded")
 	}
 	for i, p := range s.Catalog.Projects {
@@ -484,19 +449,11 @@ func (a *Client) Load(ctx context.Context, root string) error {
 	} else {
 		s.Workspaces[root] = targets
 	}
-	for client := range c.clients {
-		if client.session != s {
-			continue
-		}
-		client.clearInventory(root)
-		if err == nil {
-			reader := runner
-			if client != a {
-				reader = c.makeExecutor(client.env, s.Settings.LockTimeout, "")
-			}
-			client.checkInventory(reader, targets)
-		}
+
+	a.clearInventory(root)
+	if err == nil {
+		a.checkInventory(runner, targets)
 	}
-	s.Updated = time.Now()
-	return errors.Join(err, c.save(s, nil))
+	c.generation++
+	return err
 }

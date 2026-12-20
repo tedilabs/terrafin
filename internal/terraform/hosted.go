@@ -111,7 +111,9 @@ func (r Runner) reviewHost(ctx context.Context, c project.Config, v *Review) (ho
 	if v.credentialHash != [32]byte{} && v.credentialHash != sum {
 		return hostedAPI{}, errors.New("hosted credentials changed. Prepare a new review")
 	}
-	v.credentialHash = sum
+	if v.credentialHash == [32]byte{} {
+		v.credentialHash = sum
+	}
 	return h, nil
 }
 

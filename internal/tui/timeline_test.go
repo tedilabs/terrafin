@@ -17,7 +17,7 @@ func parallelSample() *model {
 	at := func(sec int) time.Time { return m.now.Add(time.Duration(sec-12) * time.Second) }
 	m.view = runs
 	for i, status := range []core.Status{core.Pending, core.Running, core.Running, core.Queued, core.Clean} {
-		j := tf.Job{Target: m.snap.Session.Workspaces[m.root][i%4], Action: tf.Plan}
+		j := tf.Job{Target: m.snap.Workspaces[m.root][i%4], Action: tf.Plan}
 		r := core.Run{ID: i + 1, Group: 1, Job: j, Action: tf.Plan, Status: status, Submitted: at(0), Started: at(0)}
 		switch i {
 		case 0:
@@ -30,7 +30,7 @@ func parallelSample() *model {
 			r.Group = 5
 			r.Ended = at(2)
 		}
-		m.snap.Session.Runs = append(m.snap.Session.Runs, r)
+		m.snap.Runs = append(m.snap.Runs, r)
 	}
 	m.cursor[runs] = "2"
 	return m
@@ -53,11 +53,11 @@ func TestRunTimelineScopeSelectionAndLogs(t *testing.T) {
 	if strings.Contains(view, "#5") || len(m.rows(false)) != 4 || m.rows(false)[0].id != "1" || m.cursor[runs] != "2" {
 		t.Fatal(view)
 	}
-	if !m.navigation().Timeline || m.navigation().RunGroup != 1 {
+	if !m.timeline || m.runGroup != 1 {
 		t.Fatal("missing timeline position")
 	}
 	typeText(m, "j")
-	if m.cursor[runs] != "3" || m.logID != m.snap.Session.ID+"/3" {
+	if m.cursor[runs] != "3" || m.logID != "3" {
 		t.Fatal("lane navigation did not follow log")
 	}
 	typeText(m, "]")
@@ -78,7 +78,7 @@ func TestRunTimelineScopeSelectionAndLogs(t *testing.T) {
 		t.Fatal("filter did not select prod")
 	}
 	typeText(m, "t")
-	if m.timeline || m.filter != "prod" || len(m.rows(false)) != 1 || m.logID != m.snap.Session.ID+"/3" {
+	if m.timeline || m.filter != "prod" || len(m.rows(false)) != 1 || m.logID != "3" {
 		t.Fatal("toggle lost filter or selected log")
 	}
 	typeText(m, "t")
@@ -126,15 +126,15 @@ func TestTimelineUsesOneScaleAndFreezesReview(t *testing.T) {
 	}
 }
 
-func TestTimelineWidthsAndReadOnly(t *testing.T) {
+func TestTimelineWidthsInMonochrome(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	m := parallelSample()
-	m.snap.ReadOnly = true
+
 	typeText(m, "t")
 	for _, pair := range [][2]int{{38, 9}, {50, 14}, {72, 18}, {80, 24}, {118, 30}, {164, 44}} {
 		w, h := pair[0], pair[1]
 		v := render(t, m, w, h)
-		if !strings.Contains(v, "dev") || !strings.Contains(v, "━") || strings.Contains(v, "1 Explorer ─") || strings.Contains(v, "c Cancel") {
+		if !strings.Contains(v, "dev") || h >= 12 && !strings.Contains(v, "━") || strings.Contains(v, "1 Explorer ─") {
 			t.Fatal(v)
 		}
 		for _, line := range strings.Split(v, "\n") {
@@ -156,16 +156,16 @@ func TestTimelineWidthsAndReadOnly(t *testing.T) {
 func TestTimelineShowsVisibleRangeForLongGroups(t *testing.T) {
 	m := parallelSample()
 	for id := 6; id <= 14; id++ {
-		r := m.snap.Session.Runs[1]
+		r := m.snap.Runs[1]
 		r.ID = id
-		m.snap.Session.Runs = append(m.snap.Session.Runs, r)
+		m.snap.Runs = append(m.snap.Runs, r)
 	}
 	typeText(m, "t")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "1–10 of 13") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "1–9 of 13") {
 		t.Fatal(v)
 	}
-	typeText(m, "G")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "4–13 of 13") {
+	press(m, tcell.KeyEnd)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "5–13 of 13") {
 		t.Fatal(v)
 	}
 	if v := render(t, m, 118, 40); strings.Contains(v, " of 13") {
@@ -175,10 +175,10 @@ func TestTimelineShowsVisibleRangeForLongGroups(t *testing.T) {
 
 func TestTimelineEdgesAndGroupColumns(t *testing.T) {
 	m := parallelSample()
-	m.snap.Session.Runs[3].Job.Target.Workspace = "test-green"
+	m.snap.Runs[3].Job.Target.Workspace = "test-green"
 	typeText(m, "t")
 	v := render(t, m, 80, 24)
-	for _, label := range []string{"WORKSPACE", "test-green", "WAIT", "EXEC", "1 review", "Peak 2", "Session · 5 runs"} {
+	for _, label := range []string{"WORKSPACE", "test-green", "WAIT", "EXEC", "1 review", "Peak 2", "5 runs"} {
 		if !strings.Contains(v, label) {
 			t.Fatalf("no %q\n%s", label, v)
 		}
@@ -188,18 +188,18 @@ func TestTimelineEdgesAndGroupColumns(t *testing.T) {
 	}
 	typeText(m, "*/default")
 	press(m, tcell.KeyEnter)
-	for _, pair := range [][2]string{{"g", "["}, {"G", "]"}} {
-		typeText(m, pair[0])
+	for i, key := range []tcell.Key{tcell.KeyHome, tcell.KeyEnd} {
+		press(m, key)
 		id, log := m.cursor[runs], m.logID
-		typeText(m, pair[1])
+		typeText(m, []string{"[", "]"}[i])
 		if m.runGroup != 0 || m.cursor[runs] != id || m.logID != log || len(m.rows(false)) != 2 || m.filter != "default" {
 			t.Fatal("changed scope at group boundary")
 		}
 	}
 	press(m, tcell.KeyEsc)
-	m.snap.Session.Runs[4].Job.Target.Root = "/infra/서울"
-	m.snap.Session.Runs[4].Action = tf.Apply
-	m.snap.Session.Runs[4].Status = core.Failed
+	m.snap.Runs[4].Job.Target.Root = "/infra/서울"
+	m.snap.Runs[4].Action = tf.Apply
+	m.snap.Runs[4].Status = core.Failed
 	m.setSnapshot(m.snap)
 	v = render(t, m, 116, 26)
 	for _, label := range []string{"ACTION", "TARGET", "서울/default", "network/dev", "1 failed"} {
@@ -211,7 +211,7 @@ func TestTimelineEdgesAndGroupColumns(t *testing.T) {
 
 func TestTimelineFollowsWorkspaceBetweenPlanAndApply(t *testing.T) {
 	m := parallelSample()
-	s := &m.snap.Session
+	s := &m.snap
 	s.Runs[4].Action = tf.Apply
 	s.Runs = append(s.Runs, core.Run{
 		ID: 6, Group: 5, Action: tf.Apply, Parent: 3,
@@ -219,11 +219,11 @@ func TestTimelineFollowsWorkspaceBetweenPlanAndApply(t *testing.T) {
 	})
 	m.cursor[runs] = "3"
 	typeText(m, "t]")
-	if m.cursor[runs] != "6" || m.logID != s.ID+"/6" {
+	if m.cursor[runs] != "6" || m.logID != "6" {
 		t.Fatal("next group lost prod")
 	}
 	typeText(m, "[")
-	if m.cursor[runs] != "3" || m.logID != s.ID+"/3" {
+	if m.cursor[runs] != "3" || m.logID != "3" {
 		t.Fatal("previous group lost prod")
 	}
 }
@@ -238,7 +238,7 @@ func TestTimelineShowsScopeForReviewAndDiscard(t *testing.T) {
 
 func TestRetryLinksSurviveFiltersAndGroups(t *testing.T) {
 	m := parallelSample()
-	s := &m.snap.Session
+	s := &m.snap
 	s.Run(2).Status = core.Failed
 	s.Run(1).Job.SourceHash = "before"
 	s.Run(1).Expires = m.now.Add(time.Hour)
@@ -246,6 +246,7 @@ func TestRetryLinksSurviveFiltersAndGroups(t *testing.T) {
 	s.Run(5).Job.Target = s.Run(2).Job.Target
 	s.Run(5).Parent = 2
 	s.Runs = append(s.Runs, core.Run{ID: 6, Group: 6, Action: tf.Apply, Job: s.Run(3).Job, Parent: 3, Commit: true, Status: core.Failed})
+	s.Retries = core.RetryLinks(s.Runs)
 	typeText(m, "t/failed")
 	press(m, tcell.KeyEnter)
 	if v := render(t, m, 80, 24); !strings.Contains(v, "retry #5 clean") || !strings.Contains(v, "failed") {
@@ -257,7 +258,7 @@ func TestRetryLinksSurviveFiltersAndGroups(t *testing.T) {
 	}
 	press(m, tcell.KeyEsc)
 	typeText(m, ">")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "retry of #2") || m.runGroup != 5 || !strings.HasSuffix(m.logID, "/5") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "retry of #2") || m.runGroup != 5 || m.logID != "5" {
 		t.Fatal(v)
 	}
 	typeText(m, "<")
@@ -277,12 +278,13 @@ func TestRetryLinksSurviveFiltersAndGroups(t *testing.T) {
 
 func TestLatestRetryAcrossBranches(t *testing.T) {
 	m := parallelSample()
-	s := &m.snap.Session
+	s := &m.snap
 	s.Run(2).Parent = 1
 	s.Run(3).Parent = 1
 	s.Run(4).Parent = 2
 	s.Run(5).Parent = 4
 	s.Run(5).Unresolved = true
+	s.Retries = core.RetryLinks(s.Runs)
 	m.cursor[runs] = "1"
 	if v := render(t, m, 80, 24); !strings.Contains(v, "retry #5 check") {
 		t.Fatal(v)
@@ -301,11 +303,11 @@ func TestTimelineDistinguishesSharedWorkspaceNames(t *testing.T) {
 	m := sample()
 	m.view = runs
 	addPlans(m, tf.Plan, 3)
-	m.snap.Session.Catalog.Projects[0].Name = "operations-network-asia"
+	m.snap.Catalog.Projects[0].Name = "operations-network-asia"
 	for i, kind := range []string{"analytics", "payments"} {
-		m.snap.Session.Runs[i].Job.Target.Workspace = "shared-" + kind + "-processing-long-name"
+		m.snap.Runs[i].Job.Target.Workspace = "shared-" + kind + "-processing-long-name"
 	}
-	m.snap.Session.Runs[2].Job.Target.Root = m.snap.Session.Catalog.Projects[1].Path
+	m.snap.Runs[2].Job.Target.Root = m.snap.Catalog.Projects[1].Path
 	typeText(m, "t")
 	v := render(t, m, 80, 24)
 	if !strings.Contains(v, "analy") || !strings.Contains(v, "payme") {
@@ -315,14 +317,16 @@ func TestTimelineDistinguishesSharedWorkspaceNames(t *testing.T) {
 
 func TestRetireStaleCancelConfirmation(t *testing.T) {
 	m := parallelSample()
-	typeText(m, "tGc")
+	typeText(m, "t")
+	press(m, tcell.KeyEnd)
+	typeText(m, "c")
 	press(m, tcell.KeyTab)
 	if v := render(t, m, 80, 24); !strings.Contains(v, "Remove from queue") || !strings.Contains(v, "queued") {
 		t.Fatal(v)
 	}
 	next := m.snap
-	next.Session.Runs = append([]core.Run(nil), next.Session.Runs...)
-	next.Session.Run(4).Status = core.Running
+	next.Runs = append([]core.Run(nil), next.Runs...)
+	next.Run(4).Status = core.Running
 	m.setSnapshot(next)
 	press(m, tcell.KeyEnter)
 	if v := render(t, m, 80, 24); !strings.Contains(v, "Status changed · #4 running") || m.dialog.submit != nil {
@@ -333,8 +337,8 @@ func TestRetireStaleCancelConfirmation(t *testing.T) {
 	if v := render(t, m, 80, 24); !strings.Contains(v, "running") || !strings.Contains(v, "Interrupt") {
 		t.Fatal(v)
 	}
-	next.Session.Runs = append([]core.Run(nil), next.Session.Runs...)
-	next.Session.Run(4).Status = core.Succeeded
+	next.Runs = append([]core.Run(nil), next.Runs...)
+	next.Run(4).Status = core.Succeeded
 	m.setSnapshot(next)
 	if v := render(t, m, 80, 24); !strings.Contains(v, "Status changed · #4 succeeded") || m.dialog.submit != nil {
 		t.Fatal(v)

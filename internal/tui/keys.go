@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -12,7 +13,7 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-var views = []string{projects, workspaces, runs, sessions}
+var views = []string{projects, workspaces, runs}
 
 type input struct {
 	prefix                    rune
@@ -51,22 +52,23 @@ func parallelLimit(value string) (int, bool) {
 }
 
 func (m *model) setLimit(n int) {
-	if !m.writable() {
+	old := m.snap.Settings.MaxParallel
+	if old == n {
 		return
 	}
-	if !m.snap.SupportsLiveLimit {
-		m.notice("Older daemon · finish work and reviews, detach all clients and resume after 30s")
-		return
-	}
-	req := d.Request{Op: d.SetLimit}
-	req.Settings.MaxParallel = n
-	m.send(req, func(_ d.Response, err error) {
-		if err != nil {
-			m.warn(err)
-			return
-		}
-		m.notice(fmt.Sprintf("Session run limit set to %d", n))
-		m.refresh()
+	body := fmt.Sprintf("All terminals · %d → %d concurrent runs\n\nRaising the limit may start queued jobs immediately. Lowering it leaves running jobs alone. The limit lasts until the daemon exits.", old, n)
+	m.confirm("Change shared run limit", body, "Set limit", false, func(string) {
+		m.dialog = nil
+		req := d.Request{Op: d.SetLimit, ExpectedLimit: old}
+		req.Settings.MaxParallel = n
+		m.send(req, func(_ d.Response, err error) {
+			if err != nil {
+				m.warn(err)
+			} else {
+				m.notice(fmt.Sprintf("Shared run limit set to %d", n))
+			}
+			m.refresh()
+		})
 	})
 }
 
@@ -93,6 +95,11 @@ func (m *model) edit(e *tcell.EventKey) {
 					m.input = nil
 					m.setLimit(n)
 				}
+				return
+			}
+			if strings.EqualFold(i.value, "sessions") {
+				m.input = nil
+				m.switchTo(runs)
 				return
 			}
 			choices := matches(i.value)
@@ -158,22 +165,13 @@ func (m *model) edit(e *tcell.EventKey) {
 	}
 }
 func (m *model) switchTo(view string) {
-	if m.picker {
-		return
-	}
-	if m.history != "" {
-		if view != runs {
-			m.visit("")
-		}
-		return
-	}
 	if view == workspaces {
 		if p, ok := m.current(m.focus == explorer); ok && (m.view == projects || m.view == runs || m.focus == explorer) {
 			root := p.project.Path
 			if p.kind == runs {
 				root = p.target.Root
-				if _, found := m.snap.Session.Project(root); !found {
-					m.notice("The project is no longer in this session. Rescan with Ctrl+R")
+				if _, found := m.snap.Project(root); !found {
+					m.openRecorded(p.run, func() { m.showWorkspaces(p.target) })
 					return
 				}
 			}
@@ -188,8 +186,8 @@ func (m *model) switchTo(view string) {
 				m.cursor["tree"] = root + "\x00" + p.target.Workspace
 			}
 		}
-		if m.root == "" && len(m.snap.Session.Catalog.Projects) > 0 {
-			m.root = m.snap.Session.Catalog.Projects[0].Path
+		if m.root == "" && len(m.snap.Catalog.Projects) > 0 {
+			m.root = m.snap.Catalog.Projects[0].Path
 		}
 	}
 	m.marked = nil
@@ -198,36 +196,73 @@ func (m *model) switchTo(view string) {
 	}
 	m.view = view
 	m.filter = ""
+	if view != runs {
+		m.jumpRun = 0
+	}
 	m.focus = list
 	m.scroll = 0
 	m.follow = true
 	if view == workspaces {
 		m.expanded[m.root] = true
-		if _, loaded := m.snap.Session.Workspaces[m.root]; !loaded && !m.snap.ReadOnly {
+		if _, loaded := m.snap.Workspaces[m.root]; !loaded {
 			m.load(m.root)
 		}
 	}
 	m.refresh()
 }
 
-func (m *model) visit(id string) {
-	m.boot = true
-	m.send(d.Request{Op: d.Snapshot, Session: id}, func(res d.Response, err error) {
-		m.boot = false
-		if err != nil {
-			m.warn(err)
-			return
-		}
-		m.history = id
-		m.timeline, m.runGroup = false, 0
-		m.setSnapshot(res.Snapshot)
-		m.filter = ""
-		m.focus = list
-		m.view = runs
-		if id == "" {
-			m.view = sessions
-		}
-		m.refresh()
+func (m *model) showWorkspaces(t tf.Target) {
+	m.root = t.Root
+	m.cursor[projects] = t.Root
+	m.cursor[workspaces] = t.Workspace
+	m.cursor["tree"] = t.Root + "\x00" + t.Workspace
+	m.view = workspaces
+	m.switchTo(workspaces)
+}
+
+func (m *model) needsLoad(r *core.Run) bool {
+	root := r.Job.Target.Root
+	if _, ok := m.snap.Project(root); !ok {
+		return true
+	}
+	_, loaded := m.snap.Workspaces[root]
+	return !loaded && !r.Job.Action.Project()
+}
+
+// Opening a log never reads a checkout. Bind a separate choice to the
+// recorded directory and reload it with this connection's credentials.
+func (m *model) openRecorded(r *core.Run, next func()) {
+	parent := m.dialog
+	body := fmt.Sprintf("#%d · %s\n%s\n\nRead this checkout and load workspaces with this terminal's credentials.", r.ID, r.Action, m.target(r.Job))
+	m.confirm("Open recorded project", body, "Load project", false, func(string) {
+		m.dialog = parent
+		wait := m.progress("Loading project")
+		m.send(d.Request{Op: d.OpenTarget, Run: r.ID, RunRevision: r.Revision}, func(_ d.Response, err error) {
+			if m.dialog != wait {
+				return
+			}
+			if err != nil {
+				m.dialog = parent
+				m.message("Could not open project", err.Error())
+				return
+			}
+			m.send(d.Request{Op: d.Snapshot, Archive: m.archiveQuery()}, func(out d.Response, err error) {
+				if m.dialog != wait {
+					return
+				}
+				m.dialog = parent
+				if err != nil {
+					m.message("Could not read project", err.Error())
+					return
+				}
+				m.setSnapshot(out.Snapshot)
+				if latest := m.snap.Run(r.ID); latest == nil || latest.Revision != r.Revision {
+					m.message("Run changed", "Select the run again.")
+					return
+				}
+				next()
+			})
+		})
 	})
 }
 
@@ -246,41 +281,37 @@ func (m *model) open(r row) {
 			m.root = r.project.Path
 			m.cursor[workspaces] = r.target.Workspace
 			m.switchTo(workspaces)
-		} else if !m.snap.ReadOnly {
+		} else {
 			if len(m.marked) > 0 {
 				m.stateAction('s')
 			} else {
 				m.startState(tf.Job{Target: r.target, Action: tf.State})
 			}
-		} else {
-			m.focus = preview
 		}
 	case stateView:
 		m.setFocus(preview)
 	case runs:
-		if r.run.Job.Action.IsState() && (r.run.Status == "review" || r.run.Job.Action == tf.State && r.run.Status == "succeeded") && m.history == "" {
+		if !r.run.Open() {
+			m.setFocus(preview)
+			return
+		}
+		if r.run.Job.Action.IsState() && (r.run.Status == core.Pending || r.run.Job.Action == tf.State && r.run.Status == core.Succeeded && slices.Contains(m.snap.StateReads, r.run.ID)) {
 			m.inspectState(r.run)
 			return
 		}
-		if r.run.Status == "review" && !m.snap.ReadOnly && !r.run.Job.Action.IsState() {
+		if r.run.Status == "review" && !r.run.Job.Action.IsState() {
 			m.runAction(r.run, 'a')
-			m.inspectPlan(m.dialog, &m.dialog.review.items[m.dialog.review.cursor])
+			if p := m.dialog; p != nil && p.review != nil {
+				m.inspectPlan(p, &p.review.items[p.review.cursor])
+			}
 		} else {
 			m.setFocus(preview)
-		}
-	case sessions:
-		if m.picker {
-			m.begin(d.Request{Op: d.Attach, Session: r.id, ViewOnly: r.summary.Controlled})
-		} else if r.id == m.snap.Session.ID {
-			m.switchTo(runs)
-		} else {
-			m.visit(r.id)
 		}
 	}
 }
 
 func (m *model) setFocus(next pane) {
-	if next == explorer && (m.picker || m.history != "" || m.view == sessions) {
+	if next == explorer && len(m.snap.Catalog.Projects) == 0 {
 		next = list
 	}
 	if next != m.focus {
@@ -288,6 +319,11 @@ func (m *model) setFocus(next pane) {
 			m.followTarget()
 		}
 		m.marked = nil
+	}
+	if next == preview && m.view == runs {
+		if r, ok := m.current(false); ok {
+			m.cursor[runs] = r.id
+		}
 	}
 	m.focus = next
 	m.scroll = 0
@@ -307,14 +343,16 @@ func (m *model) escape() {
 		m.filter = ""
 	case m.view == runs && m.timeline:
 		m.timelineKey('t')
-	case m.picker:
-		m.quit = true
-	case m.history != "":
-		m.visit("")
-	case m.view == workspaces && m.snap.Session.All:
+	case m.view == workspaces && m.snap.All:
 		m.switchTo(projects)
+	case m.view == runs && m.root == "" && len(m.snap.Catalog.Projects) == 0:
+		m.quick = openRuns
 	case m.view != projects && m.view != workspaces:
 		if m.root != "" {
+			// Esc returns to this terminal's project, even on a foreign run.
+			if m.view == runs {
+				m.view = workspaces
+			}
 			m.switchTo(workspaces)
 		} else {
 			m.switchTo(projects)
@@ -325,10 +363,10 @@ func (m *model) escape() {
 // Follow the inspected run even when the explorer still points elsewhere.
 func (m *model) reloadRun() {
 	r, ok := m.current(false)
-	if !ok || !m.writable() {
+	if !ok {
 		return
 	}
-	_, loaded := m.snap.Session.Workspaces[r.target.Root]
+	_, loaded := m.snap.Workspaces[r.target.Root]
 	m.switchTo(workspaces)
 	if m.view == workspaces && loaded {
 		m.load(m.root)
@@ -409,22 +447,21 @@ func (m *model) key(e *tcell.EventKey) {
 	case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
 		m.move(-1 << 24)
 		return
-	case k == tcell.KeyEnd || k == tcell.KeyRune && ch == 'G':
+	case k == tcell.KeyEnd:
 		m.move(1 << 24)
 		return
 	}
 	if m.help {
 		return
 	}
-	if k == tcell.KeyRune && ch == 'C' && m.canClaim() {
-		m.claim()
+	if k == tcell.KeyRune && m.view == runs && m.focus == list && (e.Modifiers() == 0 || e.Modifiers() == tcell.ModShift && unicode.IsUpper(ch)) && m.runKey(ch) {
 		return
 	}
 	if k == tcell.KeyRune && (ch == '<' || ch == '>') && m.view == runs && m.focus == list {
 		m.followRetry(ch)
 		return
 	}
-	if k == tcell.KeyRune && ch == 'F' && m.view == runs && m.focus == list {
+	if k == tcell.KeyRune && ch == 'f' && m.view == runs && m.focus == list {
 		if next, ok := m.nextFailure(); ok {
 			m.cursor[runs] = next.id
 			m.readLog()
@@ -433,7 +470,7 @@ func (m *model) key(e *tcell.EventKey) {
 		}
 		return
 	}
-	if k == tcell.KeyRune && m.view == runs && m.focus != explorer && m.timelineKey(ch) {
+	if k == tcell.KeyRune && m.view == runs && m.focus == list && m.timelineKey(ch) {
 		return
 	}
 	if m.action(e) {
@@ -442,7 +479,7 @@ func (m *model) key(e *tcell.EventKey) {
 	switch k {
 	case tcell.KeyTab, tcell.KeyBacktab:
 		panes := []pane{list, preview}
-		if !m.picker && m.history == "" && m.view != sessions {
+		if len(m.snap.Catalog.Projects) > 0 {
 			panes = append(panes, explorer)
 		}
 		for n, p := range panes {
@@ -493,9 +530,7 @@ func (m *model) key(e *tcell.EventKey) {
 		case 'l':
 			m.expand(true)
 		case ':':
-			if !m.picker {
-				m.input = &input{prefix: ch}
-			}
+			m.input = &input{prefix: ch}
 		case '/':
 			if m.view == runs && m.focus == preview {
 				m.input = &input{prefix: ch, log: true, value: m.logFilter, previous: m.logFilter}
@@ -512,25 +547,46 @@ func (m *model) followRetry(ch rune) {
 	if !ok {
 		return
 	}
-	var next *core.Run
+	id := 0
 	if ch == '>' {
-		next = m.runList.retries[r.run.ID]
+		id = m.snap.Retries[r.run.ID]
 	} else if !r.run.Commit {
-		next = m.snap.Session.Run(r.run.Parent)
+		id = r.run.Parent
 	}
-	if next == nil {
+	if id == 0 {
 		m.notice("No linked attempt in this direction")
+		return
+	}
+	m.jumpRun = id
+	if m.snap.Run(id) != nil {
+		m.showJump()
+		m.readLog()
+	} else {
+		m.refresh()
+	}
+}
+
+func (m *model) showJump() {
+	next := m.snap.Run(m.jumpRun)
+	if next == nil {
+		if m.snap.Revision.Archive.Focus == m.jumpRun {
+			m.notice("This run is no longer retained")
+			m.jumpRun = 0
+		}
 		return
 	}
 	if m.timeline && m.runGroup != 0 {
 		m.runGroup = next.Group
 	}
-	m.cursor[runs] = strconv.Itoa(next.ID)
-	if visible, ok := m.current(false); !ok || visible.run.ID != next.ID {
+	if !m.quick.matches(next) {
+		m.quick = allRuns
+	}
+	if !next.Matches(m.filter) {
 		m.filter = ""
 		m.notice("Cleared filter to show the linked attempt")
 	}
-	m.readLog()
+	m.cursor[runs] = strconv.Itoa(next.ID)
+	m.jumpRun = 0
 }
 
 func (m *model) expand(open bool) {
@@ -558,14 +614,14 @@ func (m *model) expand(open bool) {
 		return
 	}
 	if open && m.expanded[root] {
-		if ws := m.snap.Session.Workspaces[root]; len(ws) > 0 {
+		if ws := m.snap.Workspaces[root]; len(ws) > 0 {
 			m.cursor["tree"] = root + "\x00" + ws[0].Workspace
 		}
 		return
 	}
 	m.expanded[root] = open
 	if open {
-		if _, ok := m.snap.Session.Workspaces[root]; !ok && !m.snap.ReadOnly {
+		if _, ok := m.snap.Workspaces[root]; !ok {
 			m.load(root)
 		}
 	}

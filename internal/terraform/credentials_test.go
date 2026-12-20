@@ -54,6 +54,14 @@ cat "$HOME/reply"
 	if err != nil || plan.Review == nil {
 		t.Fatal("plan", err)
 	}
+	write(t, home, "reply", `{"token":"different-profile"}`)
+	if err = r.CheckReviews(ctx, []*Review{plan.Review}); err == nil || !strings.Contains(err.Error(), "credentials changed") || strings.Contains(err.Error(), "different-profile") {
+		t.Fatal("accepted a different helper identity", err)
+	}
+	write(t, home, "reply", `{"token":"mock"}`)
+	if err = r.CheckReviews(ctx, []*Review{plan.Review}); err != nil {
+		t.Fatal("matching credentials should retain their review", err)
+	}
 	if _, err := r.Commit(ctx, plan.Review, "", log); err != nil {
 		t.Fatal("apply", err)
 	}

@@ -24,7 +24,7 @@ func startDisposableDaemon(t *testing.T, home string) *exec.Cmd {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], HiddenCommand)
-	cmd.Env = []string{"HOME=" + home, "TERRAFIN_NOTIFY=3"}
+	cmd.Env = []string{"HOME=" + home, "TERRAFIN_NOTIFY=3", `TERRAFIN_START_SETTINGS={"MaxParallel":1}`}
 	cmd.ExtraFiles = []*os.File{ready}
 	err = cmd.Start()
 	_ = ready.Close()
@@ -88,24 +88,37 @@ echo done > "$HOME/finished"
 		defer func() { _ = os.Remove(filepath.Dir(path)) }()
 	}
 	cmd := startDisposableDaemon(t, home)
-	a, err := Dial(t.Context(), home, env)
+	a, err := Dial(t.Context(), home, env, config.Defaults())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
 	call(t, a, Request{Op: Start, Root: root, Settings: config.Settings{MaxParallel: 1, LockTimeout: time.Second, RetentionDays: 30}})
 	call(t, a, Request{Op: Load, Root: root})
-	s := call(t, a, Request{Op: Snapshot}).Snapshot.Session
+	s := call(t, a, Request{Op: Snapshot}).Snapshot
 	batch := core.Batch{Request: "plan", Confirmed: true}
 	for _, target := range s.Workspaces[root] {
 		batch.Jobs = append(batch.Jobs, tf.Job{Action: tf.Plan, Target: target})
 	}
 	call(t, a, Request{Op: Submit, Batch: batch})
-	until(t, func() bool { return call(t, a, Request{Op: Recent}).Sessions[0].Pending == 3 })
+	until(t, func() bool {
+		snap := call(t, a, Request{Op: Snapshot}).Snapshot
+		if len(snap.Runs) != 3 {
+			return false
+		}
+		for _, r := range snap.Runs {
+			if r.Status != core.Pending {
+				return false
+			}
+		}
+		return true
+	})
+	approval := core.Approval{Request: "apply", Confirmed: true}
 	for _, id := range []int{1, 2} {
-		call(t, a, Request{Op: Inspect, Run: id})
+		d := call(t, a, Request{Op: Inspect, Run: id}).Details
+		approval.Items = append(approval.Items, core.Choice{ID: id, Revision: d.Revision})
 	}
-	call(t, a, Request{Op: Approve, Approval: core.Approval{Request: "apply", Confirmed: true, Items: []core.Choice{{ID: 1}, {ID: 2}}}})
+	call(t, a, Request{Op: Approve, Approval: approval})
 	writes := filepath.Join(home, "writes")
 	until(t, func() bool { _, e := os.Stat(writes); return e == nil })
 	if err = cmd.Process.Kill(); err != nil {
@@ -119,7 +132,7 @@ echo done > "$HOME/finished"
 	}
 	until(t, func() bool { _, e := os.Stat(filepath.Join(home, "finished")); return e == nil })
 
-	b, err := Dial(t.Context(), home, env)
+	b, err := Dial(t.Context(), home, env, config.Defaults())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,15 +140,16 @@ echo done > "$HOME/finished"
 		_ = b.Close()
 		until(t, func() bool { _, e := os.Lstat(path); return os.IsNotExist(e) })
 	}()
-	call(t, b, Request{Op: Attach, Session: s.ID})
-	resumed := call(t, b, Request{Op: Snapshot}).Snapshot.Session
+	call(t, b, Request{Op: Start, Root: root, Settings: config.Defaults()})
+	call(t, b, Request{Op: Load, Root: root})
+	resumed := call(t, b, Request{Op: Snapshot}).Snapshot
 	for i, status := range []core.Status{core.Used, core.Used, core.Expired, core.Interrupted, core.Canceled} {
 		if run := resumed.Run(i + 1); run == nil || run.Status != status || run.Unresolved != (status == core.Interrupted) {
 			t.Fatalf("run #%d: %+v", i+1, run)
 		}
 	}
 	for id := 1; id <= 3; id++ {
-		p := filepath.Join(Dir(home), "work", fmt.Sprintf("%s-%d", s.ID, id))
+		p := filepath.Join(Dir(home), "work", fmt.Sprintf("run-%d", id))
 		_, e := os.Stat(filepath.Join(p, "plan.tfplan"))
 		if id == 1 && (e != nil || p != resumed.Run(4).Recovery) || id != 1 && !os.IsNotExist(e) {
 			t.Fatalf("unexpected retained plan %d: %v", id, e)
@@ -146,7 +160,7 @@ echo done > "$HOME/finished"
 		t.Fatalf("incomplete interrupted history: %v", lines)
 	}
 	batch.Request = "conflicting"
-	if _, err = b.Call(Request{Op: Submit, Batch: batch}); err == nil || !strings.Contains(err.Error(), "interrupted") {
+	if _, err = b.Call(Request{Op: Submit, Batch: batch}); err == nil || !strings.Contains(err.Error(), "apply #4") {
 		t.Fatal("expected the interrupted target to block a new batch", err)
 	}
 	if data, e := os.ReadFile(writes); e != nil || string(data) != "default\n" || len(resumed.Runs) != 5 {

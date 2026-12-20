@@ -43,7 +43,7 @@ until work finishes. Use a persistent CLI configuration for detached runs.
 Exporting tokens to every subprocess would expose them to unrelated commands.
 Instead, Terraform resolves its own credentials. Terrafin does not export
 helper tokens, capture helper diagnostics in the journal or cache credentials
-across sessions. A review keeps an in-memory digest to reject a different
+across terminals. A review keeps an in-memory digest to reject a different
 token at the next preflight. Recheck the profile and prepare a new review
 after a rotation.
 

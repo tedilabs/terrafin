@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tedilabs/terrafin/internal/config"
 	"github.com/tedilabs/terrafin/internal/core"
 )
 
@@ -103,7 +105,7 @@ func missing(err error) bool {
 	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
-func Dial(ctx context.Context, home string, env []string) (*Client, error) {
+func Dial(ctx context.Context, home string, env []string, settings config.Settings) (*Client, error) {
 	dir := Dir(home)
 	path, err := socket(dir)
 	if err != nil {
@@ -119,7 +121,7 @@ func Dial(ctx context.Context, home string, env []string) (*Client, error) {
 	if cl, e := connect(path, env); !missing(e) {
 		return cl, e
 	}
-	if err := launch(ctx, home); err != nil {
+	if err := launch(ctx, home, settings); err != nil {
 		return nil, err
 	}
 	return connect(path, env)
@@ -127,7 +129,7 @@ func Dial(ctx context.Context, home string, env []string) (*Client, error) {
 
 const HiddenCommand = "__daemon"
 
-func launch(ctx context.Context, home string) error {
+func launch(ctx context.Context, home string, settings config.Settings) error {
 	bin, err := os.Executable()
 	if err != nil {
 		return err
@@ -139,7 +141,13 @@ func launch(ctx context.Context, home string) error {
 	defer func() { _ = r.Close() }()
 	cmd := exec.Command(bin, HiddenCommand)
 	cmd.Dir = "/"
-	cmd.Env = []string{"HOME=" + home, "TERRAFIN_NOTIFY=3"}
+	// Only the spawning terminal sets the daemon's initial limit and
+	// the archive delay for a one-time history upgrade.
+	opts, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	cmd.Env = []string{"HOME=" + home, "TERRAFIN_NOTIFY=3", "TERRAFIN_START_SETTINGS=" + string(opts)}
 	if runtime.GOOS == "linux" {
 		// Locate the user's Secret Service without inheriting CLI credentials.
 		for _, name := range []string{"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"} {
@@ -191,14 +199,21 @@ func Background(home string, idle time.Duration) error {
 		_ = pipe.Close()
 	}
 	started := false
-	err := serve(Dir(home), idle, func() { started = true; notify("ready") })
+	settings := config.Defaults()
+	if raw := os.Getenv("TERRAFIN_START_SETTINGS"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+			notify("invalid daemon settings")
+			return err
+		}
+	}
+	err := serve(Dir(home), settings, idle, func() { started = true; notify("ready") })
 	if !started {
 		notify(fmt.Sprint(err))
 	}
 	return err
 }
 
-func serve(dir string, idle time.Duration, ready func()) (result error) {
+func serve(dir string, settings config.Settings, idle time.Duration, ready func()) (result error) {
 	path, err := socket(dir)
 	if err != nil {
 		return err
@@ -215,7 +230,7 @@ func serve(dir string, idle time.Duration, ready func()) (result error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	c, err := core.Open(dir)
+	c, err := core.Open(dir, settings)
 	if err != nil {
 		return err
 	}

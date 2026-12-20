@@ -70,7 +70,7 @@ func (p *dialog) minHeight(w int) int {
 	if label := p.label(); label != "" {
 		n += len(wrap(label, w-6))
 	}
-	return max(14, n)
+	return max(13, n)
 }
 
 func (m *model) closeDialog() {
@@ -98,7 +98,7 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 		m.closeDialog()
 		return
 	}
-	if m.w < 48 || m.h < p.minHeight(m.w) || p.waiting {
+	if m.w < 48 || m.h-1 < p.minHeight(m.w) || p.waiting {
 		return
 	}
 	p.error = ""
@@ -181,7 +181,7 @@ func (p *dialog) scroll(e *tcell.EventKey) {
 		p.offset -= p.page
 	case k == tcell.KeyHome || k == tcell.KeyRune && ch == 'g':
 		p.offset = 0
-	case k == tcell.KeyEnd || k == tcell.KeyRune && ch == 'G':
+	case k == tcell.KeyEnd:
 		p.offset = p.limit
 	}
 	p.offset = max(0, min(p.offset, p.limit))
@@ -190,7 +190,7 @@ func (p *dialog) scroll(e *tcell.EventKey) {
 func (m *model) drawDialog(c canvas) {
 	p := m.dialog
 	if need := p.minHeight(max(c.w, 48)); c.w < 48 || c.h < need {
-		c.put(1, 2, c.w-2, fmt.Sprintf("Resize to %d × %d for review", max(48, c.w), need), amber)
+		c.put(1, 2, c.w-2, fmt.Sprintf("Resize to %d × %d for review", max(48, c.w), need+1), amber)
 		c.keys(1, c.h-1, c.w-2, "Esc", "Back")
 		return
 	}

@@ -2,7 +2,7 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
-> [ADR 0008](0008-shared-runs.md) proposes replacing session selection and controller ownership with a shared run history.
+> [ADR 0008](0008-shared-runs.md) supersedes session selection and controller ownership. The daemon now owns one shared run history.
 
 ## Context
 

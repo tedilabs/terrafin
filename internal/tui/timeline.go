@@ -38,34 +38,52 @@ func (m *model) timelineKey(ch rune) bool {
 			from = current.run.Group
 		}
 		m.runGroup = 0
-		var next row
-		for _, r := range m.runRows() {
-			if ch == ']' && r.run.Group > from {
-				next = r
-				break
-			}
-			if ch == '[' && r.run.Group < from && (next.run == nil || next.run.Group != r.run.Group) {
-				next = r
+		var next int
+		// Group navigation follows submission order independently of sorting.
+		consider := func(group int) {
+			if ch == ']' && group > from && (next == 0 || group < next) || ch == '[' && group < from && group > next {
+				next = group
 			}
 		}
-		if next.run == nil {
+		for _, r := range m.runRows() {
+			consider(r.run.Group)
+		}
+		if m.quick.includesArchive() && m.snap.Revision.Archive.Search == m.filter {
+			for _, group := range m.snap.ArchiveGroups {
+				consider(group)
+			}
+		}
+		if next == 0 {
 			m.notice("No more matching groups")
 			m.runGroup = original
 			return true
 		}
-		m.runGroup = next.run.Group
-		m.cursor[runs] = next.id
+		m.runGroup = next
+		m.cursor[runs] = strconv.Itoa(next)
 		if ok && current.target.Workspace != "" {
-			for _, r := range m.runRows() {
-				if r.target.Root == current.target.Root && r.target.Workspace == current.target.Workspace {
-					m.cursor[runs] = r.id
-					break
-				}
+			if m.quick.includesArchive() {
+				// The destination group may be outside the current archive page.
+				m.groupSource = current.run.ID
 			}
+			m.selectWorkspace(current.run)
 		}
 	}
-	m.readLog()
+	if m.quick.includesArchive() {
+		m.refresh()
+	} else {
+		m.readLog()
+	}
 	return true
+}
+
+func (m *model) selectWorkspace(from *core.Run) {
+	t := from.Job.Target
+	for _, r := range m.runRows() {
+		if r.target.Root == t.Root && r.target.Workspace == t.Workspace {
+			m.cursor[runs] = r.id
+			break
+		}
+	}
 }
 
 func sharedLabels(rows []row) (project, action string) {
@@ -89,7 +107,7 @@ func sharedLabels(rows []row) (project, action string) {
 }
 
 func (m *model) timelineTitle(rows []row) string {
-	scope := "Session"
+	scope := "All groups"
 	if m.runGroup != 0 {
 		scope = "G" + strconv.Itoa(m.runGroup)
 	}

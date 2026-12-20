@@ -9,7 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"syscall"
 	"time"
 
@@ -33,23 +33,24 @@ const (
 	projects   = "projects"
 	workspaces = "workspaces"
 	runs       = "runs"
-	sessions   = "sessions"
 	stateView  = "state"
 )
 
 type model struct {
-	send                sendFunc
-	quit                bool
-	fatal               error
-	boot, picker        bool
-	snap                core.Snapshot
-	recent              []core.Summary
-	history             string
-	polling, pollRecent bool
-	scan                bool
-	scanID              uint64
-	loading             map[string]bool
-	issues              map[string]string
+	send         sendFunc
+	quit         bool
+	fatal        error
+	boot         bool
+	snap         core.Snapshot
+	polling      bool
+	quick        quickFilter
+	archiveLimit int
+	sortColumn   rune
+	descending   bool
+	scan         bool
+	scanID       uint64
+	loading      map[string]bool
+	issues       map[string]string
 
 	view, root       string
 	state            stateTable
@@ -70,19 +71,20 @@ type model struct {
 	w, h             int
 	page             int
 
-	jumpRun          int
-	timeline         bool
-	runGroup         int
-	runList          runList
-	workspaceRuns    map[string]*core.Run
-	logID, logFilter string
-	events           []core.Event
-	formatted        formattedLog
-	readVersion      core.Revision
-	reading          bool
-	scroll, limit    int
-	follow           bool
-	pausedAt         int
+	jumpRun               int
+	timeline              bool
+	runGroup, groupSource int
+	projectNames          map[string]string
+	runList               runList
+	workspaceRuns         map[string]*core.Run
+	logID, logFilter      string
+	events                []core.Event
+	formatted             formattedLog
+	readVersion           core.Revision
+	reading               bool
+	scroll, limit         int
+	follow                bool
+	pausedAt              int
 }
 
 func newModel() *model {
@@ -113,7 +115,8 @@ func Run(client caller, start d.Request) error {
 			result, err := client.Call(req)
 			receive := func() {
 				var serverErr rpc.ServerError
-				if err != nil && !errors.As(err, &serverErr) {
+				var blocked *core.Blocked
+				if err != nil && !errors.As(err, &serverErr) && !errors.As(err, &blocked) {
 					m.fatal = fmt.Errorf("lost connection to the local core. Check active runs with terrafin --resume: %w", err)
 					return
 				}
@@ -159,62 +162,42 @@ func Run(client caller, start d.Request) error {
 			}
 		}
 	}
-	if !m.boot && !m.picker && !m.snap.ReadOnly && m.fatal == nil {
-		_, err = client.Call(d.Request{Op: d.Navigate, Navigation: m.navigation()})
-		if err != nil {
-			return fmt.Errorf("could not save view: %w", err)
-		}
-	}
 	return m.fatal
 }
 
 func (m *model) begin(req d.Request) {
 	m.boot = true
-	m.send(req, func(out d.Response, err error) {
+	m.send(req, func(_ d.Response, err error) {
 		if err != nil {
-			if m.picker {
-				m.boot = false
-				m.warn(err)
-				return
-			}
 			m.fatal = err
 			return
 		}
-		if req.Op == d.Recent {
-			m.picker = true
-			m.view = sessions
-			m.recent = out.Sessions
-			m.boot = false
-			return
-		}
-		m.picker = false
 		m.send(d.Request{Op: d.Snapshot}, func(out d.Response, err error) {
 			if err != nil {
 				m.fatal = err
 				return
 			}
 			m.setSnapshot(out.Snapshot)
-			m.filter = ""
-			m.setFocus(list)
 			m.boot = false
-			nav := m.snap.Session.Navigation
-			if req.Op == d.Start && req.All {
-				nav.Project = m.launchProject()
+			m.root = req.Root
+			m.view = workspaces
+			if req.All {
+				m.view = projects
+				m.root = m.launchProject()
 			}
-			m.view, m.root = nav.View, nav.Project
-			m.timeline, m.runGroup = nav.Timeline, nav.RunGroup
-			m.cursor[workspaces] = nav.Workspace
-			if nav.Run > 0 {
-				m.cursor[runs] = strconv.Itoa(nav.Run)
+			if req.Root == "" || slices.ContainsFunc(m.snap.Runs, core.Run.NeedsAttention) {
+				m.view = runs
 			}
 			if m.root != "" {
 				m.cursor[projects] = m.root
 				m.cursor["tree"] = m.root
-				_, loaded := m.snap.Session.Workspaces[m.root]
-				m.expanded[m.root] = loaded || m.view == workspaces
+				m.expanded[m.root] = m.view == workspaces
 			}
-			if m.view == workspaces && !m.snap.ReadOnly {
+			if m.view == workspaces {
 				m.load(m.root)
+			}
+			if m.snap.RequestedLimit != 0 && m.snap.RequestedLimit != m.snap.Settings.MaxParallel {
+				m.notice(fmt.Sprintf("Shared limit %d · requested %d · :parallel to change", m.snap.Settings.MaxParallel, m.snap.RequestedLimit))
 			}
 			m.refresh()
 		})
@@ -231,10 +214,10 @@ func (m *model) launchProject() string {
 		return ""
 	}
 	for {
-		if _, ok := m.snap.Session.Project(dir); ok {
+		if _, ok := m.snap.Project(dir); ok {
 			return dir
 		}
-		if dir == m.snap.Session.Catalog.Root || dir == filepath.Dir(dir) {
+		if dir == m.snap.Catalog.Root || dir == filepath.Dir(dir) {
 			break
 		}
 		dir = filepath.Dir(dir)
@@ -242,55 +225,41 @@ func (m *model) launchProject() string {
 	return ""
 }
 
-func (m *model) navigation() core.Navigation {
-	id, _ := strconv.Atoi(m.cursor[runs])
-	view := m.view
-	if view == stateView {
-		view = workspaces
-	}
-	root, workspace := m.root, m.cursor[workspaces]
-	if view == projects && m.cursor[projects] != "" && m.cursor[projects] != root {
-		root, workspace = m.cursor[projects], ""
-	}
-	return core.Navigation{View: view, Project: root, Workspace: workspace, Run: id, Timeline: m.timeline, RunGroup: m.runGroup}
-}
-
 func (m *model) setSnapshot(s core.Snapshot) {
 	current := m.snap.Revision
-	if s.Unchanged || s.Revision.Session == current.Session && s.Revision.Generation < current.Generation {
+	if s.Unchanged || s.Revision.Generation < current.Generation {
 		return
 	}
+	previous := m.snap.Run(m.groupSource)
 	m.snap = s
 	m.runList = runList{}
 	m.workspaceRuns = nil
+	m.projectNames = nil
+	m.groupSource = 0
+	if previous != nil && m.timeline && m.runGroup != 0 && s.Revision.Archive.Group == m.runGroup {
+		m.selectWorkspace(previous)
+	}
 	if p := m.dialog; p != nil && p.cancelRun != nil {
-		if r := s.Session.Run(p.cancelRun.ID); r != nil && r.Status != p.cancelRun.Status {
+		if r := s.Run(p.cancelRun.ID); r == nil || r.Revision != p.cancelRun.Revision || r.Status != p.cancelRun.Status {
 			m.dialog = p.parent
-			m.message(fmt.Sprintf("Status changed · #%d %s", r.ID, r.Status), "No cancellation was sent. Press Esc to return to Runs.")
+			status := "unavailable"
+			if r != nil {
+				status = string(r.Status)
+			}
+			m.message(fmt.Sprintf("Status changed · #%d %s", p.cancelRun.ID, status), "No cancellation was sent. Press Esc to return to Runs.")
 		}
 	}
 }
 
 func (m *model) refresh() {
-	if m.view == sessions && !m.pollRecent {
-		m.pollRecent = true
-		m.send(d.Request{Op: d.Recent}, func(out d.Response, err error) {
-			m.pollRecent = false
-			if err != nil {
-				m.warn(err)
-				return
-			}
-			m.recent = out.Sessions
-		})
-	}
-	if m.picker || m.polling {
+	if m.polling || m.boot {
 		return
 	}
 	m.polling = true
-	history := m.history
-	m.send(d.Request{Op: d.Snapshot, Session: history, Known: m.snap.Revision}, func(out d.Response, err error) {
+	query := m.archiveQuery()
+	m.send(d.Request{Op: d.Snapshot, Known: m.snap.Revision, Archive: query}, func(out d.Response, err error) {
 		m.polling = false
-		if m.history != history {
+		if query != m.archiveQuery() {
 			m.refresh()
 			return
 		}
@@ -299,12 +268,8 @@ func (m *model) refresh() {
 			return
 		}
 		m.setSnapshot(out.Snapshot)
-		if m.jumpRun > 0 && m.snap.Session.Run(m.jumpRun) != nil {
-			if m.timeline && m.runGroup != 0 {
-				m.runGroup = m.snap.Session.Run(m.jumpRun).Group
-			}
-			m.cursor[runs] = strconv.Itoa(m.jumpRun)
-			m.jumpRun = 0
+		if m.jumpRun > 0 {
+			m.showJump()
 		}
 		m.observeState()
 		m.readLog()
@@ -319,7 +284,7 @@ func (m *model) readLog() {
 	if !ok {
 		return
 	}
-	key := m.snap.Session.ID + "/" + row.id
+	key := row.id
 	if m.logID != key {
 		m.logID = key
 		m.logFilter = ""
@@ -330,7 +295,7 @@ func (m *model) readLog() {
 		m.follow = true
 	}
 	revision := m.snap.Revision
-	if m.reading || !row.run.Status.Active() && revision.Session != "" && revision == m.readVersion {
+	if m.reading || !row.run.Status.Active() && revision.Generation != 0 && revision == m.readVersion {
 		return
 	}
 	after := int64(0)
@@ -338,7 +303,7 @@ func (m *model) readLog() {
 		after = m.events[len(m.events)-1].Sequence
 	}
 	m.reading = true
-	m.send(d.Request{Op: d.Events, Session: m.history, Run: row.run.ID, After: after}, func(out d.Response, err error) {
+	m.send(d.Request{Op: d.Events, Run: row.run.ID, After: after}, func(out d.Response, err error) {
 		m.reading = false
 		if m.logID != key {
 			m.readLog()
@@ -367,56 +332,11 @@ func (m *model) warn(err error) {
 	m.alert = true
 	m.until = time.Now().Add(8 * time.Second)
 }
-func (m *model) canClaim() bool {
-	if m.picker || m.history != "" || !m.snap.ReadOnly || !m.snap.ControlAvailable {
-		return false
-	}
-	if m.view == sessions {
-		r, ok := m.current(false)
-		return ok && r.id == m.snap.Session.ID
-	}
-	return true
-}
-
-func (m *model) claim() {
-	id := m.snap.Session.ID
-	body := fmt.Sprintf("Session %s\n%s\n\nNew runs will use this terminal's environment.\nInspect pending plans again before applying. Existing runs continue.", shortID(id), m.snap.Session.Catalog.Root)
-	m.confirm("Take control", body, "Take control", false, func(string) {
-		m.dialog = nil
-		m.send(d.Request{Op: d.Claim, Session: id}, func(out d.Response, err error) {
-			if err != nil {
-				m.warn(err)
-				m.refresh()
-				return
-			}
-			if m.history == "" {
-				m.setSnapshot(out.Snapshot)
-				m.notice("This terminal now controls session " + shortID(id))
-			}
-		})
-	})
-}
-
-func (m *model) writable() bool {
-	switch {
-	case m.picker || m.history != "":
-		m.notice("Read only · attach with terrafin --resume to control this session")
-		return false
-	case m.canClaim():
-		m.notice("Read only · C Take control")
-		return false
-	case m.snap.ReadOnly:
-		m.notice("Read only · after the controller detaches, use C or terrafin --resume")
-		return false
-	}
-	return true
-}
-
 func (m *model) load(root string) {
-	if root == "" || m.loading[root] || !m.writable() {
+	if root == "" || m.loading[root] {
 		return
 	}
-	p, ok := m.snap.Session.Project(root)
+	p, ok := m.snap.Project(root)
 	if !ok {
 		return
 	}
@@ -441,7 +361,7 @@ func (m *model) load(root string) {
 }
 
 func (m *model) rescan() {
-	if m.scan || !m.writable() {
+	if m.scan {
 		return
 	}
 	m.scan = true
@@ -466,9 +386,6 @@ func (m *model) scanned(out d.Response, err error) {
 	clear(m.loading)
 	clear(m.issues)
 	clear(m.expanded)
-	if m.history != "" {
-		return
-	}
 	m.setSnapshot(out.Snapshot)
 	m.marked = nil
 	if m.input != nil {
@@ -478,7 +395,7 @@ func (m *model) scanned(out d.Response, err error) {
 	if m.view != workspaces {
 		return
 	}
-	_, found := m.snap.Session.Project(m.root)
+	_, found := m.snap.Project(m.root)
 	if !found {
 		m.notice("Project no longer found · returned to Projects")
 		m.root = ""

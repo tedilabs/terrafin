@@ -12,13 +12,13 @@ import (
 func TestRescanUsesNewCatalog(t *testing.T) {
 	for _, removed := range []bool{false, true} {
 		m := sample()
-		m.snap.Session.All = true
+		m.snap.All = true
 		fresh := m.snap
-		fresh.Session.Catalog.Projects = append([]project.Project{}, m.snap.Session.Catalog.Projects...)
+		fresh.Catalog.Projects = append([]project.Project{}, m.snap.Catalog.Projects...)
 		if removed {
-			fresh.Session.Catalog.Projects = fresh.Session.Catalog.Projects[1:]
+			fresh.Catalog.Projects = fresh.Catalog.Projects[1:]
 		} else {
-			m.snap.Session.Catalog.Projects[0].Problem = "invalid main.tf"
+			m.snap.Catalog.Projects[0].Problem = "invalid main.tf"
 		}
 		m.polling = true // A regular poll is already in flight.
 		loads := 0
@@ -49,8 +49,8 @@ func TestRescanUsesNewCatalog(t *testing.T) {
 
 func TestDiscoveryRecoveryHints(t *testing.T) {
 	m := sample()
-	delete(m.snap.Session.Workspaces, m.root)
-	m.snap.Session.Catalog.Projects[0].Problem = "invalid main.tf"
+	delete(m.snap.Workspaces, m.root)
+	m.snap.Catalog.Projects[0].Problem = "invalid main.tf"
 	for _, size := range [][2]int{{80, 24}, {120, 32}} {
 		for _, view := range []string{projects, workspaces} {
 			m.view = view

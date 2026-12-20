@@ -31,7 +31,7 @@ func TestNonInteractiveCLI(t *testing.T) {
 		{"--help", "terrafin -a, --all", 0},
 		{"--version", "terrafin " + version, 0},
 		{"--missing", "flag provided but not defined", 1},
-		{"--resume -a", "must be used alone", 1},
+		{"--resume -a", "cannot be combined with --all", 1},
 		{"--lock-timeout=0s", "positive duration", 1},
 		{"", "interactive terminal is required", 1},
 		{"--all", "interactive terminal is required", 1},

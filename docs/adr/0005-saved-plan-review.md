@@ -2,7 +2,7 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
-> [ADR 0008](0008-shared-runs.md) proposes replacing the controller requirement with inspection by the approving connection.
+> [ADR 0008](0008-shared-runs.md) replaces the controller requirement with inspection by the approving connection.
 
 ## Context
 
@@ -21,7 +21,7 @@ deletions alone cannot establish that a plan is safe.
 2. Keep changed plans for up to one hour in private working directories.
    Present `terraform show` for the exact saved file. Clean runs have
    nothing to approve. Start each comparison with no plans included.
-3. Require inspection by the controlling connection before inclusion.
+3. Require inspection by the approving connection before inclusion.
    Require a typed confirmation for each destroy plan or any plan with
    deletions or forgotten bindings. Show a final list of just the included
    plans, with the full state locations and combined counts.
@@ -29,7 +29,7 @@ deletions alone cannot establish that a plan is safe.
    apply to its parent plan. Consume the review once. Check expiry again
    when the job starts, along with target identity, source, environment,
    Terraform version and saved plan digest. A write invalidates competing
-   reviews and cached state for the same target across sessions.
+   reviews and cached state for the same target across terminals.
 5. Keep binding edits, empty workspace deletion and [manual unlock](0004-remote-unlock.md)
    separate from plan groups. Each requires an individual preview. A state
    mutation preview lasts ten minutes, or one minute for unlock.

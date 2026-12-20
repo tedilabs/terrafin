@@ -82,7 +82,7 @@ func TestInventoryLoadIsIndependentOfRunHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c, err := Open(data)
+	c, err := Open(data, config.Defaults())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,13 +102,13 @@ func TestInventoryLoadIsIndependentOfRunHistory(t *testing.T) {
 		}
 		until := time.Now().Add(3 * time.Second)
 		for {
-			snap, e := a.Snapshot("")
+			snap, e := a.Snapshot()
 			if e != nil {
 				t.Fatal(e)
 			}
 			statuses := snap.Inventory[root]
 			if statuses["prod"].Ready && statuses["default"].Ready && statuses["dev"].Problem != "" {
-				if !statuses["default"].Empty || statuses["prod"].Cached != warm || statuses["prod"].Serial != 7 || statuses["prod"].Managed != 1 || len(snap.Session.Runs) != 0 {
+				if !statuses["default"].Empty || statuses["prod"].Cached != warm || statuses["prod"].Serial != 7 || statuses["prod"].Managed != 1 || len(snap.Runs) != 0 {
 					t.Fatalf("%+v", statuses)
 				}
 				got, _ := json.Marshal(snap)
@@ -139,7 +139,7 @@ func TestInventoryLoadIsIndependentOfRunHistory(t *testing.T) {
 	if err := a.Rescan(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if s, e := a.Snapshot(""); e != nil || len(s.Inventory) != 0 {
+	if s, e := a.Snapshot(); e != nil || len(s.Inventory) != 0 {
 		t.Fatal("rescan retained inventory")
 	}
 }
@@ -191,8 +191,8 @@ func TestInventoryConcurrencyCancellationAndDisabledCache(t *testing.T) {
 		t.Fatal("too many simultaneous reads")
 	default:
 	}
-	s, err := a.Snapshot("")
-	if err != nil || len(s.Session.Runs) != 0 || len(s.Inventory[z.root]) != 20 {
+	s, err := a.Snapshot()
+	if err != nil || len(s.Runs) != 0 || len(s.Inventory[z.root]) != 20 {
 		t.Fatal("blocked snapshot or user-visible checks")
 	}
 	if err = a.Rescan(t.Context()); err != nil {
@@ -213,7 +213,7 @@ func TestInventoryConcurrencyCancellationAndDisabledCache(t *testing.T) {
 	if err = os.Symlink(filepath.Join(dir, "terrafin.db"), filepath.Join(dir, "inventory.db")); err != nil {
 		t.Fatal(err)
 	}
-	c, err := Open(dir)
+	c, err := Open(dir, config.Defaults())
 	if err != nil {
 		t.Fatal(err)
 	}

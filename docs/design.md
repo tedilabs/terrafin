@@ -6,9 +6,9 @@ Terrafin is a Go terminal application for operators who run the same Terraform
 code in several workspaces. Its central unit of review is the change to one
 workspace. Its unit of scheduling is the state that change would write.
 
-> This guide describes the current release. The
-> [shared Runs proposal](#shared-runs-and-automatic-archiving) describes
-> a possible replacement for sessions.
+Every terminal connected to the same local daemon can see and act on
+[shared Runs](#shared-runs-and-automatic-archiving). Each terminal chooses
+its own project scope and uses its own credentials.
 
 ## The first workflow
 
@@ -22,9 +22,9 @@ has workspaces `default`, `dev` and `prod`.
    The other two have different changes.
 4. Open review with `a`. Inspect and approve the two plans you want.
    Independent applies run concurrently. There is no apply for `default`.
-5. Quit with `q`. Later run `terrafin --resume` from any directory, choose
-   the session and inspect both logs. If one failed, fix the problem and
-   replan that workspace alone.
+5. Detach with `q`. Later run `terrafin --resume` from any directory to
+   inspect both logs. If one failed, open the recorded project with
+   `Ctrl+W`, fix the problem and replan that workspace alone.
 
 ## Startup and project discovery
 
@@ -32,10 +32,11 @@ has workspaces `default`, `dev` and `prod`.
 | --- | --- | --- |
 | `terrafin` | Current directory only | Workspaces |
 | `terrafin -a` or `terrafin --all` | Recursively from the Git worktree root, or the current directory outside Git | Projects |
-| `terrafin --resume` | Existing sessions, without scanning the caller's path | Sessions, then the saved view |
+| `terrafin --resume` | No project scan | Runs |
 
-A resume request cannot include `--all`. Canceling the picker or finding no
-sessions leaves history untouched. Terrafin asks Git for the worktree root
+Live jobs, reviews and unresolved writes take precedence over the usual
+initial view. A resume request cannot include `--all`. During discovery
+Terrafin asks Git for the worktree root
 with `git rev-parse --show-toplevel`, including in linked worktrees and
 submodules. If Git is unavailable, the UI shows the fallback path.
 
@@ -57,11 +58,11 @@ submodules. If Git is unavailable, the UI shows the fallback path.
   can initialize an isolated backend or make API requests. A failed
   lookup stops the action.
 
-## Sessions, groups and runs
+## Projects, groups and runs
 
 | Record | Meaning |
 | --- | --- |
-| Session | One invocation's scope, projects, run history and last view |
+| Project | A Terraform root module in a particular checkout |
 | Workspace | A named selection within a Terraform root module |
 | Group | The targets confirmed together, with a separate result for each |
 | Run | One attempt on one target, with an ID, status, times, log and any parent plan or retry |
@@ -69,18 +70,16 @@ submodules. If Git is unavailable, the UI shows the fallback path.
 A plan and its apply are distinct runs. Project actions such as formatting
 run once per project. A retry preserves the old run and creates a new one.
 
-New terminals create independent sessions even in the same directory.
-Changing views keeps the same session ID. Closing the terminal detaches the
-UI while submitted work continues. Review pauses until a user approves.
-A clean detach remembers the current view, project, workspace, run and
-timeline scope. The run table and timeline share a selection and filter
-while switching views. Moving between groups follows the same workspace
-when the next group contains it.
-State details reopen at the workspace list. Resuming restores the original
-paths and logs. A missing directory leaves history accessible. One terminal
-can submit work per session. Other attached terminals can follow along
-read-only. Once the controller leaves, a viewer may explicitly
-[take control](tui.md#resume-or-take-control) without losing its place.
+The daemon assigns each run a permanent number. The first run in a group
+provides its group number. A confirmation that spans multiple workspaces
+creates one group. Each apply points to the specific plan the operator
+reviewed. A retry has a new number and points to the previous attempt.
+
+The run table and timeline share a selection and filter in this terminal.
+Moving between groups follows the same workspace when possible. Detaching
+closes the explorer and discards unfinished selections. Submitted jobs
+continue. A second terminal can [open shared Runs](tui.md#open-shared-runs)
+even if it cannot open the original directory.
 
 ## Execution boundaries
 
@@ -111,7 +110,7 @@ Changes to its contents after submission invalidate the original input digest.
 - The same plan, apply, refresh and destroy keys work on one workspace,
   a selection or an entire project. Expand the full list for project commands,
   including any rows hidden by a filter.
-- Serialize jobs that use the same state across sessions. Keep Terraform's
+- Serialize jobs that use the same state across terminals. Keep Terraform's
   native locking enabled. [Manual unlock](adr/0004-remote-unlock.md) is a
   single-target recovery operation with its own confirmation.
 - [Review saved plans](adr/0005-saved-plan-review.md) for normal,
@@ -125,7 +124,7 @@ Changes to its contents after submission invalidate the original input digest.
 Show the managed resource count and state serial alongside each loaded
 workspace. A pending or unavailable count must look different from a verified
 zero. Keep state freshness separate from the latest run result. Reuse
-[validated state metadata](adr/0007-state-cache.md) across sessions and
+[validated state metadata](adr/0007-state-cache.md) across terminals and
 request the OS key only when inspecting resource details.
 
 ## Configuration
@@ -139,26 +138,29 @@ Example `~/.config/terrafin/config.yaml`
 ```yaml
 max-parallel: 10
 lock-timeout: 30s
+archive-after: 12h
 log-retention-days: 30
 ```
 
 | YAML | Environment | Flag | Default |
 | --- | --- | --- | --- |
-| `max-parallel` | `TERRAFIN_MAX_PARALLEL` | `--max-parallel` | 10 simultaneous runs per session |
+| `max-parallel` | `TERRAFIN_MAX_PARALLEL` | `--max-parallel` | 10 simultaneous runs across terminals |
 | `lock-timeout` | `TERRAFIN_LOCK_TIMEOUT` | `--lock-timeout` | 30s for a backend lock |
-| `log-retention-days` | `TERRAFIN_LOG_RETENTION_DAYS` | `--log-retention-days` | 30 days since session activity |
+| `archive-after` | `TERRAFIN_ARCHIVE_AFTER` | `--archive-after` | 12h after settlement |
+| `log-retention-days` | `TERRAFIN_LOG_RETENTION_DAYS` | `--log-retention-days` | 30 days after settlement |
 
-For example, `TERRAFIN_MAX_PARALLEL=2 terrafin -a --max-parallel 3` runs
-up to three jobs across all projects in the session. Each Terraform process
-controls its own resource graph with [`-parallelism`](https://developer.hashicorp.com/terraform/cli/commands/plan).
+For example, `TERRAFIN_MAX_PARALLEL=2 terrafin -a --max-parallel 3` starts
+a new daemon with three slots. An existing daemon keeps its current limit.
+Confirm [`:parallel N`](tui.md#change-the-run-limit) to change it until the
+daemon exits. Each Terraform process controls its own resource graph with
+[`-parallelism`](https://developer.hashicorp.com/terraform/cli/commands/plan).
 Terrafin leaves that setting alone. Initial workspace state checks have
 their own limit of four per daemon.
 
+All startup modes accept execution settings. Each submission uses the acting
+terminal's lock timeout, [archive delay](#archive-delay) and retention.
 A missing file uses defaults. Reject unknown or duplicate keys, non-positive
 limits and malformed durations. Report the source and key without printing secrets.
-Resume uses the saved settings and rejects conflicting execution flags.
-Use [`:parallel N`](tui.md#change-the-run-limit) to update a running or
-resumed session without changing defaults for future sessions.
 
 ## What carries over from pug
 
@@ -177,10 +179,9 @@ point for comparing **all** its workspaces.
 
 ## Shared Runs and automatic archiving
 
-**Proposed in [ADR 0008](adr/0008-shared-runs.md).** The current release
-still uses [sessions](#sessions-groups-and-runs). The commands and settings
-in this section are design examples. The current binary rejects the new
-configuration key and flag.
+[ADR 0008](adr/0008-shared-runs.md) records the decision to share history
+and the [upgrade procedure](architecture.md#upgrading-from-sessions) explains
+the one-time conversion of existing databases.
 
 ### Return to work from any directory
 
@@ -193,20 +194,25 @@ terminal or remembering a session ID.
 - `terrafin` and `terrafin -a` keep their existing project discovery scope.
   If anything is queued, running, canceling, awaiting review or needs
   reconciliation, open **Runs** first. Otherwise open Workspaces or Projects
-  as usual. Show counts for active runs, reviews, checks and recent failures
-  at the top of every view. Opening Runs never scans other checkouts.
+  as usual. Opening Runs never scans other checkouts.
 - `terrafin --resume` opens Runs directly, even in an empty directory. It
-  skips project discovery. The session picker, controller claim and session
-  IDs disappear. Keep `:sessions` as a compatibility alias for `:runs`
-  during the transition. The command bar offers `:runs` for both current
-  and archived work. Omit the old alias from completion.
+  skips project discovery. The command bar offers `:runs` for both current
+  and archived work. The old `:sessions` alias still opens Runs but stays
+  out of completion.
 - `q` detaches this TUI. Submitted work continues. Filters, cursors,
   marks and unfinished confirmations belong to the terminal that opened them.
 
 ### Find the run that needs attention
 
+Keep a Powerline-style status bar at the bottom of every view, including
+during search, command entry, help and confirmation. Put the view name at
+the far left. The right side shows the total retained run count, open
+issues, reviews, queued and running jobs, and the shared limit. Show only
+nonzero counts for checks, failures, reviews and the queue. Use compact
+labels as space runs out. Leave the header for navigation and location.
+
 ```text
- Runs · All projects             1 running / 10    1 review    1 check
+ terrafin  All projects        :projects :workspaces [:runs]   ? Keys   q Detach
  Quick Filter   4 ALL   [5 OPEN]   6 ARCHIVED   7 ACTIVE   8 REVIEW   9 ISSUES
 
     RUN    GROUP   TARGET              ACTION    STATUS        ELAPSED
@@ -217,7 +223,8 @@ terminal or remembering a session ID.
 
  #106   /work/infra/network   prod   ·   State outcome uncertain
  Verify processes, state and locks before acknowledging this run.
- :runs   / Search   t Timeline   3 Log   ? Keys
+ t Timeline    3 Log    / Filter    : Views
+ RUNS ▶ #106          Shared ▶ 4 runs 1 check 1 review 1 running  :parallel 10
 ```
 
 **Runs** covers all projects served by the local daemon for this OS user.
@@ -238,7 +245,9 @@ Place a **Quick Filter** row directly below the screen header in `:runs`.
 Each terminal opens on **OPEN**. One unmodified digit selects a filter
 immediately in the table or timeline, including from an empty result.
 Keys `1`–`3` keep their panel shortcuts. Reserve Shift + letter shortcuts
-for column sorting. Filters never change the sort column or direction.
+for column sorting. Use `I`, `G`, `T`, `A` and `S` to sort the table by ID,
+group, target, action and status. Repeat to reverse the order. Filters
+never change the sort column or direction.
 
 | Key | Quick Filter | Matching runs |
 | --- | --- | --- |
@@ -291,7 +300,7 @@ A failed plan completed at 09:00 enters the archive at 21:00. A write
 that failed at 09:00 and was verified at 16:00 stays visible until 04:00
 the next day. Both runs keep 09:00 as their finish time.
 
-### Proposed configuration
+### Archive delay
 
 ```yaml
 archive-after: 12h

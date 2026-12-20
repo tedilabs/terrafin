@@ -2,6 +2,7 @@ package terraform
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,7 +65,7 @@ type Outcome struct {
 	StateCache string
 }
 
-// Reviews never go into the session database. The core owns their lifetime.
+// Reviews never go into the history database. The core owns their lifetime.
 type Review struct {
 	Job                        Job
 	Body, Challenge            string
@@ -245,6 +246,49 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	}
 	result.Review = v
 	return result, nil
+}
+
+// CheckReviews verifies the acting terminal before consuming any member of
+// a batch. Each worker still rechecks its inputs and backend before writing.
+func (r Runner) CheckReviews(ctx context.Context, reviews []*Review) error {
+	type input struct {
+		source, env string
+		credential  [32]byte
+	}
+	roots := map[string]input{}
+	for _, v := range reviews {
+		t := v.Job.Target
+		current, ok := roots[t.Root]
+		if !ok {
+			current.env = r.fingerprint(t.Hosted())
+			source, err := r.InputDigest(ctx, t.Root)
+			if err != nil {
+				return err
+			}
+			current.source = source
+			if t.Hosted() {
+				host, err := r.hosted(ctx, v.work.conf)
+				if err != nil {
+					return err
+				}
+				current.credential = sha256.Sum256([]byte(host.token))
+			}
+			roots[t.Root] = current
+		}
+		if current.env != v.envHash || current.credential != v.credentialHash {
+			return fmt.Errorf("%s execution environment or credentials changed. Plan and review again", t.Label())
+		}
+		if current.source != v.work.hash {
+			return fmt.Errorf("%s project inputs changed. Plan and review again", t.Label())
+		}
+		if !v.Job.Action.IsState() {
+			sum, err := digest(filepath.Join(v.work.dir, "plan.tfplan"))
+			if err != nil || sum != v.planHash {
+				return fmt.Errorf("%s saved plan missing or changed", t.Label())
+			}
+		}
+	}
+	return ctx.Err()
 }
 
 func (r Runner) Commit(ctx context.Context, v *Review, challenge string, log Log) (out Outcome, err error) {

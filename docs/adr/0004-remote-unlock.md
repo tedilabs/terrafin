@@ -12,7 +12,7 @@ has stopped.
 
 ## Decision
 
-Expose `U` only for a single remote workspace. Display the backend, complete
+Expose `Ctrl+U` only for a single remote workspace. Display the backend, complete
 target, lock ID and available holder information. Refuse local files, groups,
 active Terrafin jobs for that state, unknown mappings and unverified server
 execution modes. Enforce the checks again in the daemon.

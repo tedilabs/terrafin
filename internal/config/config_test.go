@@ -12,7 +12,7 @@ func TestOptions(t *testing.T) {
 	home := t.TempDir()
 	empty := func(string) (string, bool) { return "", false }
 	o, err := Parse(nil, home, empty)
-	if err != nil || o.All || o.Resume || o.Settings != (Settings{10, 30 * time.Second, 30}) {
+	if err != nil || o.All || o.Resume || o.Settings != (Settings{10, 30 * time.Second, 30, 12 * time.Hour}) {
 		t.Fatal(o, err)
 	}
 	file := filepath.Join(home, ".config", "terrafin", "config.yaml")
@@ -35,7 +35,7 @@ func TestOptions(t *testing.T) {
 		{"-a --max-parallel 3", 3, true}, {"--all", 2, true}, {"", 2, false},
 	} {
 		o, err = Parse(strings.Fields(c.args), home, env)
-		if err != nil || o.Settings != (Settings{c.max, 3 * time.Second, 5}) || o.All != c.all {
+		if err != nil || o.Settings != (Settings{c.max, 3 * time.Second, 5, 12 * time.Hour}) || o.All != c.all {
 			t.Errorf("%v: %+v %v", c, o, err)
 		}
 	}
@@ -43,7 +43,7 @@ func TestOptions(t *testing.T) {
 	if err != nil || o.MaxParallel != 7 {
 		t.Fatal(o, err)
 	}
-	for _, s := range []string{"-a --resume", "--resume --lock-timeout 2s", "--max-parallel=0", "--lock-timeout=0", "--log-retention-days=-1", "unexpected", "--other"} {
+	for _, s := range []string{"-a --resume", "--archive-after -1s", "--archive-after=5", "--archive-after 120h", "--max-parallel=0", "--lock-timeout=0", "--log-retention-days=-1", "unexpected", "--other"} {
 		if _, err = Parse(strings.Fields(s), home, empty); err == nil {
 			t.Error(s)
 		}
@@ -54,9 +54,32 @@ func TestOptions(t *testing.T) {
 			t.Fatalf("invalid config: %v", err)
 		}
 	}
-	for _, s := range []string{"--help", "--version", "--resume"} {
+	for _, s := range []string{"--help", "--version"} {
 		if _, err = Parse([]string{s}, home, empty); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestArchiveAfter(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".config/terrafin")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("archive-after: 90m\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args, env string
+		want      time.Duration
+	}{
+		{"", "", 90 * time.Minute}, {"--resume", "30m", 30 * time.Minute}, {"--archive-after 0s", "20m", 0},
+		{"--resume --archive-after 2h", "1h", 2 * time.Hour},
+	} {
+		o, err := Parse(strings.Fields(tc.args), home, func(k string) (string, bool) { return tc.env, k == "TERRAFIN_ARCHIVE_AFTER" && tc.env != "" })
+		if err != nil || o.ArchiveAfter != tc.want {
+			t.Error(tc, o, err)
 		}
 	}
 }
