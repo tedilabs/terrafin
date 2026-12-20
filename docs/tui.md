@@ -17,6 +17,11 @@ For example, Runs explains retries and review. Press `3` there and open
 `?` again for log filtering and live follow. Use `PgDn`, `PgUp` or the
 arrow keys to scroll. `Esc` closes the guide and keeps your place.
 
+With the Runs or Modules list focused, `?` shows a **Sort** section even
+when the current search has no matches. Press `Esc` to return to the list,
+then `Shift` with a column letter. Repeat that combination to reverse the
+order. The Runs timeline uses the same sort keys as its table.
+
 With `terrafin -a`, the cursor starts on the project you launched from
 or its nearest enclosing project. The scan still covers the whole Git
 worktree. On first entry, Workspaces highlights Terraform's current
@@ -131,7 +136,7 @@ all of its workspaces, including empty ones and those where `count = 0`.
 | `m` in Projects or Workspaces | Open Modules for that project |
 | `s`, then `Enter` | Choose all projects, a directory and its descendants, or one exact project |
 | `/` | Filter by source, version, latest release, last installed version, call name or project path. Use it inside the scope picker too |
-| `M`, `V`, `L`, `P`, `W` | Sort by module, version, latest release, project count or known workspace count. Repeat to reverse |
+| `M`, `V`, `L`, `P`, `W` | Sort by module, version, latest release, project count or known workspace count. `D` also sorts by version. Repeat to reverse |
 | `Enter` or `3` | Expand consumers, fetch missing workspace names and scroll with the arrows |
 | `Ctrl+W` | Reload names for the selected module, including failed lookups |
 | `!` | Show projects with an incomplete scan and the reason |

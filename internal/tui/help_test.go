@@ -49,6 +49,47 @@ func TestGuideFollowsFocusAndArchive(t *testing.T) {
 	check(m, 100, 32, []string{"archived runs", ":runs", "Open the selected log"}, []string{"Review the reported", "Cancel one", ":sessions"})
 }
 
+func TestGuideMapsEachSortKeyToItsColumn(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	check := func(m *model, labels map[string]string) {
+		t.Helper()
+		typeText(m, "?")
+		for _, w := range []int{38, 80, 118} {
+			v := render(t, m, w, 24)
+			if !strings.Contains(v, "Sort · repeat to reverse") {
+				t.Fatal(v)
+			}
+			text := strings.Join(strings.Fields(v), " ")
+			for key, label := range labels {
+				if !strings.Contains(text, "Shift+"+key+" "+label) {
+					t.Fatalf("missing Shift+%s for %s at %d\n%s", key, label, w, v)
+				}
+			}
+		}
+		press(m, tcell.KeyEsc)
+	}
+
+	m := parallelSample()
+	runKeys := map[string]string{"I": "Run ID", "G": "Group", "T": "Target", "A": "Action", "S": "Status"}
+	check(m, runKeys)
+	typeText(m, "t")
+	check(m, runKeys)
+	typeText(m, "/not-found")
+	press(m, tcell.KeyEnter)
+	check(m, runKeys)
+	m, _ = moduleFixture(t)
+	moduleKeys := map[string]string{"M": "Module", "V": "Version (Shift+D)", "L": "Latest", "P": "Projects", "W": "Workspaces"}
+	check(m, moduleKeys)
+	typeText(m, "/not-found")
+	press(m, tcell.KeyEnter)
+	check(m, moduleKeys)
+	press(m, tcell.KeyEsc)
+	typeText(m, "s?")
+	if v := render(t, m, 80, 24); strings.Contains(v, "Shift+") {
+		t.Fatal("scope picker does not sort", v)
+	}
+}
+
 func TestGuideExplainsHowToRecoverAnEmptyList(t *testing.T) {
 	m := sample()
 	check := func(hint string) {
