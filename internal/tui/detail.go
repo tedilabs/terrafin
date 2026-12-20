@@ -144,7 +144,32 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 	return "Details", m.empty()
 }
 
-func (m *model) details(c canvas, x, y, w, h int, r row) {
+func (m *model) selectionDetails(cursor row, selected []row) (string, string) {
+	if len(selected) == 0 {
+		return "Selection changed", "A marked target changed or disappeared. Press Esc to clear and select again."
+	}
+	browsing := cursor.name + " · outside selection"
+	if m.marked.contains(cursor) {
+		browsing = cursor.name + " · selected"
+	}
+	lines := []string{"Browsing     " + browsing}
+	for i, r := range selected {
+		label := "             "
+		if i == 0 {
+			label = "Targets      "
+		}
+		target := r.name
+		if r.kind == projects {
+			target += " · all workspaces"
+		} else if r.kind == workspaces && r.target.VarFile != "" {
+			target += " · " + r.target.VarFile
+		}
+		lines = append(lines, label+target)
+	}
+	return "Selection  /  " + countLabel(len(selected), "target"), strings.Join(lines, "\n")
+}
+
+func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 	st := border
 	if m.focus == preview {
 		st = teal
@@ -157,7 +182,11 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 		title, lines = m.logPreview(r, w-6)
 	} else {
 		var content string
-		title, content = m.body(r, w-6, stacked)
+		if m.focus == list && len(m.marked) != 0 {
+			title, content = m.selectionDetails(r, selected)
+		} else {
+			title, content = m.body(r, w-6, stacked)
+		}
 		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects)
 	}
 	c.box(x, y, w, h, "3 "+title, st)
@@ -199,7 +228,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row) {
 	}
 }
 
-func (m *model) footer(c canvas, r row) {
+func (m *model) footer(c canvas, r row, changed bool) {
 	y := c.h - 1
 	if m.input != nil {
 		in := m.input
@@ -291,6 +320,10 @@ func (m *model) footer(c canvas, r row) {
 	}
 	if m.focus == list && r.kind == "" && m.filter != "" {
 		keys("Esc", "Clear filter", "/", "Edit filter")
+		return
+	}
+	if changed {
+		keys("Esc", "Clear changed selection", "Ctrl+A", "Select visible again")
 		return
 	}
 	if m.focus == list && !m.snap.ReadOnly && len(m.marked) == 0 {

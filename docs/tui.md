@@ -108,8 +108,16 @@ explicit `s` still requests a full state view. See the
 ## Choose the scope
 
 The highlighted row is the default target. In the list, `Space` toggles
-a mark and `Ctrl+A` selects visible rows. Changing focus, editing the list
-filter or switching views clears the marks.
+a mark and `Ctrl+A` selects all visible rows. With marks active, the
+Selection panel separates the row you are browsing from the targets of
+the next action. A marked workspace always gets a scope check before
+planning, even when only one workspace is marked.
+
+Accepting a changed list filter, changing focus or switching views
+clears marks. Cancel an edit with `Esc` or `Ctrl+C` to restore the prior
+filter, cursor and marks. If a reload removes or changes a marked target,
+the batch stops before submission. Press `Esc` to clear it and select
+again, or `Ctrl+A` to choose the current visible set.
 
 | Key | On one or more workspace rows | On a project |
 | --- | --- | --- |

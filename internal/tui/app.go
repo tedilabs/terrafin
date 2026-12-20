@@ -58,7 +58,7 @@ type model struct {
 	expanded         map[string]bool
 	filter           string
 	input            *input
-	marked           map[string]bool
+	marked           marks
 	dialog           *dialog
 	paste            bool
 	help             bool
@@ -428,6 +428,9 @@ func (m *model) scanned(out d.Response, err error) {
 	}
 	m.setSnapshot(out.Snapshot)
 	m.marked = nil
+	if m.input != nil {
+		m.input.marked = nil
+	}
 	m.notice("Projects reloaded")
 	if m.view != workspaces {
 		return
