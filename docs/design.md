@@ -6,6 +6,10 @@ Terrafin is a Go terminal application for operators who run the same Terraform
 code in several workspaces. Its central unit of review is the change to one
 workspace. Its unit of scheduling is the state that change would write.
 
+> This guide describes the current release. The
+> [shared Runs proposal](#shared-runs-and-automatic-archiving) describes
+> a possible replacement for sessions.
+
 ## The first workflow
 
 A repository called `infra` has projects `apps` and `network`. The latter
@@ -170,3 +174,108 @@ point for comparing **all** its workspaces.
 | Runs | Groups, logs, follow, cancel and retry |
 | Navigation | Panel focus, contextual help and keyboard-first control |
 | Later decisions | Arbitrary execution, editor integration, custom panel sizes, OpenTofu, Terragrunt and Infracost |
+
+## Shared Runs and automatic archiving
+
+**Proposed in [ADR 0008](adr/0008-shared-runs.md).** The current release
+still uses [sessions](#sessions-groups-and-runs). The commands and settings
+in this section are design examples. The current binary rejects the new
+configuration key and flag.
+
+### Return to work from any directory
+
+An operator starts three plans from `infra/network`, presses `q` and opens
+Terrafin from `apps/api` while two plans are still running. The new
+terminal shows all three runs and their logs. The explorer stays in
+`apps/api`. The operator can check a failure without finding the original
+terminal or remembering a session ID.
+
+- `terrafin` and `terrafin -a` keep their existing project discovery scope.
+  If anything is queued, running, canceling, awaiting review or needs
+  reconciliation, open **Runs** first. Otherwise open Workspaces or Projects
+  as usual. Show counts for active runs, reviews, checks and recent failures
+  at the top of every view. Opening Runs never scans other checkouts.
+- `terrafin --resume` opens Runs directly, even in an empty directory. It
+  skips project discovery. The session picker, controller claim and session
+  IDs disappear. Keep `:sessions` as a compatibility alias for `:runs`
+  during the transition. Complete `:runs` and `:runs archived` in the
+  command bar and omit the old alias.
+- `q` detaches this TUI. Submitted work continues. Filters, cursors,
+  marks and unfinished confirmations belong to the terminal that opened them.
+
+### Find the run that needs attention
+
+```text
+ Runs · All projects             1 running / 10    1 review    1 check
+    RUN    GROUP   TARGET              ACTION    STATUS        ELAPSED
+  > #106   G106    network/prod        apply     check            2m18s
+    #105   G104    api/stage           plan      running            14s
+    #104   G104    api/dev             plan      review              9s
+    #103   G103    network/dev         state     succeeded           3s
+
+ #106   /work/infra/network   prod   ·   State outcome uncertain
+ Verify processes, state and locks before acknowledging this run.
+ :runs   :runs archived   / Filter   t Timeline   3 Log   ? Keys
+```
+
+**Runs** covers all projects served by the local daemon for this OS user.
+Keep a short distinguishing path for duplicate names. Show the full source
+path, workspace and backend location in details and before any action.
+A filter changes the rows in this terminal only. Keep counts of hidden
+active runs, reviews and checks visible. Clearing the filter reveals them.
+
+If a project plan touches a state with an uncertain write, start **zero**
+plans. Let the operator press `Enter` in the error dialog to jump to
+the blocking run, even outside the current project. For example, show
+“Plan blocked for network/prod. Enter to inspect interrupted apply #106.”
+An interrupted read-only inspection with no recovery evidence leaves the
+project available. See [recovery](architecture.md#cancellation-and-interrupted-work).
+
+| Command or key | Proposed behavior |
+| --- | --- |
+| `:runs` | Return to active and recently finished work across projects. Clear any filter hiding a requested run. |
+| `:runs archived` | Browse completed runs and their logs. Show the outcome and archive time. Return with `:runs`. |
+| `/`, `t`, `*` | Filter by target, run, group or result. Compare a group on the timeline or expand to all matches in this view. |
+| `<`, `>` | Follow a retry link across the archive boundary. Switch views and select the linked run. |
+| `3` | Read the selected log even if the directory is missing. Reading history never loads that project's backend. |
+
+When a group spans both views, show the number of siblings in the other
+view. Keep the selected log open if its run is archived while being read.
+Label it **Archived**. Never move a pending action to the next row. The
+archive is read-only. Start fresh work from the target project.
+
+### What moves to the archive
+
+Keep the original result on every run. An archived failure still matches
+`/failed`. The archive preserves logs and links. It cannot revive a saved
+plan, release a lock or resolve a check.
+
+| Run | When the default 12-hour clock starts |
+| --- | --- |
+| Queued, running or canceling | Wait for a final result and any required follow-up. |
+| Plan or state preview awaiting review | Wait until it is consumed, discarded, invalidated or expires. |
+| Uncertain write or outstanding recovery | Wait for explicit reconciliation, however old the run is. |
+| Other completed work | Use the finish time, including clean, failed, canceled and interrupted outcomes. |
+
+A failed plan completed at 09:00 enters the archive at 21:00. A write
+that failed at 09:00 and was verified at 16:00 stays visible until 04:00
+the next day. Both runs keep 09:00 as their finish time.
+
+### Proposed configuration
+
+```yaml
+archive-after: 12h
+```
+
+Set `--archive-after 90m`, `TERRAFIN_ARCHIVE_AFTER=90m` or
+`archive-after: 90m` in `~/.config/terrafin/config.yaml`, in descending
+order of precedence. Use `0s` to disable automatic archiving. Reject
+negative or malformed durations. A positive delay must be shorter than
+the configured history retention period.
+
+Each run keeps the delay in effect when it was submitted. Changing a
+default affects future submissions. Opening another terminal cannot
+move existing runs between views. Show the scheduled archive time or
+**Auto-archive off** in run details. The existing 30-day default for log
+retention is a separate deletion policy. Disabling archiving does not
+disable retention.

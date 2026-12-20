@@ -2,6 +2,8 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
+> [ADR 0008](0008-shared-runs.md) proposes replacing session selection and controller ownership with a shared run history.
+
 ## Context
 
 Apply and log collection should continue after closing a terminal. A second
