@@ -14,6 +14,10 @@ func (m *model) header(c canvas) {
 	x := c.put(0, 0, 10, " terrafin ", teal.Bold(true).Reverse(true)) + 1
 	links := []string{"?", "Keys"}
 	switch {
+	case m.dialog != nil || m.help:
+		links = []string{"Esc", "Back"}
+	case m.input != nil:
+		links = []string{"Esc", "Cancel"}
 	case m.picker != nil:
 		links = []string{"0–6", "Set"}
 		if m.picker.action {
