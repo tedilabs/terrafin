@@ -207,6 +207,8 @@ terminal or remembering a session ID.
 
 ```text
  Runs · All projects             1 running / 10    1 review    1 check
+ Quick Filter   4 ALL   [5 OPEN]   6 ARCHIVED   7 ACTIVE   8 REVIEW   9 ISSUES
+
     RUN    GROUP   TARGET              ACTION    STATUS        ELAPSED
   > #106   G106    network/prod        apply     check            2m18s
     #105   G104    api/stage           plan      running            14s
@@ -215,14 +217,13 @@ terminal or remembering a session ID.
 
  #106   /work/infra/network   prod   ·   State outcome uncertain
  Verify processes, state and locks before acknowledging this run.
- :runs   / Filter   /archived History   t Timeline   3 Log   ? Keys
+ :runs   / Search   t Timeline   3 Log   ? Keys
 ```
 
 **Runs** covers all projects served by the local daemon for this OS user.
 Keep a short distinguishing path for duplicate names. Show the full source
 path, workspace and backend location in details and before any action.
-A filter changes the rows in this terminal only. Keep counts of hidden
-active runs, reviews and checks visible. Clearing the filter reveals them.
+A filter changes the rows in this terminal only.
 
 If a project plan touches a state with an uncertain write, start **zero**
 plans. Let the operator press `Enter` in the error dialog to jump to
@@ -231,36 +232,48 @@ the blocking run, even outside the current project. For example, show
 An interrupted read-only inspection with no recovery evidence leaves the
 project available. See [recovery](architecture.md#cancellation-and-interrupted-work).
 
-### Filter archived runs
+### Quick Filter in Runs
 
-Open `:runs`, focus the list with `2` and type `/archived`. Press `Enter`
-to keep the filter. The same table and timeline show archived runs with
-their original results. Details include the archive time. Press `Esc` on
-the list to clear the filter and return to current work.
+Place a **Quick Filter** row directly below the screen header in `:runs`.
+Each terminal opens on **OPEN**. One unmodified digit selects a filter
+immediately in the table or timeline, including from an empty result.
+Keys `1`–`3` keep their panel shortcuts. Reserve Shift + letter shortcuts
+for column sorting. Filters never change the sort column or direction.
 
-| Runs filter | Matching rows |
-| --- | --- |
-| Empty | All unarchived runs, including work in progress and recent results |
-| `/failed` | Unarchived failures |
-| `/archived` | All archived runs |
-| `/archived failed` | Archived failures |
-| `/archived network/prod` | Archived runs for the matching target |
+| Key | Quick Filter | Matching runs |
+| --- | --- | --- |
+| `4` | ALL | All retained runs, including archived history |
+| `5` | **OPEN** | Every unarchived run, including recent completions |
+| `6` | ARCHIVED | Archived runs, with the original outcome and archive time |
+| `7` | ACTIVE | Queued, running and canceling jobs |
+| `8` | REVIEW | Plans and state previews waiting for approval |
+| `9` | ISSUES | Unarchived failures and runs that require reconciliation |
 
-The filter recognizes `archived` at the start of the query, followed by
-whitespace or the end of the input. For example, `/archived-api` still
-searches current work. The remaining text uses the usual case-insensitive
-substring search. While editing, `Ctrl+U` clears the input and `Esc`
-restores the previous filter and selection. With the log focused (`3`),
-`/` searches log lines only. Logs remain readable if a checkout is missing.
+Use brackets and contrasting text to mark the selection even without
+color. At 80 columns keep all six shortcuts on one line. On narrower
+screens shorten the heading first, then wrap between ARCHIVED and ACTIVE.
+Show global activity counts even when the chosen filter hides those rows.
 
-- Keep the filter visible when switching between the table and timeline
-  with `t`. Show the number of group members hidden by the filter.
-  Press `*` to compare all matching runs across groups.
-- When following a retry with `<` or `>`, adjust the archive filter to
-  reveal the linked run. Keep the search text if it still matches.
-- Keep the selected log open if its run is archived while being read.
+**`/` always searches literal text.** It matches a case-insensitive
+substring of the run label, action, status, run ID or group ID. It has
+no keywords. For example, `/archived` matches a project named `archived-api`
+within the selected scope. In the log panel it searches only the selected log.
+
+For example, press `6`, type `/network/prod` and press `Enter` to search
+archived work for that target. Press `5` to see the same search in OPEN.
+Press `Esc` in the list to clear the text without changing the Quick Filter.
+While editing, `Esc` restores the prior query and selection. Digits in
+queries, commands and confirmations remain input.
+
+- Keep both filters and the selected run ID when switching layouts with
+  `t`. Press `*` to compare matching runs across groups. Show an empty
+  result with a hint to clear the text or select ALL.
+- When following a retry with `<` or `>`, keep the current filters if the
+  destination is visible. Otherwise switch to ALL only if the Quick Filter
+  hides it and clear the search only if the text excludes it.
+- Preserve the selected log if its run ages out of OPEN while being read.
   Label it **Archived**. Never move a pending action to the next row.
-  Archived runs are read-only. Start fresh work from the target project.
+  Archived runs are read-only. Logs stay accessible without the checkout.
 
 ### What moves to the archive
 
