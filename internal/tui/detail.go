@@ -133,7 +133,8 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		}
 		return "Workspace  /  " + t.Workspace, strings.Join(lines, "\n")
 	case stateView:
-		return "Instance · " + r.name, r.name + "\n\n" + r.details
+		workspace := tail(m.label(r.target), (w-5)/2)
+		return workspace + " · " + tail(r.name, w-5-width(workspace)), r.name + "\n\n" + r.details
 	}
 	return "Details", m.empty()
 }

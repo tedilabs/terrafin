@@ -117,6 +117,10 @@ func (m *model) targetAction(key string) bool {
 		}
 		return false
 	}
+	if m.view == stateView && key == "s" {
+		m.startState(tf.Job{Target: m.state.target, Action: tf.State})
+		return true
+	}
 	if len(m.marked) > 0 && (actions[key] != "" || key == "s" || key == "m" || key == "e" || key == "forget" || key == "delete-workspace" || key == "unlock") && len(m.selection()) == 0 {
 		m.notice("Selection changed · Esc to clear and select again")
 		return true
@@ -444,6 +448,13 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 			return
 		}
 		if len(out.IDs) == 0 {
+			return
+		}
+		// A read in State refreshes the open table in place. Switching to Runs
+		// would discard the filter and marks before the response arrives.
+		if done != nil && m.view == stateView && len(req.Batch.Jobs) == 1 && req.Batch.Jobs[0].Action == tf.State {
+			done(out.IDs)
+			m.refresh()
 			return
 		}
 		m.quick = openRuns

@@ -621,7 +621,7 @@ func (m *model) key(e *tcell.EventKey) {
 			return
 		}
 		if m.view == stateView && m.focus != explorer {
-			m.stateAction("s")
+			m.targetAction("s")
 			return
 		}
 		if r, ok := m.current(m.focus == explorer); ok && r.project.Path != "" {

@@ -12,6 +12,7 @@ import (
 type dialog struct {
 	title, body, button      string
 	context, scope           string
+	source, destination      string
 	monitor, pending         int
 	cancelRun                *core.Run
 	deadline                 time.Time
@@ -213,6 +214,21 @@ func (m *model) drawDialog(c canvas) {
 	}
 	if p.warning != "" {
 		c.put(3, top-1, c.w-6, p.warning, red.Bold(true))
+	}
+	if p.source != "" {
+		if p.warning == "" {
+			top--
+		}
+		label := "From  "
+		if p.destination == "" && p.challenge != "" {
+			label = "Forget  "
+		}
+		c.put(3, top, c.w-6, label+tail(p.source, c.w-6-width(label)), sky.Bold(true))
+		top++
+		if p.destination != "" {
+			c.put(3, top, c.w-6, "To    "+tail(p.destination, c.w-12), sky.Bold(true))
+			top++
+		}
 	}
 	if p.scope != "" {
 		top--

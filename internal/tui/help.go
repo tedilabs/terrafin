@@ -16,6 +16,9 @@ func (m *model) keyGuide() (string, []shortcut) {
 	switch {
 	case m.focus == preview:
 		title = "Details"
+		if m.view == stateView {
+			add("Ctrl+L", "Reload state")
+		}
 		if m.view == runs {
 			title = "Run log"
 			add("/", "Filter log entries in this run")
@@ -140,7 +143,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 			add("Space", "Toggle a target")
 			add("Ctrl+A", "Select all visible instances")
 		}
-		add("s", "Reload state")
+		add("s / Ctrl+L", "Reload state")
 		add("Esc", "Clear selection or return to Workspaces")
 	case browse && (blocked || !hasRow):
 		if blocked {

@@ -355,6 +355,9 @@ func (a *Client) enqueue(request, digest string, tasks []*task) ([]int, error) {
 		}
 		if len(t.job.Addresses) > 0 {
 			line += " · " + strings.Join(t.job.Addresses, ", ")
+			if t.job.Action == tf.Move {
+				line += " → " + t.job.Destination
+			}
 		}
 		events = append(events, Event{Run: id, Time: now, Line: line})
 	}
