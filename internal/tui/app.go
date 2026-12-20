@@ -257,6 +257,11 @@ func (m *model) setSnapshot(s core.Snapshot) {
 		return
 	}
 	previous := m.snap.Run(m.groupSource)
+	if s.Applies == nil {
+		// A daemon started before apply links were added can still
+		// supply both ends of a link in its current page.
+		_, s.Applies = core.RunLinks(s.Runs)
+	}
 	m.snap = s
 	m.rememberReview()
 	m.runList = runList{}

@@ -139,17 +139,33 @@ func CompareRuns(a, b *Run, column rune, descending bool) int {
 	return order
 }
 
-// RetryLinks resolves the newest attempt across groups and archive pages.
-// An apply consumes a review, so it is never a retry of its parent plan.
-func RetryLinks(runs []Run) map[int]int {
-	links := map[int]int{}
+type ApplyLink struct {
+	ID     int
+	Status string
+}
+
+// RunLinks keeps the reviewed plan separate from its apply. A later
+// approval can supersede a sibling retry invalidated by that very write.
+func RunLinks(runs []Run) (map[int]int, map[int]ApplyLink) {
+	retries := map[int]int{}
+	applies := map[int]ApplyLink{}
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := &runs[i]
-		if r.Parent > 0 && !r.Commit {
-			links[r.Parent] = max(links[r.Parent], r.ID, links[r.ID])
+		if r.Parent == 0 {
+			continue
+		}
+		if r.Commit {
+			if r.Action == tf.Apply {
+				applies[r.Parent] = ApplyLink{r.ID, r.DisplayStatus()}
+			}
+			continue
+		}
+		next, previous := max(r.ID, retries[r.ID]), retries[r.Parent]
+		if max(next, applies[next].ID) > max(previous, applies[previous].ID) {
+			retries[r.Parent] = next
 		}
 	}
-	return links
+	return retries, applies
 }
 
 // IDs survive retention gaps and filtered snapshots.

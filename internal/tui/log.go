@@ -59,10 +59,20 @@ func (m *model) retryLabel(id int) string {
 		return ""
 	}
 	label := fmt.Sprintf("retry #%d", next)
+	if apply, ok := m.snap.Applies[next]; ok {
+		return fmt.Sprintf("%s → apply #%d %s", label, apply.ID, apply.Status)
+	}
 	if r := m.snap.Run(next); r != nil {
 		label += " " + r.DisplayStatus()
 	}
 	return label
+}
+
+func (m *model) nextAttempt(id int) string {
+	if apply, ok := m.snap.Applies[id]; ok {
+		return fmt.Sprintf("apply #%d %s", apply.ID, apply.Status)
+	}
+	return m.retryLabel(id)
 }
 
 func (m *model) logPreview(r row, w int) (string, []string) {
@@ -80,8 +90,8 @@ func (m *model) logPreview(r row, w int) (string, []string) {
 	} else if run.Parent > 0 && !run.Commit {
 		suffix += fmt.Sprintf("  ·  retry of #%d", run.Parent)
 	}
-	if retry := m.retryLabel(run.ID); retry != "" {
-		suffix += "  ·  " + retry
+	if next := m.nextAttempt(run.ID); next != "" {
+		suffix += "  ·  " + next
 	}
 	newEvents := len(m.events) - m.pausedAt
 	if !m.follow && newEvents > 0 {

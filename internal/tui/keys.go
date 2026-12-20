@@ -394,7 +394,7 @@ func (m *model) open(r row) {
 		if r.run.Status == "review" && !r.run.Job.Action.IsState() {
 			m.runAction(r.run, "a")
 			if p := m.dialog; p != nil && p.review != nil {
-				m.inspectPlan(p, &p.review.items[p.review.cursor])
+				m.inspectPlan(p, &p.review.items[p.review.cursor], false)
 			}
 		} else {
 			m.setFocus(preview)
@@ -566,7 +566,7 @@ func (m *model) key(e *tcell.EventKey) {
 		return
 	}
 	if k == tcell.KeyRune && (ch == '<' || ch == '>') && m.view == runs && m.focus == list {
-		m.followRetry(ch)
+		m.followAttempt(ch)
 		return
 	}
 	if k == tcell.KeyRune && ch == 'f' && m.view == runs && m.focus == list {
@@ -654,21 +654,33 @@ func (m *model) key(e *tcell.EventKey) {
 	}
 }
 
-func (m *model) followRetry(ch rune) {
+func (m *model) linkedID(r *core.Run, ch rune) int {
+	if ch == '>' {
+		if apply, ok := m.snap.Applies[r.ID]; ok {
+			return apply.ID
+		}
+		return m.snap.Retries[r.ID]
+	}
+	if !r.Commit || r.Action == tf.Apply {
+		return r.Parent
+	}
+	return 0
+}
+
+func (m *model) followAttempt(ch rune) {
 	r, ok := m.current(false)
 	if !ok {
 		return
 	}
-	id := 0
-	if ch == '>' {
-		id = m.snap.Retries[r.run.ID]
-	} else if !r.run.Commit {
-		id = r.run.Parent
-	}
+	id := m.linkedID(r.run, ch)
 	if id == 0 {
 		m.notice("No linked attempt in this direction")
 		return
 	}
+	m.goToRun(id)
+}
+
+func (m *model) goToRun(id int) {
 	m.jumpRun = id
 	if m.snap.Run(id) != nil {
 		m.showJump()
@@ -690,13 +702,34 @@ func (m *model) showJump() {
 	if m.timeline && m.runGroup != 0 {
 		m.runGroup = next.Group
 	}
+	var cleared []string
 	if !m.quick.matches(next) {
 		m.quick = allRuns
+		cleared = append(cleared, "scope")
 	}
+	before := m.filters
 	m.filters = m.filters.Reveal(next, m.now)
+	if before.Active && !m.filters.Active {
+		cleared = append(cleared, "ACTIVE")
+	}
+	if before.Review && !m.filters.Review {
+		cleared = append(cleared, "REVIEW")
+	}
+	if before.Issues && !m.filters.Issues {
+		cleared = append(cleared, "ISSUES")
+	}
+	if before.Window != m.filters.Window {
+		cleared = append(cleared, "time")
+	}
+	if before.Plan != m.filters.Plan || before.Apply != m.filters.Apply || before.Destroy != m.filters.Destroy {
+		cleared = append(cleared, "action")
+	}
 	if !next.Matches(m.filter) {
 		m.filter = ""
-		m.notice("Cleared filter to show the linked attempt")
+		cleared = append(cleared, "text")
+	}
+	if len(cleared) > 0 {
+		m.notice(fmt.Sprintf("Cleared %s for #%d", strings.Join(cleared, ", "), next.ID))
 	}
 	m.cursor[runs] = strconv.Itoa(next.ID)
 	m.jumpRun = 0

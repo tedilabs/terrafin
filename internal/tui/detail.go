@@ -182,6 +182,9 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 				info = nil
 			}
 		}
+		if next := m.nextAttempt(r.run.ID); next != "" && !strings.Contains(title, next) && len(info) < h-4 {
+			info = append(info, next)
+		}
 	} else if r.kind == modules {
 		title, lines = m.moduleDetails(r, w-6)
 	} else {
@@ -369,14 +372,21 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			pairs = append(pairs, "f", "Next failure")
 		}
 		if r.run != nil {
-			if retry := m.snap.Retries[r.run.ID]; retry > 0 {
-				pairs = append(pairs, ">", fmt.Sprintf("View #%d", retry))
+			var links []string
+			if id := m.linkedID(r.run, '>'); id > 0 {
+				label := fmt.Sprintf("#%d", id)
+				if next := m.snap.Run(id); next != nil {
+					label += " " + next.DisplayStatus()
+				}
+				links = append(links, ">", label)
 			}
-			if r.run.Parent > 0 && !r.run.Commit {
-				pairs = append(pairs, "<", fmt.Sprintf("From #%d", r.run.Parent))
+			if id := m.linkedID(r.run, '<'); id > 0 {
+				links = append(links, "<", fmt.Sprintf("#%d", id))
 			}
+			pairs = append(links, pairs...)
 		}
 		if r.kind == runs && r.run.Open() {
+			reload := m.retryNeedsReload(r.run)
 			switch {
 			case r.run.Unresolved:
 				pairs = append(pairs, "!", "Check")
@@ -411,10 +421,16 @@ func (m *model) footer(c canvas, r row, changed bool) {
 				}
 			case r.run.LockID != "":
 				pairs = append(pairs, ":unlock", "Review lock", "r", "Retry")
-			case r.run.ReloadInputs:
-				pairs = append(pairs, "Ctrl+L", "Reload inputs")
+			case reload:
+				pairs = append([]string{"Ctrl+L", "Reload inputs"}, pairs...)
 			case r.run.Job.Action != tf.Unlock && (r.run.Status == core.Failed || r.run.Status == core.Canceled):
-				pairs = append(pairs, "r", "Retry")
+				label := "Retry"
+				if r.run.Commit && r.run.Action == tf.Apply {
+					label = "Replan"
+				}
+				if next := m.snap.Run(m.snap.Retries[r.run.ID]); next == nil || !next.NeedsAttention() {
+					pairs = append([]string{"r", label}, pairs...)
+				}
 			}
 			if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" && m.filters == (core.RunFilter{}) {
 				n := 0
@@ -427,7 +443,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 					pairs = append(pairs, "8", fmt.Sprintf("Reviews (%d)", n))
 				}
 			}
-			if !r.run.ReloadInputs {
+			if !reload {
 				pairs = append(pairs, "Ctrl+L", "Workspaces")
 			}
 		}
