@@ -224,6 +224,8 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	var lines []string
 	lastRoot := ""
 	skipped, hidden := 0, 0
+	multi := slices.ContainsFunc(jobs, func(j tf.Job) bool { return j.Target.Root != jobs[0].Target.Root })
+	roots := 0
 	candidate := false
 	for _, j := range jobs {
 		r := reviewItem{job: j}
@@ -245,13 +247,14 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 			if r.id == 0 {
 				create = append(create, j)
 			} else {
-				note = fmt.Sprintf("review #%d", r.id)
+				note = fmt.Sprintf("saved #%d", r.id)
 			}
 		}
 		items = append(items, r)
 		t := j.Target
 		if t.Root != lastRoot {
 			lastRoot = t.Root
+			roots++
 			header := t.Root + "  ·  " + t.Backend
 			if p, ok := m.snap.Session.Project(lastRoot); ok && p.Candidate {
 				header += "  ·  confirm local root"
@@ -259,13 +262,16 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 			lines = append(lines, header)
 		}
 		line := t.Workspace
+		if multi {
+			line = m.label(t)
+		}
 		if t.ServerName != "" && t.ServerName != t.Workspace {
 			line += " → " + t.ServerName
 		}
 		if t.VarFile != "" {
 			line += "  ·  " + t.VarFile
 		}
-		line += "  ·  " + location(t) + "  ·  " + note
+		line = fmt.Sprintf("%d.  %s  ·  %s\n    %s", len(items), note, line, location(t))
 		if len(j.Addresses) > 0 {
 			line += "\n    " + strings.Join(j.Addresses, ", ")
 		}
@@ -317,9 +323,6 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	}
 	title := "Plan changes"
 	note := "Review each saved plan before applying."
-	if candidate {
-		note += " Confirm each candidate is a Terraform root module."
-	}
 	switch action {
 	case tf.Destroy:
 		title = "Plan destruction"
@@ -331,14 +334,22 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		title = "Plan replacement"
 		note = "A replacement can destroy an existing object."
 	}
+	if candidate {
+		note += " Confirm each candidate is a Terraform root module."
+	}
 	if len(jobs[0].Addresses) > 0 {
 		note += " Targeting can omit changes. Follow with a full plan."
 	}
-	button := fmt.Sprintf("Start %d", len(create))
+	button := "Start " + countLabel(len(create), "plan")
 	if len(create) == 0 {
 		button = "Review plans"
 	}
-	m.confirm(title, scope+"\n"+note+"\n\n"+strings.Join(lines, "\n\n"), button, action == tf.Destroy || action == tf.Replace, proceed)
+	m.confirm(title, note+"\n\n"+strings.Join(lines, "\n"), button, action == tf.Destroy || action == tf.Replace, proceed)
+	m.dialog.scope = fmt.Sprintf("%s · %d new · %d saved", scope, len(create), len(items)-len(create)-skipped)
+	m.dialog.context = m.label(tf.Target{Root: lastRoot})
+	if multi {
+		m.dialog.context = countLabel(roots, "project")
+	}
 }
 
 func (m *model) match(j tf.Job) int {

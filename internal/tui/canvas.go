@@ -120,7 +120,7 @@ func wrapText(s string, n int, words bool) []string {
 		for {
 			part, rest := cut(line, n)
 			if words && rest != "" {
-				if i := strings.LastIndexByte(part, ' '); i > 0 && !strings.HasPrefix(rest, " ") {
+				if i := strings.LastIndexByte(part, ' '); i > 0 && strings.TrimSpace(part[:i]) != "" && !strings.HasPrefix(rest, " ") {
 					part, rest = part[:i], line[i+1:]
 				}
 			}
