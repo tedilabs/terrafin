@@ -410,6 +410,7 @@ func (m *model) submit(b core.Batch, done func([]int)) {
 }
 
 func (m *model) dispatch(req d.Request, done func([]int)) {
+	previous := m.dialog
 	wait := m.progress("Submitting runs")
 	wait.parent = nil
 	m.send(req, func(out d.Response, err error) {
@@ -418,6 +419,16 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 		}
 		m.dialog = nil
 		if err != nil {
+			if req.Op == d.Approve && previous != nil && previous.review != nil {
+				m.dialog = previous
+				previous.focused, previous.offset = false, 0
+				for i, item := range previous.review.items {
+					if item.included && (!m.ready(&item) || m.inputWarning(m.snap.Run(item.id)) != "") {
+						previous.review.cursor = i
+						break
+					}
+				}
+			}
 			var blocked *core.Blocked
 			if errors.As(err, &blocked) {
 				m.confirm("Run blocked", blocked.Error(), fmt.Sprintf("Inspect #%d", blocked.ID), false, func(string) {
@@ -485,8 +496,9 @@ func (m *model) runAction(r *core.Run, key string) bool {
 			}
 		}
 		m.compare(items)
+		focusRequested := r.Status == core.Pending || !m.ready(&items[m.dialog.review.cursor])
 		for i, entry := range items {
-			if entry.id == r.ID && r.Status == core.Pending {
+			if entry.id == r.ID && focusRequested {
 				m.dialog.review.cursor = i
 				break
 			}

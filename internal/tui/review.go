@@ -113,6 +113,11 @@ func (m *model) include(p *dialog, item *reviewItem) {
 		item.typed = input
 	})
 	m.dialog.challenge = item.challenge
+	risk := selectedRisks(r.Counts)
+	if risk == "" {
+		risk = "Check changes"
+	}
+	m.dialog.warning = risk + " · " + m.label(item.job.Target)
 }
 
 // A new submission pins the entire project, including sibling tfvars.
@@ -176,6 +181,8 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 			if r.Counts.Forget > 0 {
 				m.dialog.warning = "Check state removals   " + r.Counts.String()
 			}
+		} else {
+			m.dialog.scope = "This plan  " + planImpact(r.Counts)
 		}
 		m.dialog.button = item.toggleLabel()
 		m.dialog.deadline = r.Expires
@@ -458,55 +465,83 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		keys = append(keys, "Tab", label)
 	}
 	keys = append(keys, "Esc", "Close")
-	if len(state.items) > 1 {
-		keys = append(keys, "[ ]", "Pending")
+	for i := range state.items {
+		if i != state.cursor && m.ready(&state.items[i]) {
+			keys = append(keys, "[ ]", "Pending")
+			break
+		}
 	}
 	c.keys(1, c.h-1, c.w-2, keys...)
 }
 
 func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Counts) {
-	var lines []string
-	count := 0
-	lastRoot := ""
+	type line struct {
+		text, target string
+	}
+	var overview, details []line
+	var warning string
 	for _, item := range p.review.items {
 		if !item.included {
 			continue
 		}
-		count++
 		t := item.job.Target
-		if lastRoot != t.Root {
-			lastRoot = t.Root
-			lines = append(lines, wrap(t.Root+"  ·  "+t.Backend, c.w-6)...)
+		run := m.snap.Run(item.id)
+		target := fmt.Sprintf("#%d  %s", item.id, m.label(t))
+		impact := planImpact(run.Counts)
+		note := m.inputWarning(run)
+		if note != "" {
+			if warning == "" {
+				warning = fmt.Sprintf("#%d · %s", item.id, note)
+			}
+			impact = "! " + impact
 		}
-		label := fmt.Sprintf("  #%d   %s   %s", item.id, planImpact(m.snap.Run(item.id).Counts), m.label(t))
+		overview = append(overview, line{text: target + "   " + impact})
+		add := func(text string) {
+			for _, part := range wrapText(text, c.w-6, true) {
+				details = append(details, line{part, target})
+			}
+		}
+		add(target + "  ·  " + t.Backend + "  ·  " + planImpact(run.Counts))
+		if note != "" {
+			add("Warning · " + note)
+		}
 		if t.ServerName != "" && t.ServerName != t.Workspace {
-			label += " → " + t.ServerName
+			add("Server  " + t.ServerName)
 		}
-		lines = append(lines, wrapText(label, c.w-6, true)...)
+		add(t.Root)
 		if t.VarFile != "" {
-			lines = append(lines, wrap("       "+t.VarFile, c.w-6)...)
+			add("Inputs  " + t.VarFile)
 		}
-		lines = append(lines, wrap("       "+location(t), c.w-6)...)
+		add("State   " + location(t))
 		for _, address := range item.job.Addresses {
-			lines = append(lines, wrap("       "+address, c.w-6)...)
+			add(address)
 		}
 	}
+	count := len(overview)
+	lines := append(overview, details...)
 	c = c.reviewFrame(len(lines) + 10)
 	c.box(0, 1, c.w, c.h-2, "Confirm apply  /  "+string(p.review.items[0].job.Action), st)
+	c.put(3, 2, c.w-6, warning, amber.Bold(true))
 	c.put(3, 3, c.w-6, fmt.Sprintf("%d selected   ·   %s", count, planImpact(total)), st.Bold(true))
 	c.rule(3, 4, c.w-6, border)
 	p.page = c.h - 10
 	p.limit = max(0, len(lines)-p.page)
 	p.offset = min(p.limit, p.offset)
+	if current := lines[p.offset]; current.target != "" && !strings.HasPrefix(current.text, "#") {
+		c.put(3, 4, c.w-6, " "+current.target+" ", sky.Bold(true))
+	}
 	for i, line := range lines[p.offset:] {
 		if i >= p.page {
 			break
 		}
 		style := muted
-		if strings.HasPrefix(line, "  #") {
+		switch {
+		case strings.HasPrefix(line.text, "Warning"):
+			style = amber
+		case strings.HasPrefix(line.text, "#"):
 			style = bright
 		}
-		c.put(3, i+5, c.w-6, line, style)
+		c.put(3, i+5, c.w-6, line.text, style)
 	}
 	if p.limit > 0 {
 		c.put(3, c.h-2, 24, fmt.Sprintf(" %d–%d of %d ", p.offset+1, p.offset+p.page, len(lines)), muted)
@@ -516,5 +551,9 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 		c.put(3, c.h-4, c.w-width(btn)-7, selectedRisks(total), red.Bold(true))
 	}
 	c.put(c.w-width(btn)-3, c.h-4, width(btn), btn, st.Bold(true).Reverse(true))
-	c.keys(1, c.h-1, c.w-2, "Enter", "Apply selected", "Esc", "Back", "Tab", "Return", "↑↓", "Scroll")
+	keys := []string{"Enter", "Apply selected", "Esc", "Back"}
+	if p.limit > 0 {
+		keys = append(keys, "↑↓", "Scroll")
+	}
+	c.keys(1, c.h-1, c.w-2, append(keys, "Tab", "Return")...)
 }

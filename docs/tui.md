@@ -276,10 +276,15 @@ Press `Esc` to go back without submitting.
 3. Press `Space` in the plan to include it, or `Esc` to go back without
    including it. `Space` on an inspected row toggles inclusion. Each destroy
    plan, deletion or `forget` count requires typing the displayed phrase and
-   confirming with `Tab` then `Enter`. Forgetting leaves the object in place.
-4. Press `Tab` to see **only the included plans**. Check the names, state
-   locations, inputs and counts. Press `Esc` or `Tab` to revise the same
-   selection, or `Enter` to apply. A second `Esc` closes the comparison.
+   confirming with `Tab` then `Enter`. The target and risk stay above the
+   prompt while scrolling. Forgetting leaves the object in place.
+4. Press `Tab` to see **only the included plans**. Check the list of IDs
+   and targets. Scroll to the directory, state location, inputs and individual
+   addresses. A warning beside a plan means another snapshot has different
+   project inputs. Replan before applying. Press `Esc` or `Tab` to revise
+   the selection, or `Enter` to apply. If preflight rejects the batch,
+   `Esc` returns to the comparison with the selections intact. Inspect the
+   highlighted warning, if any, and confirm the revised selection explicitly.
    An unchecked plan stays pending until discarded, invalidated or expired.
 5. Check each result in [Runs](#runs). One workspace can succeed while
    another fails. An expired or changed plan requires a fresh review.

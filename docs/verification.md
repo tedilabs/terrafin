@@ -178,6 +178,7 @@ Each row pairs the observed issue with the follow-up test on the fix.
 | Round and input build | What the reviewers found | What changed and how we checked it |
 | --- | --- | --- |
 | 1 · `0f31656` | Re-entering a filter, rescanning or reopening the list could silently retarget a plan. Small screens hid the project. Explorer advertised an inactive plan key. | Marked dev, moved to prod, edited the empty query, reopened the list and rescanned. Only `dev.tfvars` appeared in the plan prompt. At 38 and 48 columns the project and selection still fit. Empty timelines show `t Table`. |
+| 2 · `78d0229` | Compact challenges hid destructive counts and batch details lost the project. A mixed-input warning vanished before approval and rejection dismissed the comparison. | Verified two distinct dev targets and scroll context at 48×14. Checked `Destroy 2` at 48, 64 and 120 columns. A modified `stage.tfvars` blocked the whole approval. The comparison retained both checks, selected the warned plan and left local state byte-for-byte unchanged. |
 
 ## Ten terminal test rounds on 2026-12-20
 

@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/tedilabs/terrafin/internal/core"
+	d "github.com/tedilabs/terrafin/internal/daemon"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
@@ -119,5 +121,112 @@ func TestReviewWarnsAboutAnExpiredInclusionBeforeApproval(t *testing.T) {
 	press(m, tcell.KeyTab)
 	if !m.dialog.focused {
 		t.Fatal("fresh selection must remain usable")
+	}
+}
+
+func TestCompactApprovalKeepsBothTargetsAndScrollContext(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	m.view = runs
+	for i, name := range []string{"api", "gateway"} {
+		r := &m.snap.Runs[i]
+		r.Job.Target.Root = strings.Repeat("/very-long-path", 6) + "/" + name
+		r.Job.Target.Workspace = "dev"
+		r.Job.Target.Location = r.Job.Target.Root + "/terraform.tfstate.d/dev/terraform.tfstate"
+		r.Job.Target.VarFile = "dev.tfvars"
+	}
+	typeText(m, "a")
+	p := m.dialog
+	for i := range p.review.items {
+		p.review.items[i].seen, p.review.items[i].included = true, true
+	}
+	press(m, tcell.KeyTab)
+	v := render(t, m, 48, 14)
+	for _, want := range []string{"#1  api/dev", "#2  gateway/dev", "Apply 2", "Scroll"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("missing %s\n%s", want, v)
+		}
+	}
+	press(m, tcell.KeyEnd)
+	v = render(t, m, 48, 14)
+	if !strings.Contains(v, "#2  gateway/dev") || !strings.Contains(v, "terraform.tfstate") {
+		t.Fatal(v)
+	}
+	v = render(t, m, 124, 32)
+	if strings.Contains(v, "q Detach") || strings.Contains(v, "? Keys") || strings.Contains(v, "/ Find") {
+		t.Fatal(v)
+	}
+}
+
+func TestChallengeKeepsDestructionVisible(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Destroy, 1)
+	m.view = runs
+	r := &m.snap.Runs[0]
+	r.Job.Target.Location = strings.Repeat("long-path/", 20)
+	r.Counts.Remove = 2
+	typeText(m, "a")
+	p := m.dialog
+	item := &p.review.items[0]
+	item.challenge, item.seen = "apply network/default", true
+	m.include(p, item)
+	for _, key := range []tcell.Key{tcell.KeyHome, tcell.KeyEnd} {
+		press(m, key)
+		v := render(t, m, 48, 14)
+		if !strings.Contains(v, "Destroy 2 · network/default") || !strings.Contains(v, "Type apply network/default") {
+			t.Fatal(v)
+		}
+	}
+}
+
+func TestRejectedBatchRestoresReviewWithInputWarning(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	m.view = runs
+	m.snap.Runs[0].Job.SourceHash = "before"
+	m.snap.Runs[1].Job.SourceHash = "after"
+	m.cursor[runs] = "2"
+	typeText(m, "a")
+	p := m.dialog
+	for i := range p.review.items {
+		p.review.items[i].seen, p.review.items[i].included = true, true
+	}
+	press(m, tcell.KeyTab)
+	for _, w := range []int{48, 96} {
+		v := render(t, m, w, 16)
+		if !strings.Contains(v, "#1") || !strings.Contains(v, "inputs differ from #2") {
+			t.Fatal(v)
+		}
+	}
+	send := m.send
+	var attempts int
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.Approve {
+			attempts++
+			reply(d.Response{}, errors.New("project inputs changed"))
+			return
+		}
+		send(req, reply)
+	}
+	press(m, tcell.KeyEnter)
+	if m.dialog == nil || !strings.Contains(m.dialog.body, "inputs changed") {
+		t.Fatal("missing error")
+	}
+	press(m, tcell.KeyEsc)
+	if m.dialog != p || p.focused || p.review.cursor != 0 || !p.review.items[1].included || attempts != 1 {
+		t.Fatal("lost comparison or retried approval")
+	}
+}
+
+func TestFinishedPlanGroupFocusesRequestedAttempt(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	m.snap.Runs[0].Status = core.Canceled
+	m.snap.Runs[1].Status = core.Stale
+	m.view = runs
+	m.cursor[runs] = "2"
+	typeText(m, "a")
+	if m.dialog.review.cursor != 1 || strings.Contains(render(t, m, 100, 22), "[ ] Pending") {
+		t.Fatal("wrong focus or inactive navigation")
 	}
 }
