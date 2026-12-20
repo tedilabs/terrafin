@@ -10,6 +10,11 @@ shortcuts for the focused panel. Press `?` for more.
 
 ## Navigate
 
+Press `?` to see commands for the focused panel and your current access.
+For example, Runs explains retries and review. Press `3` there and open
+`?` again for log filtering and live follow. Use `PgDn`, `PgUp` or the
+arrow keys to scroll. `Esc` closes the guide and keeps your place.
+
 With `terrafin -a`, the cursor starts on the project you launched from
 or its nearest enclosing project. The scan still covers the whole Git
 worktree. On first entry, Workspaces highlights Terraform's current
@@ -301,6 +306,10 @@ helpers such as tfvault remain separate. For permanent key loss or rotation,
 | `p` / `P` | Target a plan or destroy plan | Selected addresses and dependencies may give only a partial view |
 | `a` / `d` | Review targeted changes | Follow with a full plan to catch omitted changes |
 | `R` | Plan replacement | Inspect which objects Terraform will destroy and recreate |
+
+On State, lowercase `d` reviews destruction of the targeted objects.
+Uppercase `D` forgets one binding and leaves the object in place. Return
+to Workspaces for a full refresh-only plan or project maintenance.
 
 Pressing `Esc` at the final confirmation leaves the preview pending in
 Runs. Press `Enter` on it to inspect again or `c` to discard it explicitly.

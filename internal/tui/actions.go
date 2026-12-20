@@ -100,6 +100,10 @@ func (m *model) action(e *tcell.EventKey) bool {
 	if !ok {
 		return false
 	}
+	if m.view == stateView && m.focus == list {
+		m.notice("Whole-project or workspace action · return to Workspaces first")
+		return true
+	}
 	if !m.writable() {
 		return true
 	}
