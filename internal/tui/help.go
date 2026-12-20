@@ -29,7 +29,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("PgUp PgDn", "Move one page")
 		add("g End", "Jump to the start or end")
-	case m.focus == list && m.filter != "" && !hasRow && m.view != runs:
+	case m.focus == list && m.filter != "" && !hasRow && m.view != runs && (m.view != modules || m.modules.choosing):
 		add("Esc", "Clear the list filter")
 		add("/", "Edit the current query")
 	case m.focus == explorer:
@@ -46,25 +46,34 @@ func (m *model) keyGuide() (string, []shortcut) {
 			add("Esc", "Return to Modules")
 			break
 		}
-		add("Enter / 3", "List every workspace in the declaring projects")
-		add("s", "Choose all projects, a directory or a project")
-		add("M V L P W", "Sort by module, version, latest, projects or workspaces")
-		add("Ctrl+W", "Reload workspace names for this module")
-		add("Ctrl+R", "Rescan projects and refresh registry versions")
+		if hasRow {
+			add("Enter / 3", "Show consumers")
+		} else if m.filter != "" {
+			add("Esc", "Clear the list filter")
+			add("/", "Edit the current query")
+		}
+		add("s", "Choose scope")
+		if hasRow {
+			add("Ctrl+W", "Reload workspace names")
+		}
+		add("Ctrl+R", "Rescan and refresh versions")
 		if len(m.modules.issues) > 0 {
 			add("!", "Inspect incomplete declarations")
 		}
-		add("Esc", "Return to the previous view")
+		if m.filter == "" {
+			add("Esc", "Previous view")
+		}
+		add("", "Sort · repeat to reverse")
+		add("Shift+M", "Module")
+		add("Shift+V", "Version (Shift+D)")
+		add("Shift+L", "Latest")
+		add("Shift+P", "Projects")
+		add("Shift+W", "Workspaces")
 	case m.view == runs:
+		if m.timeline {
+			title = "Runs · Timeline"
+		}
 		if hasRow {
-			if m.timeline {
-				title = "Runs · Timeline"
-				add("t", "Return to the run table")
-				add("[ ]", "Previous or next matching group")
-				add("*", "Switch between one group and all groups")
-			} else {
-				add("t", "Compare parallel runs on a timeline")
-			}
 			add("f", "Next failure in the current group")
 			add("<", "Previous attempt")
 			add(">", "Latest retry")
@@ -74,14 +83,19 @@ func (m *model) keyGuide() (string, []shortcut) {
 				add("c", "Cancel one run or discard one review")
 				add("r", "Retry a failed or canceled run")
 			}
-			add("3", "Open the selected log")
 		}
+		add("", "Sort · repeat to reverse")
+		add("Shift+I", "Run ID")
+		add("Shift+G", "Group")
+		add("Shift+T", "Target")
+		add("Shift+A", "Action")
+		add("Shift+S", "Status")
+		add("", "Quick filters")
 		add("4 5 6", "All, open or archived runs")
 		add("7 8 9", "Toggle active jobs, reviews and issues")
 		add("w", "Choose a window by recent activity")
 		add("x", "Toggle plan, apply and destroy, then Enter")
 		add("0", "Reset quick filters and keep text and sort")
-		add("I G T A S", "Sort by ID, group, target, action or status")
 		if !hasRow {
 			add("/", "Search within these quick filters")
 			if m.filter != "" {
@@ -89,9 +103,18 @@ func (m *model) keyGuide() (string, []shortcut) {
 			}
 			break
 		}
+		add("/", "Filter by target, action, status, #3 or G1")
+		add("", "Run list")
+		if m.timeline {
+			add("t", "Return to the run table")
+			add("[ ]", "Previous or next matching group")
+			add("*", "Switch between one group and all groups")
+		} else {
+			add("t", "Compare parallel runs on a timeline")
+		}
+		add("3", "Open the selected log")
 		add(":parallel N", "Confirm a new limit for all terminals")
 		add("Ctrl+W", "Open this run’s project and reload workspaces")
-		add("/", "Filter by target, action, status, #3 or G1")
 		if r.run.Open() {
 			add("!", "Acknowledge a reconciled write")
 			if r.run.LockID != "" {
