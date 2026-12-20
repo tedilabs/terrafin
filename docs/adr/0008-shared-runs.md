@@ -85,6 +85,16 @@ remains. For ordinary completions both times are equal.
   remains active, needs attention or is still within retention. Keep backup
   and recovery files under the [existing storage rules](../architecture.md#storage).
 
+### Filter one run list
+
+Use the [Runs filter](../design.md#filter-archived-runs) in both the table
+and timeline. By default select rows with no `archived_at`. A leading
+`archived` token, matched case-insensitively as a whole word, selects
+rows with an archive time. Apply the remaining search text within that
+set before paging. Keep global activity counts independent of the filter.
+The filter belongs to the terminal. It never changes a run or the log
+search, and it requires no additional command or screen.
+
 ### Upgrade existing histories
 
 1. Bump the daemon protocol. Refuse an incompatible connection and let the
@@ -137,5 +147,6 @@ opening extra terminals can no longer multiply the execution limit.
 | Two clients confirm the same plan or cancel a changing row | One apply at most. A stale cancellation sends no interrupt. Changing credentials requires a new review and a valid plan. |
 | A project contains a genuine check and a past interrupted inspection | Only the check blocks submission. The message identifies the run across projects. No partial group starts. |
 | Advance a test clock from 11h59m59s to 12h after completion | The finished run moves exactly once. A new review, a running job and an unresolved write remain visible. Test expiry and acknowledgement separately. |
+| Filter one recent and one archived failure in `:runs` | `/failed` finds the recent failure. `/archived failed` finds the older one in both layouts. Clearing the filter restores current work. A second terminal stays unchanged. |
 | Change the delay or close every terminal overnight | Existing runs keep their delay. Catch up on restart. Verify disabled archiving and independent retention. |
 | Two old sessions both contain run #1 and linked retries | New IDs are unique. Counts and log ownership survive restart. A forced migration failure leaves the old history readable. |
