@@ -52,7 +52,7 @@ func TestRecoverInterruptedWork(t *testing.T) {
 	}
 	c.Tick(time.Now().Add(365 * 24 * time.Hour))
 	a := c.Connect(nil)
-	if err = a.Attach(s.ID); err != nil {
+	if err = a.Attach(s.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	snap, err := a.Snapshot("")

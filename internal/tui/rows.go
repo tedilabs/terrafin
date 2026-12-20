@@ -116,6 +116,30 @@ func (m *model) workspaceRow(p project.Project, t tf.Target) row {
 		inventory: m.snap.Inventory[t.Root][t.Workspace], legacy: !m.snap.SupportsInventory}
 }
 
+// Use the shortest distinct suffix. Sessions opened in the same directory
+// share the label and remain distinguishable by session ID.
+func sessionLabels(items []core.Summary) map[string]string {
+	labels := make(map[string]string)
+	suffixes := make(map[string]int)
+	for _, item := range items {
+		if _, seen := labels[item.Root]; seen {
+			continue
+		}
+		labels[item.Root] = item.Root
+		for path := strings.TrimPrefix(item.Root, "/"); path != ""; {
+			suffixes[path]++
+			_, path, _ = strings.Cut(path, "/")
+		}
+	}
+	for root := range labels {
+		for path := strings.TrimPrefix(root, "/"); suffixes[path] == 1; {
+			labels[root] = path
+			_, path, _ = strings.Cut(path, "/")
+		}
+	}
+	return labels
+}
+
 func (m *model) rows(tree bool) []row {
 	s := &m.snap.Session
 	var rows []row
@@ -151,6 +175,7 @@ func (m *model) rows(tree bool) []row {
 	case runs:
 		return m.runRows()
 	case sessions:
+		labels := sessionLabels(m.recent)
 		for _, item := range m.recent {
 			status := "detached"
 			if item.Controlled {
@@ -158,11 +183,17 @@ func (m *model) rows(tree bool) []row {
 			}
 			if item.ID == s.ID {
 				status = "current"
+				if m.snap.ReadOnly {
+					status = "viewing"
+					if m.snap.ControlAvailable {
+						status = "available"
+					}
+				}
 			}
 			if item.Unresolved > 0 {
 				status = "check"
 			}
-			rows = append(rows, row{id: item.ID, kind: sessions, name: filepath.Base(item.Root), status: status, summary: item})
+			rows = append(rows, row{id: item.ID, kind: sessions, name: labels[item.Root], status: status, summary: item})
 		}
 	}
 	if m.filter != "" {
@@ -175,7 +206,7 @@ func (m *model) rows(tree bool) []row {
 			case workspaces:
 				text = r.target.Workspace + " " + r.target.ServerName
 			case sessions:
-				text += " " + shortID(r.id) + " " + r.status
+				text = r.summary.Root + " " + r.id + " " + r.status
 			}
 			return !strings.Contains(strings.ToLower(text), query)
 		})

@@ -18,8 +18,11 @@ and Linux. A daemon per OS user coordinates all sessions.
   terminal, standard streams and process group. Refuse unsafe socket paths
   and incompatible protocol versions.
 - Start a new session unless the user opens the resume picker. One terminal
-  controls a session. Concurrent viewers are read-only. Other sessions
-  operate independently.
+  controls a session. Concurrent viewers stay read-only until they explicitly
+  claim a vacant controller role for their attached session. The core checks
+  vacancy and grants control under the same lock. Clear prior inspection
+  records on transfer. The new controller uses its own environment for new
+  requests. Other sessions operate independently.
 - Continue submitted jobs and logging after disconnect. Pending reviews
   never approve themselves. The daemon may exit when no clients, pending
   jobs or valid plans remain.
