@@ -43,6 +43,12 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("Esc", "Return to the list")
 		add("2", "Restore the previous list selection for actions")
 		add("Ctrl+L", "Reload workspaces for this project")
+	case m.view != runs && m.snap.Catalog.Root == "":
+		if m.snap.Total == 0 {
+			add("q", "Run terrafin -a to scan a repository")
+		} else {
+			add(":runs", "Choose a run and use Ctrl+L to load its project")
+		}
 	case m.view == modules:
 		if m.modules.choosing {
 			add("Enter", "Choose a project or directory")
@@ -73,6 +79,9 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("Shift+P", "Projects")
 		add("Shift+W", "Workspaces")
 	case m.view == runs:
+		if m.snap.Catalog.Root == "" && m.snap.Total == 0 {
+			add("q", "Run terrafin -a to scan a repository")
+		}
 		if m.timeline {
 			title = "Runs · Timeline"
 		}
@@ -151,6 +160,10 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("s / Ctrl+L", "Reload state")
 		add("Esc", "Clear selection or return to Workspaces")
 	case browse && (blocked || !hasRow):
+		p, _ := m.snap.Project(m.root)
+		if r.project.MissingConfig() || m.view == workspaces && p.MissingConfig() {
+			add("q", "Run terrafin -a to scan a repository")
+		}
 		if blocked {
 			add("Ctrl+R", "Rescan after correcting the project")
 		} else if m.view == workspaces {
@@ -193,6 +206,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("/", "Filter the list")
 	}
 	add(":runs", "Follow runs and logs")
+	add(":runs #12", "Go directly to run 12")
 	add(":modules", "Browse module versions and consumers")
 	add(":projects", "Browse Terraform roots")
 	add(":workspaces", "Open the workspace list")

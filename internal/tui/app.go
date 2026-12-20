@@ -373,7 +373,9 @@ func (m *model) load(root string) {
 		return
 	}
 	if p.Problem != "" {
-		m.notice("Fix the configuration, then press Ctrl+R to rescan")
+		if !p.MissingConfig() {
+			m.notice("Fix the configuration, then press Ctrl+R to rescan")
+		}
 		return
 	}
 	m.loading[root] = true
@@ -393,6 +395,10 @@ func (m *model) load(root string) {
 }
 
 func (m *model) rescan() {
+	if m.snap.Catalog.Root == "" {
+		m.notice(m.resumeHint())
+		return
+	}
 	if m.scan {
 		return
 	}

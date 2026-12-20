@@ -76,7 +76,8 @@ on the right. Press `?` for shortcuts, `:` for views, `1` for the explorer and
 in any combination. Press `w` for recent activity and `x` to select actions.
 For example, `6` then `9` finds archived failures. Press `0` to reset the
 quick filters while keeping your literal `/` search and sort order.
-Use `f` for the next failure and `>` for the latest retry.
+Type `:runs #6` to go straight to an ID, even in the archive. Use `f` for
+the next failure. Follow a retry or apply with `>` and go back with `<`.
 See the [terminal guide](docs/tui.md) for approvals, cancellation and recovery.
 
 Use [`:modules`](docs/tui.md#browse-modules) across the checkout or press

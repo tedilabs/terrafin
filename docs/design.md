@@ -125,7 +125,10 @@ Changes to its contents after submission invalidate the original input digest.
 
 Show the managed resource count and state serial alongside each loaded
 workspace. A pending or unavailable count must look different from a verified
-zero. Keep state freshness separate from the latest run result. Reuse
+zero. Keep state freshness separate from the latest run result. When a new
+plan finishes, show its outcome alongside a link to any earlier pending
+review. A warning about different snapshots is advisory. Verify live inputs
+before accepting the batch. Reuse
 [validated state metadata](adr/0007-state-cache.md) across terminals and
 request the OS key only when inspecting resource details.
 
@@ -135,8 +138,10 @@ request the OS key only when inspecting resource details.
 declare a dependency before a version change. Group direct calls by source
 and declared version. Show the calling projects, aliases and every workspace
 in those projects. Scope the result to the current checkout, a directory
-subtree or an exact project. Keep partial counts visible while remote names
-are unknown. [ADR 0010](adr/0010-module-inventory.md) defines consumer identity.
+subtree or an exact project. Preview the destination of `:workspaces` and
+honor an explicit project scope. If a broader scope excludes the prior
+project, ask the user to select a project before loading any workspace.
+Keep partial counts visible while remote names are unknown. [ADR 0010](adr/0010-module-inventory.md) defines consumer identity.
 
 ## Configuration
 
@@ -212,8 +217,9 @@ terminal or remembering a session ID.
   as usual. Opening Runs never scans other checkouts.
 - `terrafin --resume` opens Runs directly, even in an empty directory. It
   skips project discovery. The command bar offers `:runs` for both current
-  and archived work. The old `:sessions` alias still opens Runs but stays
-  out of completion.
+  and archived work. `:runs #12` selects a retained ID across filters,
+  groups and archive pages. The old `:sessions` alias still opens Runs but
+  stays out of completion.
 - `q` detaches this TUI. Submitted work continues. Filters, cursors,
   marks and unfinished confirmations belong to the terminal that opened them.
 
@@ -258,7 +264,8 @@ project available. See [recovery](architecture.md#cancellation-and-interrupted-w
 
 ### Quick Filter in Runs
 
-Place a **Quick Filter** row directly below the screen header in `:runs`.
+Place a **Quick Filter** row directly below the screen header while the
+Runs list has focus. Give the log or explorer those rows when focused.
 Each terminal opens on **OPEN**. Keep four independent groups in the table
 and timeline. A run must match every group. Within a multi-select group,
 any selected value matches. An empty group places no restriction.

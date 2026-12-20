@@ -266,7 +266,7 @@ func TestRetryLinksSurviveFiltersAndGroups(t *testing.T) {
 		t.Fatal("lost original failure")
 	}
 	typeText(m, "ka")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "Project inputs differ from #5") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "#5 used different inputs") {
 		t.Fatal(v)
 	}
 	press(m, tcell.KeyEsc)

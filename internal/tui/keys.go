@@ -94,6 +94,19 @@ func (m *model) matches(value string) []string {
 	return result
 }
 
+func runLookup(value string) (int, bool) {
+	cmd, arg, ok := strings.Cut(value, " ")
+	if !ok || !strings.EqualFold(cmd, runs) {
+		return 0, false
+	}
+	digits, ok := strings.CutPrefix(strings.TrimSpace(arg), "#")
+	n, err := strconv.Atoi(digits)
+	if !ok || err != nil || n < 1 || strconv.Itoa(n) != digits {
+		return 0, true
+	}
+	return n, true
+}
+
 func parallelLimit(value string) (int, bool) {
 	cmd, arg, _ := strings.Cut(value, " ")
 	if !strings.EqualFold(cmd, "parallel") {
@@ -145,6 +158,13 @@ func (m *model) edit(e *tcell.EventKey) {
 		return
 	case tcell.KeyEnter:
 		if i.prefix == ':' {
+			if id, ok := runLookup(i.value); ok {
+				if id > 0 {
+					m.input = nil
+					m.findRun(id)
+				}
+				return
+			}
 			if n, ok := parallelLimit(i.value); ok && strings.Contains(i.value, " ") {
 				if n > 0 {
 					m.input = nil
@@ -178,7 +198,14 @@ func (m *model) edit(e *tcell.EventKey) {
 				m.targetAction(choices[0])
 				return
 			}
-			if choices[0] == m.view && (m.view == projects || m.view == workspaces && m.focus != explorer) {
+			if choices[0] == workspaces && m.view == modules && m.focus != explorer && len(m.snap.Catalog.Projects) > 0 {
+				if p, ok := m.moduleWorkspaceProject(); ok {
+					m.open(p)
+				} else {
+					m.switchTo(projects)
+					m.notice("Choose a project · Enter Workspaces")
+				}
+			} else if choices[0] == m.view && (m.view == projects || m.view == workspaces && m.focus != explorer) {
 				m.setFocus(list)
 			} else {
 				m.switchTo(choices[0])
@@ -681,8 +708,43 @@ func (m *model) followAttempt(ch rune) {
 	m.goToRun(id)
 }
 
+// Check IDs outside the current page before leaving the user's selection.
+func (m *model) findRun(id int) {
+	if m.snap.Run(id) != nil {
+		m.goToRun(id)
+		return
+	}
+	wait := m.progress(fmt.Sprintf("Finding run #%d", id))
+	query := m.archiveQuery()
+	query.Focus = id
+	m.send(d.Request{Op: d.Snapshot, Archive: query}, func(out d.Response, err error) {
+		if m.dialog != wait {
+			return
+		}
+		m.dialog = wait.parent
+		if err != nil {
+			m.warn(err)
+			return
+		}
+		if out.Snapshot.Run(id) == nil {
+			m.notice(fmt.Sprintf("Run #%d not found", id))
+			return
+		}
+		m.setSnapshot(out.Snapshot)
+		m.goToRun(id)
+	})
+}
+
 func (m *model) goToRun(id int) {
 	m.jumpRun = id
+	if m.view != runs {
+		// Select before the next key, even if a poll is still in flight.
+		m.filter = ""
+		m.showJump()
+		m.switchTo(runs)
+		return
+	}
+	m.setFocus(list)
 	if m.snap.Run(id) != nil {
 		m.showJump()
 		m.readLog()

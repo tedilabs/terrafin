@@ -74,7 +74,8 @@ func (m *model) projectRow(p project.Project) row {
 }
 
 // Index once per snapshot for both the explorer and workspace list.
-// A pending decision or active run takes priority over a later read.
+// Preserve recovery and active work. A completed state read must not
+// hide a pending decision, but a later plan must show its own outcome.
 func (m *model) workspaceRun(key string) *core.Run {
 	if m.workspaceRuns == nil && len(m.snap.Runs) != 0 {
 		m.workspaceRuns = map[string]*core.Run{}
@@ -85,9 +86,15 @@ func (m *model) workspaceRun(key string) *core.Run {
 			}
 			k := r.Job.Target.Key
 			prev := m.workspaceRuns[k]
-			if prev == nil || !prev.NeedsAttention() || r.NeedsAttention() {
-				m.workspaceRuns[k] = r
+			if prev != nil && !r.Unresolved {
+				if prev.Unresolved || prev.Status.Active() && !r.Status.Active() {
+					continue
+				}
+				if prev.Status == core.Pending && r.Action == tf.State && !r.Status.Active() {
+					continue
+				}
 			}
+			m.workspaceRuns[k] = r
 		}
 	}
 	return m.workspaceRuns[key]

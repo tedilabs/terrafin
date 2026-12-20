@@ -194,7 +194,7 @@ func TestRejectedBatchRestoresReviewWithInputWarning(t *testing.T) {
 	press(m, tcell.KeyTab)
 	for _, w := range []int{48, 96} {
 		v := render(t, m, w, 16)
-		if !strings.Contains(v, "#1") || !strings.Contains(v, "inputs differ from #2") {
+		if !strings.Contains(v, "#1") || !strings.Contains(v, "#2 used different inputs") {
 			t.Fatal(v)
 		}
 	}

@@ -306,3 +306,124 @@ func TestWorkspaceRunIndexUpdatesWithNewSnapshot(t *testing.T) {
 		t.Fatal("outdated action")
 	}
 }
+
+func TestWorkspaceReportsNewResultsAlongsideOlderReviews(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	job := m.snap.Run(2).Job
+	m.cursor[workspaces] = "dev"
+	for _, status := range []core.Status{core.Clean, core.Failed} {
+		s := m.snap
+		s.Runs = append(s.Runs[:2], core.Run{ID: 3, Job: job, Status: status, Action: tf.Plan})
+		m.setSnapshot(s)
+		r, _ := m.current(false)
+		if r.run == nil || r.run.ID != 3 || r.status != string(status) || m.match(job) != 0 {
+			t.Fatal(status, r)
+		}
+		v := render(t, m, 118, 26)
+		for _, want := range []string{"Run #3", "Older review", "#2", ":runs", string(status)} {
+			if !strings.Contains(v, want) {
+				t.Fatal(want, v)
+			}
+		}
+		for _, r := range m.rows(true) {
+			if r.kind == workspaces && r.target == job.Target && r.status != string(status) {
+				t.Fatal("explorer hid latest result", status)
+			}
+		}
+	}
+	s := m.snap
+	s.Runs[1].Unresolved = true
+	m.setSnapshot(s)
+	if got := m.workspaceRun(job.Target.Key); got.ID != 2 {
+		t.Fatal("hid recovery", got)
+	}
+}
+
+func TestRunNumberCommandRevealsOnlyTheRequestedAttempt(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	m.timeline, m.runGroup = true, 15
+	m.filters.Issues = true
+	typeText(m, ":runs #2")
+	if v := render(t, m, 38, 9); !strings.Contains(v, "Enter Open #2") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEnter)
+	if m.view != runs || m.cursor[runs] != "2" || m.runGroup != 1 || m.filters.Issues || m.focus != list {
+		t.Fatal(m.view, m.cursor, m.runGroup, m.filters)
+	}
+	typeText(m, "8/dev")
+	press(m, tcell.KeyEnter)
+	typeText(m, "3:runs #2")
+	press(m, tcell.KeyEnter)
+	if !m.filters.Review || m.filter != "dev" || m.focus != list || m.cursor[runs] != "2" {
+		t.Fatal("discarded a matching filter")
+	}
+	typeText(m, ":runs #4")
+	press(m, tcell.KeyEnter)
+	if m.cursor[runs] != "2" || !strings.Contains(m.banner, "#4") {
+		t.Fatal("missing run changed the selection", m.banner)
+	}
+	for _, cmd := range []string{":runs #0", ":runs #-1", ":runs #2x", ":runs #", ":runs #99999999999999999999"} {
+		typeText(m, cmd)
+		press(m, tcell.KeyEnter)
+		if m.input == nil || m.cursor[runs] != "2" {
+			t.Fatal(cmd)
+		}
+		press(m, tcell.KeyEsc)
+	}
+}
+
+func TestRunNumberCommandSelectsBeforeNextKey(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	m.cursor[runs] = "1"
+	m.timeline, m.runGroup, m.polling = true, 9, true
+	typeText(m, ":runs #2")
+	press(m, tcell.KeyEnter)
+	typeText(m, "c")
+	if m.dialog == nil || m.dialog.cancelRun == nil || m.dialog.cancelRun.ID != 2 {
+		t.Fatal("next key did not refer to the requested run")
+	}
+}
+
+func TestRunNumberCommandLooksBeyondTheArchivePage(t *testing.T) {
+	m := sample()
+	m.snap.Total = 380
+	archived := core.Run{ID: 17, Group: 12, Status: core.Clean, Archived: m.now, Action: tf.Plan,
+		Job: tf.Job{Target: m.snap.Workspaces[m.root][1], Action: tf.Plan}}
+	var finish func(d.Response, error)
+	base := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.Snapshot && m.view == workspaces {
+			if req.Archive.Focus != archived.ID {
+				t.Fatal("lookup omitted the requested ID")
+			}
+			finish = reply
+			return
+		}
+		base(req, reply)
+	}
+	page := m.snap
+	page.Runs = []core.Run{archived}
+	page.Revision.Archive.Focus = archived.ID
+	for _, cancel := range []bool{true, false} {
+		typeText(m, ":runs #17")
+		press(m, tcell.KeyEnter)
+		if finish == nil || m.view != workspaces {
+			t.Fatal("changed views before the lookup finished")
+		}
+		if cancel {
+			press(m, tcell.KeyEsc)
+		}
+		finish(d.Response{Snapshot: page}, nil)
+		if cancel && (m.view != workspaces || m.dialog != nil) {
+			t.Fatal("canceled lookup changed view")
+		}
+	}
+	typeText(m, "c")
+	if m.view != runs || m.quick != allRuns || m.cursor[runs] != "17" || m.dialog != nil || !strings.Contains(m.banner, "read-only") {
+		t.Fatal(m.view, m.cursor, m.banner)
+	}
+}

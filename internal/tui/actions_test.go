@@ -488,3 +488,25 @@ func TestSinglePlanReviewLabel(t *testing.T) {
 		t.Fatal("expected a single target")
 	}
 }
+
+func TestPlanScopeReportsDifferentSavedInputsWithoutConsumingThePlan(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	one, two := m.snap.Run(1), m.snap.Run(2)
+	one.Job.SourceHash, two.Job.SourceHash = "old-digest", "new-digest"
+	m.plan([]tf.Job{one.Job, two.Job}, true, true)
+	v := render(t, m, 80, 24)
+	for _, text := range []string{"2 saved", "saved #1", "#2 used different inputs", "Review plans"} {
+		if !strings.Contains(v, text) {
+			t.Fatal(text, v)
+		}
+	}
+	if strings.Contains(v, "replan before applying") || strings.Contains(v, "digest") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if m.dialog.review == nil || m.dialog.review.items[0].id != one.ID || !m.ready(&m.dialog.review.items[0]) {
+		t.Fatal("historical differences must not invalidate or replace the plan")
+	}
+}

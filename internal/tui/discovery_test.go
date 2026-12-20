@@ -85,3 +85,50 @@ func TestDiscoveryRecoveryHints(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyResumeOffersReachableFirstStep(t *testing.T) {
+	for _, view := range []string{runs, projects, workspaces, modules} {
+		m := sample()
+		m.snap.Catalog, m.snap.Workspaces = project.Catalog{}, nil
+		m.view, m.root = view, ""
+		m.modules = &modulePage{}
+		for _, w := range []int{38, 80} {
+			v := render(t, m, w, 9)
+			if !strings.Contains(v, "terrafin -a") || strings.Contains(v, "Ctrl+R") || strings.Contains(v, "Ctrl+L") || strings.Contains(v, "Consumers") {
+				t.Fatal(v)
+			}
+		}
+		press(m, tcell.KeyCtrlR)
+		if !strings.Contains(m.banner, "terrafin -a") {
+			t.Fatal(m.banner)
+		}
+		m.snap.Total = 2
+		m.banner = ""
+		if view != runs {
+			if v := render(t, m, 38, 9); !strings.Contains(v, ":runs") || !strings.Contains(v, "Ctrl+L") || strings.Contains(v, "Rescan") {
+				t.Fatal(v)
+			}
+		}
+	}
+}
+
+func TestMissingConfigurationSuggestsScanWithoutAutomaticDiscovery(t *testing.T) {
+	m := sample()
+	dir := t.TempDir()
+	catalog, err := project.Scan(t.Context(), dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.snap.Catalog, m.root = catalog, dir
+	m.load(dir)
+	for _, w := range []int{38, 80} {
+		v := render(t, m, w, 9)
+		if !strings.Contains(v, "terrafin -a") || strings.Contains(v, "Fix the configuration") {
+			t.Fatal(v)
+		}
+	}
+	typeText(m, "?")
+	if v := render(t, m, 38, 9); !strings.Contains(v, "terrafin -a") {
+		t.Fatal(v)
+	}
+}
