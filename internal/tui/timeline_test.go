@@ -374,3 +374,85 @@ func TestTimelineCancelUsesSelectedLane(t *testing.T) {
 		t.Fatalf("canceled #%d", canceled)
 	}
 }
+
+func TestTimelineFitsConcurrentLanesBeforeOpeningLogs(t *testing.T) {
+	m := parallelSample()
+	for id := 6; id <= 9; id++ {
+		r := m.snap.Runs[1]
+		r.ID = id
+		m.snap.Runs = append(m.snap.Runs, r)
+	}
+	typeText(m, "t")
+	press(m, tcell.KeyEnd)
+	for _, h := range []int{17, 18, 19, 20, 21, 22, 23, 24} {
+		v := render(t, m, 72, h)
+		if m.page < 6 || m.page < 8 && !strings.Contains(v, "of 8") || !strings.Contains(v, "#9") {
+			t.Fatalf("height %d gave %d lanes\n%s", h, m.page, v)
+		}
+	}
+	render(t, m, 72, 18)
+	typeText(m, "3")
+	if v := render(t, m, 72, 18); !strings.Contains(v, "Log  #9") {
+		t.Fatal(v)
+	}
+}
+
+func TestCompactTimelineIdentifiesSelectedActionAndTarget(t *testing.T) {
+	m := parallelSample()
+	r := m.snap.Run(5)
+	r.Commit, r.Action, r.Parent = true, tf.Apply, 1
+	r.Job.Target.Workspace = "pre-production-eu-north"
+	m.cursor[runs] = "5"
+	typeText(m, "t*")
+	for _, w := range []int{38, 48, 54, 72} {
+		got := render(t, m, w, 14)
+		if !strings.Contains(got, "#5 G5 apply") {
+			t.Fatal(got)
+		}
+	}
+	if got := render(t, m, 38, 9); !strings.Contains(got, "#5 G5 apply") {
+		t.Fatal(got)
+	}
+	typeText(m, "3")
+	for _, w := range []int{38, 48} {
+		got := render(t, m, w, 9)
+		if !strings.Contains(got, "#5") || !strings.Contains(got, "north") {
+			t.Fatal(got)
+		}
+	}
+	r.Job.Target.Workspace = "prod"
+	m.setSnapshot(m.snap)
+	if got := render(t, m, 48, 18); !strings.Contains(got, "network/prod") {
+		t.Fatal(got)
+	}
+}
+
+func TestReviewShortcutCountsOnlyVisibleGroup(t *testing.T) {
+	m := parallelSample()
+	m.cursor[runs] = "5"
+	typeText(m, "t")
+	if v := render(t, m, 120, 24); strings.Contains(v, "8 Reviews") {
+		t.Fatal("a different group's review was offered")
+	}
+	typeText(m, "*")
+	if v := render(t, m, 120, 24); !strings.Contains(v, "8 Reviews (1)") {
+		t.Fatal(v)
+	}
+	typeText(m, "8")
+	if rows := m.runRows(); len(rows) != 1 || rows[0].id != "1" {
+		t.Fatal("count disagrees with review filter")
+	}
+}
+
+func TestTimelineNeverCutsAStatusCountInHalf(t *testing.T) {
+	m := parallelSample()
+	typeText(m, "t")
+	for _, w := range []int{38, 41, 48, 53, 62, 66, 73} {
+		v := render(t, m, w, 14)
+		for _, line := range strings.Split(v, "\n") {
+			if strings.Contains(line, "Peak") && (strings.Contains(line, "…") || !strings.Contains(line, "2 run")) {
+				t.Fatal(line)
+			}
+		}
+	}
+}

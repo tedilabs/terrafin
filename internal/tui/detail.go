@@ -415,8 +415,8 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			}
 			if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" && m.filters == (core.RunFilter{}) {
 				n := 0
-				for i := range m.snap.Runs {
-					if m.snap.Runs[i].Status == core.Pending {
+				for _, visible := range m.runRows() {
+					if visible.run.Status == core.Pending {
 						n++
 					}
 				}

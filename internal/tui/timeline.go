@@ -130,13 +130,19 @@ func (c canvas) timelineCounts(rows []row, end int) {
 	x := 3
 	for _, status := range []string{"check", "failed", "running", "queued", "canceling", "review", "succeeded", "clean", "canceled", "used", "expired", "stale", "interrupted"} {
 		if n := counts[status]; n > 0 {
-			if x > 3 {
-				x = c.put(x, 2, end-x, " · ", muted)
+			label := fmt.Sprintf("%d %s", n, status)
+			if status == "running" && counts["queued"] > 0 && width(fmt.Sprintf("%s · %d queued", label, counts["queued"])) > end-x {
+				label = fmt.Sprintf("%d run", n)
 			}
-			x = c.put(x, 2, end-x, fmt.Sprintf("%d %s", n, status), color(status))
-			if x >= end {
+			sep := ""
+			if x > 3 {
+				sep = " · "
+			}
+			if width(sep+label) > end-x {
 				return
 			}
+			x = c.put(x, 2, end-x, sep, muted)
+			x = c.put(x, 2, end-x, label, color(status))
 		}
 	}
 }
@@ -281,6 +287,10 @@ func laneLabels(rows []row, n int, shared bool) func(row) string {
 	}
 }
 
+func laneIdentity(run *core.Run) string {
+	return fmt.Sprintf("#%d G%d %s", run.ID, run.Group, run.Action)
+}
+
 func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 	axis := timeAxis(rows, m.now)
 	w := c.w - 2
@@ -290,27 +300,33 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 	}
 	start := window(idx, len(rows), height)
 	stop := min(start+height, len(rows))
-	if mid >= 8 {
+	project, action := sharedLabels(rows)
+	if mid >= 8 || mid == c.h-2 {
+		y := mid - 1
+		if mid < 8 {
+			y = mid // borrow the bottom border when only two or three lanes fit
+		}
 		space := w - 4
 		if len(rows) > height {
-			label := fmt.Sprintf("%d–%d of %d", start+1, stop, len(rows))
-			c.put(w-width(label)-1, mid-1, width(label), label, muted)
-			space -= width(label) + 2
+			label := fmt.Sprintf(" %d–%d of %d ", start+1, stop, len(rows))
+			c.put(w-width(label), y, width(label), label, muted)
+			space -= width(label)
 		}
 		caption := "· wait   ━ execute"
-		if space >= 47 {
+		if (w < 46 || w < 71 && (m.runGroup == 0 || action == "")) && idx >= 0 {
+			caption = laneIdentity(rows[idx].run)
+		} else if space >= 47 {
 			caption = "Started " + axis.origin.Local().Format("15:04:05") + "    " + caption
 		}
-		c.put(3, mid-1, space, caption, muted)
+		c.put(2, y, space+2, " "+caption+" ", muted)
 	}
 	peak := fmt.Sprintf("%s · Peak %d", timelineTime(axis.span), m.runList.peak)
 	c.timelineCounts(rows, w-width(peak)-2)
 	c.put(w-width(peak)-1, 2, width(peak), peak, sky.Bold(true))
 	var cols []column
-	if w >= 48 {
+	if w >= 46 {
 		cols = append(cols, column{"RUN", 6, func(r row) string { return "#" + r.id }})
 	}
-	project, action := sharedLabels(rows)
 	target := min(30, max(10, w/4))
 	header := "TARGET"
 	if project != "" {

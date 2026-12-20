@@ -374,6 +374,14 @@ once across all runs matching the group and filter. When some rows are
 off screen, the legend shows the visible range, such as `1–10 of 13`.
 A review stops the clock when the plan ends.
 
+On short screens, the timeline keeps the available height until a split
+can show six lanes or the whole group. Press `3` at any time to read the
+selected log. When narrow columns cannot show all actions, the legend
+identifies the selected run, group and action together, for example
+`#11 G9 apply`. On the smallest screens, look for that label above the
+compact table. The `8 Reviews` hint counts pending runs in the current
+scope. Press `*` for all matching groups.
+
 ![Parallel applies on a shared clock with two active workers. Stage and test are running while west waits.](images/timeline.png)
 
 In this six-workspace example, `stage` waited 4.1 seconds for a slot.

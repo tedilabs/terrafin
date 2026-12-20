@@ -83,11 +83,29 @@ func (m *model) logPreview(r row, w int) (string, []string) {
 	if retry := m.retryLabel(run.ID); retry != "" {
 		suffix += "  ·  " + retry
 	}
-	if !m.follow && len(m.events) > m.pausedAt {
-		prefix = fmt.Sprintf("%d new · End follow  /  ", len(m.events)-m.pausedAt) + prefix
+	newEvents := len(m.events) - m.pausedAt
+	if !m.follow && newEvents > 0 {
+		prefix = fmt.Sprintf("%d new · End follow  /  ", newEvents) + prefix
 	}
 	if m.logFilter != "" {
 		prefix = "/" + m.logFilter + "  ·  " + prefix
+	}
+	// Drop lineage before squeezing the target out of a short log title.
+	room := w - 2 - min(20, width(r.name))
+	if width(prefix+suffix) > room {
+		suffix = ""
+	}
+	if width(prefix) > room {
+		prefix = fmt.Sprintf("#%d ", run.ID)
+		if !run.Open() {
+			prefix += "Archived "
+		}
+		if !m.follow && newEvents > 0 {
+			prefix += fmt.Sprintf("+%d ", newEvents)
+		}
+		if m.logFilter != "" {
+			prefix += clip("/"+m.logFilter, max(3, w-15-width(prefix))) + " "
+		}
 	}
 	title := prefix + runTarget(r, w-2-width(prefix+suffix)) + suffix
 	if m.logID != r.id {
