@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/tedilabs/terrafin/internal/core"
@@ -265,8 +264,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		in := m.input
 		c.fill(0, y, c.w, base.Background(surface))
 		x := c.put(1, y, 1, string(in.prefix), teal.Bold(true).Background(surface))
-		x = c.put(x, y, c.w-4, tail(in.value, c.w-4), bright.Background(surface))
-		c.ShowCursor(x, y+c.top)
+		x = in.caret.draw(c, x, y, c.w-3, in.value, true)
 		if len(in.marked) > 0 && !strings.EqualFold(in.previous, in.value) {
 			hint := "Enter clears " + countLabel(len(in.marked), "mark") + " · Esc restores"
 			c.put(x+3, y, c.w-x-4, hint, amber.Background(surface))
@@ -274,50 +272,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			c.put(x+3, y, c.w-x-4, "Ctrl+U Clear · Enter Keep · Esc Cancel", muted.Background(surface))
 		}
 		if in.prefix == ':' {
-			if n, ok := parallelLimit(in.value); ok {
-				current := m.snap.Settings.MaxParallel
-				action := "Type a positive integer"
-				switch {
-				case !strings.Contains(in.value, " "):
-					action = "Enter Edit · Esc Cancel"
-				case n > current:
-					action = "Enter reviews a higher shared limit"
-				case n > 0 && n < current:
-					action = "Enter reviews a lower shared limit"
-				case n == current:
-					action = "Unchanged · Enter Close"
-				}
-				hint := fmt.Sprintf("Current %d · %s", current, action)
-				c.put(x+3, y, c.w-x-4, hint, muted.Background(surface))
-				return
-			}
-			options := m.matches(in.value)
-			if in.matches != nil {
-				options = in.matches
-			}
-			x += 3
-			if strings.EqualFold(in.value, "sessions") {
-				c.put(x, y, c.w-x-1, "Enter Open shared Runs", muted.Background(surface))
-				return
-			}
-			if len(options) == 0 {
-				c.put(x, y, c.w-x-1, "Unknown command", red.Background(surface))
-			}
-			if len(options) == 1 && strings.EqualFold(in.value, options[0]) {
-				hint := "Enter Open · Esc Cancel"
-				if slices.Contains(m.commands(), options[0]) {
-					hint = "Enter Review · Esc Cancel"
-				}
-				c.put(x, y, c.w-x-1, hint, muted.Background(surface))
-			} else {
-				for _, option := range options {
-					st := muted
-					if option == in.value {
-						st = teal.Bold(true)
-					}
-					x = c.put(x, y, c.w-x-1, option, st.Background(surface)) + 3
-				}
-			}
+			m.commandBar(c, x+3, y)
 		}
 		return
 	}

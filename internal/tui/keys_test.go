@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,5 +143,114 @@ func TestMaintenanceCommandsRequireAnExplicitListAndFullName(t *testing.T) {
 	press(m, tcell.KeyEnter)
 	if len(jobs) != 1 || jobs[0].Action != tf.Delete || jobs[0].Target.Workspace != "dev" {
 		t.Fatal(jobs)
+	}
+}
+
+func TestScopedCommandCompletion(t *testing.T) {
+	m := sample()
+	check := func(name string, want bool) {
+		t.Helper()
+		if got := slices.Contains(m.matches(""), name); got != want {
+			t.Errorf("expected %s available %t, got %v", name, want, m.matches(""))
+		}
+	}
+	check("unlock", false)
+	check("delete-workspace", false)
+	typeText(m, "j")
+	check("delete-workspace", true)
+	m.snap.Workspaces[m.root][1].Backend = "s3"
+	typeText(m, " j")
+	check("unlock", true)
+	typeText(m, " ")
+	check("unlock", false)
+	check("delete-workspace", false)
+	check("destroy-plan", true)
+	typeText(m, ":del")
+	if v := render(t, m, 64, 15); !strings.Contains(v, "one workspace") || strings.Contains(v, "Enter Review") {
+		t.Fatal(v)
+	}
+}
+
+func TestCommandsShowTheWholeActiveMatch(t *testing.T) {
+	m := sample()
+	typeText(m, "j:")
+	for _, w := range []int{38, 48, 80} {
+		v := render(t, m, w, 12)
+		if !strings.Contains(v, "Tab") || !strings.Contains(v, ":projects") {
+			t.Fatal(v)
+		}
+	}
+	press(m, tcell.KeyUp)
+	if m.input.value != "delete-workspace" {
+		t.Fatal(m.input.value)
+	}
+	v := render(t, m, 38, 9)
+	if !strings.Contains(v, "› :delete-workspace") || !strings.Contains(v, "dev") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyDown)
+	if m.input.value != "projects" {
+		t.Fatal("expected forward cycle")
+	}
+}
+
+func TestCompactLimitAndBindingCompletion(t *testing.T) {
+	m := sample()
+	typeText(m, ":pa")
+	press(m, tcell.KeyTab)
+	typeText(m, "-4")
+	if v := render(t, m, 38, 9); !strings.Contains(v, "Enter integer ≥1") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	m.view = stateView
+	m.state.resources = []tf.Resource{{Address: "terraform_data.bar"}, {Address: "terraform_data.baz"}}
+	press(m, tcell.KeyCtrlA)
+	typeText(m, ":f")
+	press(m, tcell.KeyTab)
+	if v := render(t, m, 48, 16); !strings.Contains(v, "Select one binding") || strings.Contains(v, "Enter Review") {
+		t.Fatal(v)
+	}
+}
+
+func TestEditQueriesAndAddressesByCharacter(t *testing.T) {
+	m := sample()
+	typeText(m, "/개발e\u0301X")
+	press(m, tcell.KeyLeft)
+	press(m, tcell.KeyBackspace2)
+	if m.filter != "개발X" {
+		t.Fatal("expected one grapheme removed", m.filter)
+	}
+	press(m, tcell.KeyDelete)
+	press(m, tcell.KeyHome)
+	press(m, tcell.KeyRight)
+	typeText(m, "인")
+	if m.filter != "개인발" {
+		t.Fatal(m.filter)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, ":parallel 120")
+	press(m, tcell.KeyLeft)
+	press(m, tcell.KeyDelete)
+	if m.input.value != "parallel 12" {
+		t.Fatal(m.input.value)
+	}
+	press(m, tcell.KeyCtrlW)
+	if m.input.value != "parallel " {
+		t.Fatal(m.input.value)
+	}
+	press(m, tcell.KeyEsc)
+	m.confirm("Move", "", "Preview", false, func(string) { t.Fatal("submitted") })
+	m.dialog.prompt = "Address"
+	typeText(m, "terraform_data.srever")
+	press(m, tcell.KeyHome)
+	for range len("terraform_data.s") {
+		press(m, tcell.KeyRight)
+	}
+	press(m, tcell.KeyDelete)
+	press(m, tcell.KeyRight)
+	typeText(m, "r")
+	if m.dialog.answer != "terraform_data.server" {
+		t.Fatal(m.dialog.answer)
 	}
 }

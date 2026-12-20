@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/tedilabs/terrafin/internal/core"
@@ -21,6 +20,7 @@ type dialog struct {
 	parent                   *dialog
 	offset, limit, page      int
 	challenge, answer        string
+	caret                    caret
 	prompt                   string
 	ownerCheck, checked      bool
 	error                    string
@@ -137,22 +137,8 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 		p.focused = false
 		return
 	}
-	if p.typing() {
-		switch k {
-		case tcell.KeyRune:
-			if unicode.IsPrint(ch) {
-				p.answer += string(ch)
-			}
-			return
-		case tcell.KeyCtrlU:
-			p.answer = ""
-			return
-		case tcell.KeyBackspace, tcell.KeyBackspace2:
-			if s := []rune(p.answer); len(s) > 0 {
-				p.answer = string(s[:len(s)-1])
-			}
-			return
-		}
+	if p.typing() && p.caret.edit(&p.answer, e) {
+		return
 	}
 	switch {
 	case k == tcell.KeyRune && ch == ' ' && p.inspect != nil:
@@ -217,10 +203,7 @@ func (m *model) drawDialog(c canvas) {
 	}
 	if label := p.label(); label != "" {
 		c.fill(3, bottom, c.w-6, base.Background(surface))
-		x := c.put(3, bottom, c.w-7, tail(p.answer, c.w-7), bright.Background(surface))
-		if p.typing() {
-			c.ShowCursor(x, bottom)
-		}
+		p.caret.draw(c, 3, bottom, c.w-6, p.answer, p.typing())
 		bottom--
 		lines := wrap(label, c.w-6)
 		for i, line := range lines {

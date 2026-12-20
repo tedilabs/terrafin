@@ -31,6 +31,15 @@ target of a Terraform shortcut.
   from the main view. Text fields accept `q` literally and `Ctrl+U` clears
   the input. Interrupting a run requires `c` and confirmation.
 
+## Alternatives
+
+Using one letter for every operation makes infrequent writes easy to
+trigger in the wrong panel. A flat, single-line completion list also hides
+the active choice on compact screens. Keep named operations discoverable
+with a scrolling menu that checks the selection before suggesting them.
+Inside command, filter and confirmation fields, reserve horizontal motion
+and `Ctrl+W` for text editing. Outside text fields the reload alias remains.
+
 ## Consequences
 
 The [migration table](../tui.md#commands-and-shortcut-changes) and contextual

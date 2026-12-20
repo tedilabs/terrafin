@@ -19,7 +19,6 @@ func (m *model) keyGuide() (string, []shortcut) {
 		if m.view == runs {
 			title = "Run log"
 			add("/", "Filter log entries in this run")
-			add("Ctrl+U", "Clear the query while typing")
 			add("↑ ↓", "Scroll and pause live updates")
 			add("End", "Follow new events")
 			add("Esc", "Clear the log filter, then return to the list")
@@ -130,8 +129,10 @@ func (m *model) keyGuide() (string, []shortcut) {
 		if len(m.state.resources) > 0 && !m.state.stale {
 			add("Enter", "Inspect instance attributes")
 			add("d", "Destroy targeted objects after review")
-			add(":forget", "Forget one binding and keep the object")
-			add("m", "Move one binding to a new address")
+			if len(m.selection()) == 1 {
+				add(":forget", "Forget one binding and keep the object")
+				add("m", "Move one binding to a new address")
+			}
 			add("e", "Replace selected instances after review")
 			add(":destroy-plan", "Destroy plan only for selected instances")
 			add("p", "Plan selected instances and dependencies")
@@ -192,7 +193,6 @@ func (m *model) keyGuide() (string, []shortcut) {
 	add("Ctrl+D/U", "Move half a page down or up")
 	add("Esc Ctrl+C", "Dismiss the innermost prompt or overlay")
 	if m.focus != preview && hasRow {
-		add("Ctrl+U", "Clear the query while typing")
 		add("↑ ↓  j k", "Move one row")
 		add("g End", "First or last row")
 	}
@@ -204,7 +204,11 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add(":fmt", "Format files in place")
 		add("v", "Validate an isolated copy")
 	}
-	add("q Ctrl+C", "Detach from the main view · terrafin --resume")
+	add("", "While typing")
+	add("← → Home End", "Move within text")
+	add("Ctrl+W", "Delete the previous word")
+	add("Ctrl+U", "Clear the field")
+	add("↑ ↓ Tab", "Cycle command completions")
 	if m.nerdFont {
 		add("", "Status bar")
 		add("\uf03a  \uf017  \uf06e", "Runs, queued, pending review")
@@ -214,6 +218,8 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("Σ  …  ○", "Runs, queued, pending review")
 		add("×  !  ●", "Failed, needs checking, running / limit")
 	}
+	add("", "Detach")
+	add("q Ctrl+C", "Leave the main view · terrafin --resume")
 	return title, items
 }
 

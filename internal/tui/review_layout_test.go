@@ -170,7 +170,7 @@ func TestChallengeKeepsDestructionVisible(t *testing.T) {
 	item := &p.review.items[0]
 	item.challenge, item.seen = "apply network/default", true
 	m.include(p, item)
-	for _, key := range []tcell.Key{tcell.KeyHome, tcell.KeyEnd} {
+	for _, key := range []tcell.Key{tcell.KeyPgUp, tcell.KeyPgDn} {
 		press(m, key)
 		v := render(t, m, 48, 14)
 		if !strings.Contains(v, "Destroy 2 · network/default") || !strings.Contains(v, "Type apply network/default") {
