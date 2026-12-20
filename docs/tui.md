@@ -206,8 +206,15 @@ The selected view, group and run survive a clean detach and resume.
 can compare and include individual targets. Retry and cancellation act
 on a single run in either view.
 
-- `/review` filters the list to pending work. Focus `3` to use `/` on the
-  selected run's log instead. Scroll up to pause following. `G` resumes.
+- `F` jumps to the next failed run or unresolved write in the selected
+  group. It wraps within matching rows in either view. Use `/failed` to
+  compare failures across the session table. Log entries for common
+  input errors give a fixed category and the source filename and line
+  when available. Values and raw diagnostics stay out of the log.
+- `/review` filters the list to pending work. Use `/` then `Ctrl+U` to
+  replace an existing filter. Focus `3` to use `/` on the selected run's
+  log. `Esc` clears the log filter first, then returns to the list.
+  Scroll up to pause following. `G` resumes.
   The explorer never limits the session's run list.
 - `c` discards a pending review, removes a queued job or requests
   cancellation of one running job. Verify the run ID in the prompt and

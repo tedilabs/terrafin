@@ -199,6 +199,61 @@ func TestDestructiveReviewRequiresChallengeAndStaysUnselected(t *testing.T) {
 	}
 }
 
+func TestJumpToFailuresInThisGroup(t *testing.T) {
+	m := sample()
+	m.view = runs
+	addPlans(m, tf.Plan, 4)
+	m.snap.Session.Runs[0].Status = core.Failed
+	m.snap.Session.Runs[1].Status = core.Failed
+	m.snap.Session.Runs[2].Status = core.Failed
+	m.snap.Session.Runs[2].Group = 3
+	m.cursor[runs] = "4"
+	typeText(m, "F")
+	if m.cursor[runs] != "2" || !strings.HasSuffix(m.logID, "/2") {
+		t.Fatal("did not skip unrelated failure")
+	}
+	typeText(m, "FtF")
+	if m.cursor[runs] != "2" || !m.timeline || m.runGroup != 1 {
+		t.Fatal("failure navigation changed timeline scope")
+	}
+	typeText(m, "/stage")
+	press(m, tcell.KeyEnter)
+	typeText(m, "F")
+	if m.cursor[runs] != "2" || len(m.runRows()) != 1 || m.filter != "stage" {
+		t.Fatal("hidden failure escaped filter")
+	}
+}
+
+func TestDistinctRunTargetsAndVisibleLogFilter(t *testing.T) {
+	m := sample()
+	m.view = runs
+	addPlans(m, tf.Plan, 2)
+	for i, region := range []string{"asia", "europe"} {
+		p := &m.snap.Session.Catalog.Projects[i]
+		p.Name = "operations-network-" + region
+		target := &m.snap.Session.Runs[i].Job.Target
+		target.Root, target.Workspace = p.Path, "production-payments-processing-long-name"
+	}
+	for _, w := range []int{80, 120} {
+		v := render(t, m, w, 24)
+		if !strings.Contains(v, "asia/") || !strings.Contains(v, "europe/") {
+			t.Fatal(v)
+		}
+	}
+	typeText(m, "t")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "asia/") || !strings.Contains(v, "europe/") {
+		t.Fatal(v)
+	}
+	typeText(m, "t")
+	m.readLog()
+	typeText(m, "3/failed")
+	press(m, tcell.KeyEnter)
+	v := render(t, m, 80, 24)
+	if !strings.Contains(v, "/failed") || !strings.Contains(v, "Esc Clear filter") {
+		t.Fatal(v)
+	}
+}
+
 func TestLogFilterDoesNotChangeRun(t *testing.T) {
 	m := sample()
 	addPlans(m, tf.Plan, 2)

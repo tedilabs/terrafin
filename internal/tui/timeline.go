@@ -266,7 +266,7 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 		target = min(target, longest+2)
 		cols = append(cols, column{"WORKSPACE", target, func(r row) string { return tail(r.target.Workspace, target-1) }})
 	} else {
-		cols = append(cols, column{"TARGET", target, func(r row) string { return tail(r.name, target-1) }})
+		cols = append(cols, column{"TARGET", target, func(r row) string { return runTarget(r, target-1) }})
 	}
 	if action == "" && w >= 71 {
 		cols = append(cols, column{"ACTION", 9, func(r row) string { return string(r.run.Action) }})

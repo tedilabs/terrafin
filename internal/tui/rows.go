@@ -23,6 +23,23 @@ type row struct {
 }
 
 func shortID(s string) string { return s[:min(len(s), 8)] }
+
+// A long workspace can occur in several projects. Keep both parts visible.
+func runTarget(r row, n int) string {
+	ws := r.target.Workspace
+	root, ok := strings.CutSuffix(r.name, "/"+ws)
+	if !ok || ws == "" || n < 10 || width(r.name) <= n {
+		return tail(r.name, n)
+	}
+	root = tail(root, max(7, n/3, n-1-width(ws)))
+	room := n - width(root) - 1
+	if width(ws) > room {
+		first, _ := cut(ws, room/2)
+		ws = first + tail(ws, room-width(first))
+	}
+	return root + "/" + ws
+}
+
 func name(p project.Project) string {
 	if p.Name == "." || p.Name == "" {
 		return filepath.Base(p.Path)
@@ -220,6 +237,20 @@ func (m *model) runRows() []row {
 		m.runList.peak = peakRuns(rows, m.now)
 	}
 	return rows
+}
+
+func (m *model) nextFailure() (row, bool) {
+	rows := m.runRows()
+	if len(rows) > 1 {
+		idx := m.index(rows, false)
+		for step := 1; step < len(rows); step++ {
+			r := rows[(idx+step)%len(rows)]
+			if r.run.Group == rows[idx].run.Group && (r.run.Status == core.Failed || r.run.Unresolved) {
+				return r, true
+			}
+		}
+	}
+	return row{}, false
 }
 
 func (m *model) cursorKey(tree bool) string {

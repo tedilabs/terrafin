@@ -236,6 +236,9 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		x := c.put(1, y, 1, string(in.prefix), teal.Bold(true).Background(surface))
 		x = c.put(x, y, c.w-4, tail(in.value, c.w-4), bright.Background(surface))
 		c.ShowCursor(x, y+c.top)
+		if in.prefix == '/' && in.previous != "" {
+			c.put(x+3, y, c.w-x-4, "Ctrl+U Clear · Enter Keep · Esc Cancel", muted.Background(surface))
+		}
 		if in.prefix == ':' {
 			if n, ok := parallelLimit(in.value); ok {
 				current := m.snap.Session.Settings.MaxParallel
@@ -294,6 +297,10 @@ func (m *model) footer(c canvas, r row, changed bool) {
 	}
 	if m.picker {
 		c.keys(1, y, c.w-2, "Enter", "Resume", "/", "Filter", "↑↓", "Move", "q", "Quit")
+		return
+	}
+	if m.focus == preview && m.view == runs && m.logFilter != "" {
+		c.keys(1, y, c.w-2, "Esc", "Clear filter", "/", "Edit filter", "↑↓", "Scroll", "G", "Follow")
 		return
 	}
 	if m.history != "" {
@@ -360,6 +367,9 @@ func (m *model) footer(c canvas, r row, changed bool) {
 				scope = "Group"
 			}
 			pairs = []string{"t", "Table", "[ ]", "Group", "*", scope, "3", "Log"}
+		}
+		if _, ok := m.nextFailure(); ok {
+			pairs = append(pairs, "F", "Next failure")
 		}
 		if r.kind == runs && !m.snap.ReadOnly {
 			switch {
