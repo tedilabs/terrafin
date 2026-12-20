@@ -227,6 +227,42 @@ func peakRuns(rows []row, now time.Time) int {
 	return peak
 }
 
+// If visible lanes collapse to the same label, show the part of the
+// workspace after their common prefix (e.g. shared-payments vs shared-api).
+func laneLabels(rows []row, n int, shared bool) func(row) string {
+	labels := make(map[int]string, len(rows))
+	common := make(map[string]string, len(rows))
+	for _, r := range rows {
+		ws := r.target.Workspace
+		label := runTarget(r, n)
+		if shared {
+			label = tail(ws, n)
+		}
+		labels[r.run.ID] = label
+		prefix, seen := common[label]
+		if !seen {
+			prefix = ws
+		}
+		for prefix != "" && !strings.HasPrefix(ws, prefix) {
+			last := strings.LastIndexAny(strings.TrimRight(prefix, "-_."), "-_.")
+			prefix = prefix[:last+1]
+		}
+		common[label] = prefix
+	}
+	return func(r row) string {
+		label := labels[r.run.ID]
+		ws := r.target.Workspace
+		if prefix := common[label]; prefix != "" && prefix != ws {
+			project := ""
+			if !shared {
+				project = label[:strings.LastIndexByte(label, '/')+1]
+			}
+			return project + "…" + clip(ws[len(prefix):], n-width(project)-1)
+		}
+		return label
+	}
+}
+
 func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 	axis := timeAxis(rows, m.now)
 	w := c.w - 2
@@ -258,16 +294,16 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 	}
 	project, action := sharedLabels(rows)
 	target := min(30, max(10, w/4))
+	header := "TARGET"
 	if project != "" {
 		longest := 10
 		for _, r := range rows {
 			longest = max(longest, width(r.target.Workspace))
 		}
 		target = min(target, longest+2)
-		cols = append(cols, column{"WORKSPACE", target, func(r row) string { return tail(r.target.Workspace, target-1) }})
-	} else {
-		cols = append(cols, column{"TARGET", target, func(r row) string { return runTarget(r, target-1) }})
+		header = "WORKSPACE"
 	}
+	cols = append(cols, column{header, target, laneLabels(rows[start:stop], target-1, project != "")})
 	if action == "" && w >= 71 {
 		cols = append(cols, column{"ACTION", 9, func(r row) string { return string(r.run.Action) }})
 	}

@@ -264,7 +264,7 @@ func (c *Core) cancelQueued(i int, reason string) {
 	c.tasks = slices.Delete(c.tasks, i, i+1)
 }
 
-func (a *Client) Cancel(id int) error {
+func (a *Client) Cancel(id int, expected Status) error {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -274,6 +274,11 @@ func (a *Client) Cancel(id int) error {
 	}
 	s := a.session
 	k := key{s.ID, id}
+	// Older clients omit the status. New confirmations cover exactly one
+	// operation: remove a queue entry, interrupt a process or discard a review.
+	if r := s.Run(id); expected != "" && (r == nil || r.Status != expected) {
+		return fmt.Errorf("run #%d changed. Check its status and confirm again", id)
+	}
 	if _, ok := c.reviews[k]; ok {
 		c.drop(k, Canceled, "Review discarded")
 		return c.failure

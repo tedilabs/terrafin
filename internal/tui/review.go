@@ -110,6 +110,25 @@ func (m *model) include(p *dialog, item *reviewItem) {
 	m.dialog.challenge = item.challenge
 }
 
+// A new submission pins the entire project, including sibling tfvars.
+// This compares snapshots. Commit still checks the live files.
+func (m *model) inputWarning(r *core.Run) string {
+	if r.Job.SourceHash == "" {
+		return ""
+	}
+	for i := len(m.snap.Session.Runs) - 1; i >= r.ID; i-- {
+		next := &m.snap.Session.Runs[i]
+		if next.Commit || next.Job.Target.Root != r.Job.Target.Root || next.Job.SourceHash == "" {
+			continue
+		}
+		if next.Job.SourceHash != r.Job.SourceHash {
+			return fmt.Sprintf("Project inputs differ from #%d · replan before applying", next.ID)
+		}
+		break
+	}
+	return ""
+}
+
 func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 	if !m.ready(item) {
 		if item.skip != "" {
@@ -137,7 +156,11 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 		item.seen = true
 		item.challenge = out.Details.Challenge
 		title := fmt.Sprintf("#%d  /  %s  /  %s", item.id, item.job.Action, m.label(item.job.Target))
-		m.message(title, m.target(item.job)+"\n\n"+strings.TrimSpace(out.Details.Body))
+		body := m.target(item.job) + "\n\n" + strings.TrimSpace(out.Details.Body)
+		if warning := m.inputWarning(r); warning != "" {
+			body = "Warning · " + warning + "\n\n" + body
+		}
+		m.message(title, body)
 		if r.Counts.RemovesBindings() || item.job.Action == tf.Destroy || item.job.Action == tf.Replace {
 			m.dialog.danger = true
 			m.dialog.warning = "Check deletions   " + r.Counts.String()
@@ -401,8 +424,12 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	case chosen.skip != "":
 		c.put(3, y+4, c.w-6, chosen.skip, red)
 	case ready:
-		c.put(3, y+4, 10, "This plan", muted)
-		c.changes(13, y+4, c.w-16, planImpact(run.Counts), ocean)
+		if warning := m.inputWarning(run); warning != "" {
+			c.put(3, y+4, c.w-6, warning, amber.Bold(true))
+		} else {
+			c.put(3, y+4, 10, "This plan", muted)
+			c.changes(13, y+4, c.w-16, planImpact(run.Counts), ocean)
+		}
 	case run != nil && run.Status == core.Pending:
 		c.put(3, y+4, c.w-6, "Plan unavailable · plan again", red)
 	case run != nil:

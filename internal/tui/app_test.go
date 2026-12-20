@@ -23,6 +23,7 @@ func sample() *model {
 	m.snap.SupportsInventory = true
 	m.snap.SupportsLiveLimit = true
 	m.snap.ChecksOutputs = true
+	m.snap.ChecksCancel = true
 	s := &m.snap.Session
 	s.Settings.MaxParallel = 10
 	s.ID = "abcd1234dead"

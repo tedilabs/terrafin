@@ -40,6 +40,7 @@ type Request struct {
 	All                    bool
 	Settings               config.Settings
 	Run                    int
+	ExpectedStatus         core.Status
 	After                  int64
 	Known                  core.Revision
 	Navigation             core.Navigation
@@ -124,7 +125,7 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 	case Approve:
 		out.IDs, err = a.Approve(r.Approval)
 	case Cancel:
-		err = a.Cancel(r.Run)
+		err = a.Cancel(r.Run, r.ExpectedStatus)
 	case Resolve:
 		err = a.Resolve(r.Run, r.Confirmation)
 	default:

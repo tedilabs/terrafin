@@ -458,17 +458,28 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 			}
 		}
 	case 'c':
-		if !r.Status.Active() && r.Status != core.Pending {
+		var title, body string
+		switch r.Status {
+		case core.Queued:
+			title, body = "Remove from queue", "Terraform has not started. Remove this attempt from the queue."
+		case core.Running:
+			title, body = "Interrupt run", "Wait for Terraform to exit. Changes already made may persist."
+		case core.Pending:
+			title, body = "Discard review", "The saved review will be removed."
+		case core.Canceling:
+			m.notice("Cancellation already requested · waiting for Terraform")
+			return true
+		default:
 			m.notice("This run has finished")
 			return true
 		}
-		title, body := "Cancel run", "A cancellation request will not roll back changes. Wait for Terraform to exit."
-		if r.Status == core.Pending {
-			title, body = "Discard review", "The saved review will be removed."
+		if !m.snap.ChecksCancel && r.Status.Active() {
+			title = "Cancel run"
+			body = "Older daemon · if status changes, cancellation may interrupt a running job or discard a finished review."
 		}
-		m.confirm(title, fmt.Sprintf("#%d  %s\n\n%s\n\n%s", r.ID, r.Action, m.target(r.Job), body), title, true, func(string) {
+		m.confirm(title, fmt.Sprintf("#%d  %s  ·  %s\n%s\n\n%s", r.ID, r.Action, r.Status, body, m.target(r.Job)), title, true, func(string) {
 			m.dialog = nil
-			m.send(d.Request{Op: d.Cancel, Run: r.ID}, func(_ d.Response, err error) {
+			m.send(d.Request{Op: d.Cancel, Run: r.ID, ExpectedStatus: r.Status}, func(_ d.Response, err error) {
 				if err != nil {
 					m.warn(err)
 					return
@@ -476,6 +487,7 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 				m.refresh()
 			})
 		})
+		m.dialog.cancelRun = r
 	case '!':
 		if !r.Unresolved {
 			m.notice("No recovery acknowledgement needed")
@@ -509,7 +521,21 @@ func (m *model) runAction(r *core.Run, ch rune) bool {
 			m.notice("Retry a failed or canceled run")
 			return true
 		}
-		m.confirm("Retry run", fmt.Sprintf("#%d  %s\n\n%s\n\nA new attempt will be recorded. Writes to state require a new review.", r.ID, r.Job.Action, m.target(r.Job)), "Retry", r.Job.Action.Project(), func(string) {
+		body := fmt.Sprintf("#%d  %s", r.ID, r.Job.Action)
+		if retry := m.runList.retries[r.ID]; retry != nil {
+			body += "  ·  Latest " + retryLabel(retry)
+		}
+		pending := 0
+		for _, run := range m.snap.Session.Runs {
+			if run.Status == core.Pending && !run.Job.Action.IsState() && run.Job.Target.Root == r.Job.Target.Root {
+				pending++
+			}
+		}
+		if pending > 0 {
+			body += "\nNote · editing any .tfvars here can invalidate " + countLabel(pending, "pending plan") + "."
+		}
+		body += "\n\n" + m.target(r.Job) + "\n\nA new attempt will be recorded. Writes to state require a new review."
+		m.confirm("Retry run", body, "Retry", r.Job.Action.Project(), func(string) {
 			m.submit(core.Batch{Confirmed: true, Retry: r.ID, Jobs: []tf.Job{r.Job}}, nil)
 		})
 	}
