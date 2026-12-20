@@ -19,16 +19,17 @@ type stateTable struct {
 	stale     bool
 }
 
+func (s *stateTable) invalidate() {
+	s.stale = true
+	s.resources = nil
+}
+
 func (m *model) stateAction(key string) bool {
 	if m.focus == list && m.view == stateView {
 		switch key {
-		case "p", "a", "e", "d", "m", "s", "forget", "destroy-plan":
+		case "p", "a", "e", "d", "m", "forget", "destroy-plan":
 		default:
 			return false
-		}
-		if key == "s" {
-			m.startState(tf.Job{Target: m.state.target, Action: tf.State})
-			return true
 		}
 		if m.state.stale {
 			m.notice("State changed · s to reload")
@@ -59,6 +60,7 @@ func (m *model) stateAction(key string) bool {
 					m.startState(j)
 				})
 				m.dialog.prompt = "Destination address"
+				m.dialog.source = j.Addresses[0]
 			}
 		default:
 			j.Action = actions[key]
@@ -137,13 +139,15 @@ func (m *model) watch(id int) {
 	p := m.progress(fmt.Sprintf("State  /  #%d", id))
 	p.monitor = id
 	p.body = "Waiting for Terraform…\n\nEsc returns to Runs without canceling."
+	if m.view == stateView {
+		p.body = "Reading state…\n\nEsc closes this dialog. The read continues in Runs."
+	}
 	m.observeState()
 }
 
 func (m *model) observeState() {
 	if m.state.run > 0 && !slices.Contains(m.snap.StateReads, m.state.run) {
-		m.state.stale = true
-		m.state.resources = nil
+		m.state.invalidate()
 	}
 	if p := m.dialog; p != nil && p.pending != 0 {
 		r := m.snap.Run(p.pending)
@@ -162,7 +166,10 @@ func (m *model) observeState() {
 	}
 	m.dialog = nil
 	if r.Status == core.Failed || r.Status == core.Interrupted || r.Status == core.Canceled {
-		m.message(fmt.Sprintf("%s · %s", r.Action, r.Status), m.target(r.Job)+"\n\n"+r.Result)
+		if m.view == stateView && r.Job.Action == tf.State {
+			m.state.invalidate()
+		}
+		m.message(fmt.Sprintf("%s · %s", r.Action, r.Status), r.Result+"\n\n"+m.target(r.Job))
 		return
 	}
 	if r.Commit {
@@ -198,6 +205,9 @@ func (m *model) inspectState(r *core.Run) {
 		}
 		m.dialog = nil
 		if err != nil {
+			if m.view == stateView && r.Job.Action == tf.State {
+				m.state.invalidate()
+			}
 			m.warn(err)
 			return
 		}
@@ -206,7 +216,16 @@ func (m *model) inspectState(r *core.Run) {
 		if j.Action == tf.State {
 			m.root = t.Root
 			m.cursor[workspaces] = t.Workspace
-			m.state = stateTable{target: t, run: r.ID, resources: out.Details.Resources, cache: r.StateCache}
+			next := stateTable{target: t, run: r.ID, resources: out.Details.Resources, cache: r.StateCache}
+			if m.view == stateView && m.state.target == t {
+				if len(m.marked) > 0 && (m.state.stale || !slices.Equal(m.state.resources, next.resources)) {
+					m.marked = nil
+					m.message("Selection cleared", "State changed while you were browsing. Check the new state and select instances again.")
+				}
+				m.state, m.scroll = next, 0
+				return
+			}
+			m.state = next
 			m.switchTo(stateView)
 			return
 		}
@@ -235,6 +254,9 @@ func (m *model) stateConfirmation(r *core.Run, info core.Details) {
 	p.challenge = info.Challenge
 	p.deadline = r.Expires
 	p.pending = r.ID
+	if (j.Action == tf.Move || j.Action == tf.Forget) && len(j.Addresses) == 1 {
+		p.source, p.destination = j.Addresses[0], j.Destination
+	}
 	if j.Action == tf.Unlock {
 		p.ownerCheck = true
 		p.warning = "A live writer can corrupt state"

@@ -582,3 +582,28 @@ func TestLockDiagnosticSurvivesInRunOnce(t *testing.T) {
 		t.Fatalf("lock diagnostic logged %d times", n)
 	}
 }
+
+func TestMoveEventsIncludeBothAddresses(t *testing.T) {
+	z := setup(t)
+	a := z.client("ONE", 1)
+	j := z.job(0, tf.Move)
+	j.Addresses, j.Destination = []string{"terraform_data.first"}, "terraform_data.second"
+	z.send(a, "preview", j)
+	z.next().done <- nil
+	z.wait(a, 1, Pending)
+	detail, err := a.Inspect(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Approve(t.Context(), Approval{Request: "commit", Confirmed: true, Items: []Choice{{ID: 1, Revision: detail.Revision}}}); err != nil {
+		t.Fatal(err)
+	}
+	z.next().done <- nil
+	z.wait(a, 2, Succeeded)
+	for _, id := range []int{1, 2} {
+		ev, err := a.Events(id, 0)
+		if err != nil || len(ev) == 0 || !strings.Contains(ev[0].Line, "terraform_data.first → terraform_data.second") {
+			t.Errorf("run #%d events %v, %v", id, ev, err)
+		}
+	}
+}

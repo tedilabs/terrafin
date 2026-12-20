@@ -207,3 +207,125 @@ func TestReviewReportedLockFromFailedRun(t *testing.T) {
 		t.Fatal("old lock offered for a changed target")
 	}
 }
+
+const east = `terraform_data.replica["east"]`
+const west = `terraform_data.replica["west"]`
+
+func stateSample() *model {
+	m := sample()
+	m.state = stateTable{run: 4, target: m.snap.Workspaces[m.root][2], resources: []tf.Resource{{Address: east, Details: "id 1"}, {Address: west, Details: "id 2"}}}
+	m.snap.StateReads = []int{4}
+	m.switchTo(stateView)
+	return m
+}
+
+func TestStateReloadProtectsMarkedInstances(t *testing.T) {
+	for _, scenario := range []string{"same", "filtered", "changed", "stale"} {
+		t.Run(scenario, func(t *testing.T) {
+			m := stateSample()
+			target := m.state.target
+			next := []tf.Resource{{Address: east, Details: "id 1"}, {Address: west, Details: "id 2"}}
+			typeText(m, "/replica")
+			press(m, tcell.KeyEnter)
+			typeText(m, " j")
+			if scenario == "changed" {
+				next[0].Details = "id 3"
+			}
+			if scenario == "stale" {
+				m.snap.StateReads = nil
+				m.observeState()
+			}
+			reads := 0
+			m.send = func(req d.Request, reply func(d.Response, error)) {
+				switch req.Op {
+				case d.Submit:
+					if len(req.Batch.Jobs) != 1 || req.Batch.Jobs[0].Action != tf.State || req.Batch.Jobs[0].Target != target {
+						t.Fatal(req)
+					}
+					reads++
+					m.snap.StateReads = append(m.snap.StateReads, 5)
+					m.snap.Runs = []core.Run{{ID: 5, Job: req.Batch.Jobs[0], Status: core.Succeeded}}
+					reply(d.Response{IDs: []int{5}}, nil)
+				case d.Inspect:
+					reply(d.Response{Details: core.Details{Resources: next}}, nil)
+				case d.Snapshot:
+					reply(d.Response{Snapshot: m.snap}, nil)
+				case d.Events:
+					reply(d.Response{}, nil)
+				default:
+					t.Fatal(req.Op)
+				}
+			}
+			if scenario == "filtered" {
+				typeText(m, "3")
+				press(m, tcell.KeyCtrlL)
+				typeText(m, "2")
+			} else {
+				typeText(m, "s")
+			}
+			m.refresh()
+			if reads != 1 || m.view != stateView || m.state.run != 5 || m.filter != "replica" {
+				t.Fatalf("reads %d, view %s, run %d, filter %q", reads, m.view, m.state.run, m.filter)
+			}
+			if scenario == "changed" || scenario == "stale" {
+				typeText(m, "m")
+				if len(m.marked) != 0 || m.dialog == nil || m.dialog.title != "Selection cleared" {
+					t.Fatal("changed state permitted a silent retarget")
+				}
+				return
+			}
+			typeText(m, "m")
+			if m.dialog == nil || !strings.Contains(m.dialog.body, east) || !strings.Contains(render(t, m, 48, 14), "From  "+east) {
+				t.Fatal("move no longer targets the marked instance")
+			}
+		})
+	}
+}
+
+func TestStateReviewKeepsAddressesVisible(t *testing.T) {
+	for _, op := range []tf.Action{tf.Move, tf.Forget} {
+		m := stateSample()
+		job := tf.Job{Target: m.state.target, Action: op, Addresses: []string{"module.very_long_module_name." + east}}
+		if op == tf.Move {
+			job.Destination = "module.other_long_module_name." + west
+		}
+		r := &core.Run{ID: 5, Job: job, Expires: time.Now().Add(time.Minute)}
+		m.stateConfirmation(r, core.Details{Challenge: string(op) + " network/prod", Body: strings.Repeat("preview\n", 20)})
+		for range 2 {
+			got := render(t, m, 48, 14)
+			if !strings.Contains(got, east) || !strings.Contains(got, "Type "+string(op)+" network/prod") || op == tf.Move && !strings.Contains(got, west) || op == tf.Forget && !strings.Contains(got, "recreate") {
+				t.Fatal(got)
+			}
+			press(m, tcell.KeyPgDn)
+		}
+	}
+	m := stateSample()
+	typeText(m, "j3")
+	if got := render(t, m, 38, 9); !strings.Contains(got, "network/prod") || !strings.Contains(got, `["west"]`) {
+		t.Fatal(got)
+	}
+}
+
+func TestStateRefusalLeadsWithReason(t *testing.T) {
+	m := stateSample()
+	job := tf.Job{Target: m.state.target, Action: tf.Delete}
+	job.Target.Root = strings.Repeat("/long", 85) + "/network"
+	m.snap.Runs = []core.Run{{ID: 5, Job: job, Action: job.Action, Status: core.Failed, Result: "workspace still has resources"}}
+	m.watch(5)
+	if got := render(t, m, 48, 14); !strings.Contains(got, "workspace still has resources") || !strings.Contains(got, "network/prod") {
+		t.Fatal(got)
+	}
+}
+
+func TestFailedReloadHidesPreviousState(t *testing.T) {
+	m := stateSample()
+	typeText(m, " ")
+	job := tf.Job{Target: m.state.target, Action: tf.State}
+	m.snap.Runs = []core.Run{{ID: 5, Job: job, Action: job.Action, Status: core.Failed, Result: "read failed"}}
+	m.watch(5)
+	press(m, tcell.KeyEsc)
+	typeText(m, "m")
+	if m.dialog != nil || !m.state.stale || len(m.state.resources) != 0 {
+		t.Fatal("previous read still actionable")
+	}
+}

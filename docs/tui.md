@@ -473,6 +473,12 @@ Select one workspace and press `s`. Press `Enter` on an instance for details.
 Terraform-marked sensitive attributes are masked. Values that providers do
 not mark sensitive may be visible. Treat the terminal as private.
 
+Use `s` on the State list or `Ctrl+L` in either State pane to read it
+again. The filter stays in place. Marks survive when the returned instance
+list and visible details match. If a writer invalidated the read or the
+results differ, acknowledge the message and select the instances again.
+A failed reload hides the previous read until the next successful one.
+
 The title and run result identify how the view was obtained.
 
 | Label | Meaning |
@@ -498,6 +504,11 @@ helpers such as tfvault remain separate. For permanent key loss or rotation,
 On State, `d` reviews destruction of the targeted objects.
 `:forget` forgets one binding and leaves the object in place. Return
 to Workspaces for a full refresh-only plan or project maintenance.
+
+The source address stays above the destination prompt. Check both addresses
+in the move confirmation. Long addresses show their final index there.
+Scroll the preview for the full text. The preview and commit logs both
+record the source and destination.
 
 Pressing `Esc` at the final confirmation leaves the preview pending in
 Runs. Press `Enter` on it to inspect again or `c` to discard it explicitly.
