@@ -198,8 +198,8 @@ terminal or remembering a session ID.
 - `terrafin --resume` opens Runs directly, even in an empty directory. It
   skips project discovery. The session picker, controller claim and session
   IDs disappear. Keep `:sessions` as a compatibility alias for `:runs`
-  during the transition. Complete `:runs` and `:runs archived` in the
-  command bar and omit the old alias.
+  during the transition. The command bar offers `:runs` for both current
+  and archived work. Omit the old alias from completion.
 - `q` detaches this TUI. Submitted work continues. Filters, cursors,
   marks and unfinished confirmations belong to the terminal that opened them.
 
@@ -215,7 +215,7 @@ terminal or remembering a session ID.
 
  #106   /work/infra/network   prod   ·   State outcome uncertain
  Verify processes, state and locks before acknowledging this run.
- :runs   :runs archived   / Filter   t Timeline   3 Log   ? Keys
+ :runs   / Filter   /archived History   t Timeline   3 Log   ? Keys
 ```
 
 **Runs** covers all projects served by the local daemon for this OS user.
@@ -231,24 +231,41 @@ the blocking run, even outside the current project. For example, show
 An interrupted read-only inspection with no recovery evidence leaves the
 project available. See [recovery](architecture.md#cancellation-and-interrupted-work).
 
-| Command or key | Proposed behavior |
-| --- | --- |
-| `:runs` | Return to active and recently finished work across projects. Clear any filter hiding a requested run. |
-| `:runs archived` | Browse completed runs and their logs. Show the outcome and archive time. Return with `:runs`. |
-| `/`, `t`, `*` | Filter by target, run, group or result. Compare a group on the timeline or expand to all matches in this view. |
-| `<`, `>` | Follow a retry link across the archive boundary. Switch views and select the linked run. |
-| `3` | Read the selected log even if the directory is missing. Reading history never loads that project's backend. |
+### Filter archived runs
 
-When a group spans both views, show the number of siblings in the other
-view. Keep the selected log open if its run is archived while being read.
-Label it **Archived**. Never move a pending action to the next row. The
-archive is read-only. Start fresh work from the target project.
+Open `:runs`, focus the list with `2` and type `/archived`. Press `Enter`
+to keep the filter. The same table and timeline show archived runs with
+their original results. Details include the archive time. Press `Esc` on
+the list to clear the filter and return to current work.
+
+| Runs filter | Matching rows |
+| --- | --- |
+| Empty | All unarchived runs, including work in progress and recent results |
+| `/failed` | Unarchived failures |
+| `/archived` | All archived runs |
+| `/archived failed` | Archived failures |
+| `/archived network/prod` | Archived runs for the matching target |
+
+The filter recognizes `archived` at the start of the query, followed by
+whitespace or the end of the input. For example, `/archived-api` still
+searches current work. The remaining text uses the usual case-insensitive
+substring search. While editing, `Ctrl+U` clears the input and `Esc`
+restores the previous filter and selection. With the log focused (`3`),
+`/` searches log lines only. Logs remain readable if a checkout is missing.
+
+- Keep the filter visible when switching between the table and timeline
+  with `t`. Show the number of group members hidden by the filter.
+  Press `*` to compare all matching runs across groups.
+- When following a retry with `<` or `>`, adjust the archive filter to
+  reveal the linked run. Keep the search text if it still matches.
+- Keep the selected log open if its run is archived while being read.
+  Label it **Archived**. Never move a pending action to the next row.
+  Archived runs are read-only. Start fresh work from the target project.
 
 ### What moves to the archive
 
-Keep the original result on every run. An archived failure still matches
-`/failed`. The archive preserves logs and links. It cannot revive a saved
-plan, release a lock or resolve a check.
+Keep the original result, logs and links on every run. Archiving cannot
+revive a saved plan, release a lock or resolve a check.
 
 | Run | When the default 12-hour clock starts |
 | --- | --- |
@@ -275,7 +292,7 @@ the configured history retention period.
 
 Each run keeps the delay in effect when it was submitted. Changing a
 default affects future submissions. Opening another terminal cannot
-move existing runs between views. Show the scheduled archive time or
+change the archive time of an existing run. Show the scheduled time or
 **Auto-archive off** in run details. The existing 30-day default for log
 retention is a separate deletion policy. Disabling archiving does not
 disable retention.
