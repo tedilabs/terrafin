@@ -34,7 +34,8 @@ access to the underlying state even if it has several names.
    providers from init through [saved-plan apply](https://developer.hashicorp.com/terraform/tutorials/automation/automate-terraform).
 4. Prepare with `init -input=false -lockfile=readonly`. Require explicit
    initialization for missing dependencies and an explicit upgrade for
-   version changes. Coordinate writes to [shared plugin caches](https://developer.hashicorp.com/terraform/cli/config/config-file).
+   version changes. Coordinate [shared cache writes](0009-concurrent-provider-init.md)
+   while allowing independent workspace initializations to overlap.
 5. For [local state](https://developer.hashicorp.com/terraform/language/backend/local),
    resolve `path` and `workspace_dir` against the original directory. Pass
    absolute paths at init. Add an explicit local backend only in a copy of

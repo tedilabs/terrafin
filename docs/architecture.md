@@ -90,7 +90,8 @@ requested version. Strip `Authorization` and `Referer` on every redirect.
 
 ### Provider cache during init
 
-Each workspace initializes its own `TF_DATA_DIR`. A CLI configuration
+[ADR 0009](adr/0009-concurrent-provider-init.md) defines when workspace
+initializations can overlap. Each uses its own `TF_DATA_DIR`. A CLI configuration
 with only credentials or a helper such as tfvault needs no installation
 lock. For a [shared plugin cache](https://developer.hashicorp.com/terraform/cli/config/config-file#provider-plugin-cache),
 Terrafin checks the exact provider versions and platform directories
