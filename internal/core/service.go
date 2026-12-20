@@ -208,6 +208,7 @@ type Snapshot struct {
 	Runs                    []Run
 	RequestedLimit, Total   int
 	Retries                 map[int]int
+	Applies                 map[int]ApplyLink
 	ArchiveGroups           []int
 	Inventory               map[string]map[string]InventoryStatus
 	Revision                Revision
@@ -241,7 +242,7 @@ func (a *Client) SnapshotSince(known Revision, query ArchiveQuery) (Snapshot, er
 	// Always include open work. Filter and order the archive before paging
 	// it, then merge by ID so callers can look up sparse run numbers.
 	snap.Total = len(c.runs)
-	retries := RetryLinks(c.runs)
+	retries, applies := RunLinks(c.runs)
 	var archived []*Run
 	groups := map[int]bool{}
 	open := 0
@@ -278,12 +279,18 @@ func (a *Client) SnapshotSince(known Revision, query ArchiveQuery) (Snapshot, er
 	}
 	snap.Runs = make([]Run, 0, open+len(page))
 	snap.Retries = map[int]int{}
+	snap.Applies = map[int]ApplyLink{}
 	for i := range c.runs {
 		r := &c.runs[i]
 		if r.Open() || page[r.ID] {
 			snap.Runs = append(snap.Runs, *r)
 			if retry := retries[r.ID]; retry > 0 {
 				snap.Retries[r.ID] = retry
+			}
+			for _, id := range [...]int{r.ID, retries[r.ID], r.Parent} {
+				if link, ok := applies[id]; ok {
+					snap.Applies[id] = link
+				}
 			}
 		}
 	}

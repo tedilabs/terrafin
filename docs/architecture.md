@@ -59,9 +59,17 @@ nor add entries to the run journal or periodic snapshots.
    requests 200 more at a time and can pin the run being read. Poll with
    the current generation and query to skip unchanged snapshots. Request
    up to 500 log events after the last sequence number independently.
+   Each snapshot resolves retry and apply links before paging. It includes
+   the linked apply ID and status for the returned attempts, so the client
+   can show an outcome even when the apply is on another archive page.
 5. After 30 idle seconds with no clients, jobs or pending reviews, the
    daemon exits. The next invocation reopens history, reconciles interrupted
    work and applies overdue archive transitions before the first snapshot.
+
+Under the scheduler lock, retry submission checks for an active attempt,
+pending review or unresolved write descended from the requested run. A
+second terminal receives the existing run ID. A retry of an apply always
+creates a new plan that requires separate inspection and approval.
 
 ## Scheduling example
 

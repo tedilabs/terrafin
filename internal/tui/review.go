@@ -61,21 +61,14 @@ func (m *model) rememberReview() {
 	if p == nil {
 		return
 	}
-	applies := map[int]*core.Run{}
-	for i := range m.snap.Runs {
-		r := &m.snap.Runs[i]
-		if r.Commit && r.Action == tf.Apply && !r.Status.Active() {
-			applies[r.Parent] = r
-		}
-	}
 	for i := range p.review.items {
 		item := &p.review.items[i]
 		if r := m.snap.Run(item.id); r != nil && !r.NeedsAttention() && item.final == "" {
 			item.final, item.result = r.DisplayStatus(), r.Result
 		}
-		if apply := applies[item.id]; apply != nil {
+		if apply, ok := m.snap.Applies[item.id]; ok && !core.Status(apply.Status).Active() {
 			item.final = string(core.Used)
-			item.result = fmt.Sprintf("Apply #%d · %s", apply.ID, apply.DisplayStatus())
+			item.result = fmt.Sprintf("Apply #%d · %s", apply.ID, apply.Status)
 		}
 	}
 }
@@ -174,7 +167,7 @@ func (m *model) inputWarning(r *core.Run) string {
 	return ""
 }
 
-func (m *model) inspectPlan(p *dialog, item *reviewItem) {
+func (m *model) inspectPlan(p *dialog, item *reviewItem, readOnly bool) {
 	if !m.ready(item) {
 		if item.skip != "" {
 			p.error = item.skip
@@ -217,8 +210,12 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem) {
 			m.dialog.scope = "This plan  " + planImpact(r.Counts)
 		}
 		m.dialog.plan = item
-		m.dialog.button = item.toggleLabel()
 		m.dialog.deadline = r.Expires
+		if readOnly {
+			m.dialog.title = "Read only · " + title
+			return
+		}
+		m.dialog.button = item.toggleLabel()
 		m.dialog.inspect = func() {
 			m.dialog = p
 			m.include(p, item)
@@ -272,7 +269,7 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 		p.offset = 0
 	case k == tcell.KeyEnter:
 		if !p.focused {
-			m.inspectPlan(p, item)
+			m.inspectPlan(p, item, false)
 			return
 		}
 		choices, _, stale := m.choices(c)
@@ -287,6 +284,10 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 		m.dispatch(d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: choices}}, nil)
 	case p.focused:
 		p.scroll(e)
+	case k == tcell.KeyRune && ch == '>':
+		if retry := m.snap.Run(m.snap.Retries[item.id]); retry != nil && retry.Status == core.Pending {
+			m.inspectPlan(p, &reviewItem{id: retry.ID, job: retry.Job}, true)
+		}
 	case k == tcell.KeyRune && (ch == '[' || ch == ']'):
 		step := 1
 		if ch == '[' {
@@ -490,12 +491,17 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		c.put(3, y+5, c.w-6, fmt.Sprintf("Selection (%d)  %s", len(choices), summary), st.Bold(true))
 	case ready && !chosen.seen:
 		c.put(3, y+5, c.w-6, "Inspect each plan before including it", muted)
+	case m.snap.Retries[chosen.id] != 0:
+		c.put(3, y+5, c.w-6, "Latest "+m.retryLabel(chosen.id), sky)
 	}
 	if p.error != "" {
 		c.put(1, c.h-1, c.w-2, p.error, red)
 		return
 	}
 	var keys []string
+	if retry := m.snap.Run(m.snap.Retries[chosen.id]); retry != nil && retry.Status == core.Pending {
+		keys = append(keys, ">", fmt.Sprintf("Inspect #%d", retry.ID))
+	}
 	if ready {
 		keys = append(keys, "Enter", "Inspect")
 	}

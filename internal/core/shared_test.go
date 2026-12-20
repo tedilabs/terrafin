@@ -329,3 +329,57 @@ func TestStateDetailsStayWithReaderAndRetryBindsJob(t *testing.T) {
 		t.Fatal("retry between archive deadline and tick")
 	}
 }
+
+func TestConcurrentRetriesPointToExistingAttempt(t *testing.T) {
+	z := setup(t)
+	a, b := z.client("ONE", 1), z.client("TWO", 1)
+	j := z.job(0, tf.Plan)
+	z.send(a, "initial", j)
+	z.next().done <- errors.New("failed")
+	r := z.wait(a, 1, Failed)
+	batch := Batch{Request: "first", Retry: 1, RetryRevision: r.Revision, Confirmed: true, Jobs: []tf.Job{r.Job}}
+	if _, err := a.Submit(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	st := z.next()
+	if ids, err := a.Submit(t.Context(), batch); err != nil || !slices.Equal(ids, []int{2}) {
+		t.Fatal("lost idempotent response", err, ids)
+	}
+	batch.Request = "second"
+	for _, status := range []Status{Running, Pending} {
+		z.wait(a, 2, status)
+		_, err := b.Submit(t.Context(), batch)
+		var blocked *Blocked
+		if !errors.As(err, &blocked) || blocked.ID != 2 {
+			t.Fatalf("duplicate while %s: %v", status, err)
+		}
+		if status == Running {
+			st.done <- nil
+		}
+	}
+	pending := z.wait(a, 2, Pending)
+	if err := a.Cancel(2, Pending, pending.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := b.Submit(t.Context(), batch); err != nil || !slices.Equal(ids, []int{3}) {
+		t.Fatal("retry stayed blocked", err, ids)
+	}
+	z.next().done <- nil
+	z.wait(b, 3, Pending)
+}
+
+func TestRetryLinkPrefersSubsequentApprovalAcrossPages(t *testing.T) {
+	now := time.Now()
+	runs := []Run{
+		{ID: 16, Action: tf.Apply, Status: Canceled, Commit: true},
+		{ID: 17, Action: tf.Plan, Status: Used, Parent: 16, Archived: now},
+		{ID: 18, Action: tf.Plan, Status: Stale, Parent: 16, Archived: now},
+		{ID: 19, Action: tf.Apply, Status: Succeeded, Parent: 17, Commit: true, Archived: now},
+	}
+	c := &Core{generation: 1, runs: runs}
+	a := Client{core: c, scope: &Scope{}}
+	s, err := a.Snapshot()
+	if err != nil || s.Retries[16] != 17 || s.Applies[17] != (ApplyLink{19, "succeeded"}) || len(s.Runs) != 1 {
+		t.Fatal(err, s.Retries)
+	}
+}

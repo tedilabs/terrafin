@@ -77,8 +77,8 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		if hasRow {
 			add("f", "Next failure in the current group")
-			add("<", "Previous attempt")
-			add(">", "Latest retry")
+			add("<", "Parent plan or run")
+			add(">", "Latest retry/apply")
 			if r.run.Open() {
 				add("Enter", "Inspect one plan or open its log")
 				add("a", "Compare the original plan group")

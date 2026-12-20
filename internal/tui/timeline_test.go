@@ -246,7 +246,7 @@ func TestRetryLinksSurviveFiltersAndGroups(t *testing.T) {
 	s.Run(5).Job.Target = s.Run(2).Job.Target
 	s.Run(5).Parent = 2
 	s.Runs = append(s.Runs, core.Run{ID: 6, Group: 6, Action: tf.Apply, Job: s.Run(3).Job, Parent: 3, Commit: true, Status: core.Failed})
-	s.Retries = core.RetryLinks(s.Runs)
+	s.Retries, s.Applies = core.RunLinks(s.Runs)
 	typeText(m, "t/failed")
 	press(m, tcell.KeyEnter)
 	if v := render(t, m, 80, 24); !strings.Contains(v, "retry #5 clean") || !strings.Contains(v, "failed") {
@@ -284,7 +284,7 @@ func TestLatestRetryAcrossBranches(t *testing.T) {
 	s.Run(4).Parent = 2
 	s.Run(5).Parent = 4
 	s.Run(5).Unresolved = true
-	s.Retries = core.RetryLinks(s.Runs)
+	s.Retries, s.Applies = core.RunLinks(s.Runs)
 	m.cursor[runs] = "1"
 	if v := render(t, m, 80, 24); !strings.Contains(v, "retry #5 check") {
 		t.Fatal(v)
@@ -454,5 +454,130 @@ func TestTimelineNeverCutsAStatusCountInHalf(t *testing.T) {
 				t.Fatal(line)
 			}
 		}
+	}
+}
+
+func TestReplanAndFollowReviewedRetry(t *testing.T) {
+	m := parallelSample()
+	m.view = runs
+	s := m.snap
+	j := s.Run(2).Job
+	s.Runs = []core.Run{
+		{ID: 16, Group: 9, Action: tf.Apply, Job: j, Status: core.Canceled, Parent: 8, Commit: true},
+		{ID: 17, Group: 17, Action: tf.Plan, Job: j, Status: core.Used, Parent: 16},
+		{ID: 18, Group: 18, Action: tf.Apply, Job: j, Status: core.Succeeded, Commit: true, Parent: 17},
+	}
+	s.Retries = map[int]int{16: 17}
+	m.setSnapshot(s)
+	m.cursor[runs] = "16"
+	typeText(m, "t/dev")
+	press(m, tcell.KeyEnter)
+	typeText(m, "r")
+	v := render(t, m, 80, 24)
+	for _, want := range []string{"#16  apply", "canceled", "Replan", "New plan", "apply #18 succeeded"} {
+		if !strings.Contains(v, want) {
+			t.Fatal(want, v)
+		}
+	}
+	press(m, tcell.KeyEsc)
+	for _, step := range []struct{ key, id string }{{">", "17"}, {">", "18"}, {"<", "17"}, {"<", "16"}} {
+		typeText(m, step.key)
+		if m.cursor[runs] != step.id || m.filter != "dev" {
+			t.Fatal(step, m.cursor[runs], m.filter)
+		}
+	}
+	typeText(m, "r")
+	original := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.Submit {
+			if req.Batch.Retry != 16 || len(req.Batch.Jobs) != 1 || req.Batch.Jobs[0].Action != tf.Plan {
+				t.Fatal(req)
+			}
+			s.Runs = append(s.Runs, core.Run{ID: 19, Group: 19, Action: tf.Plan, Job: j, Status: core.Queued, Parent: 16})
+			s.Retries = map[int]int{16: 19}
+			m.snap = s
+			reply(d.Response{IDs: []int{19}}, nil)
+			return
+		}
+		original(req, reply)
+	}
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if m.filter != "dev" || m.cursor[runs] != "19" {
+		t.Fatal("lost compatible query")
+	}
+	typeText(m, "<r")
+	if m.dialog != nil || m.cursor[runs] != "19" {
+		t.Fatal("offered another retry instead of following queued attempt")
+	}
+}
+
+func TestRetryInFailedGroupIsReadOnly(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 2)
+	m.view = runs
+	m.cursor[runs] = "1"
+	r := m.snap.Run(1)
+	r.Status, r.Result = core.Failed, "invalid input variable value"
+	retry := *m.snap.Run(2)
+	retry.ID, retry.Group, retry.Parent, retry.Job = 3, 3, 1, r.Job
+	m.snap.Runs = append(m.snap.Runs, retry)
+	m.snap.Retries = map[int]int{1: 3}
+	original := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.Inspect {
+			reply(d.Response{Details: core.Details{Body: "corrected plan"}}, nil)
+			return
+		}
+		original(req, reply)
+	}
+	typeText(m, "t9")
+	if v := render(t, m, 48, 14); !strings.Contains(v, "> #3 review") {
+		t.Fatal(v)
+	}
+	typeText(m, "3")
+	if v := render(t, m, 48, 14); !strings.Contains(v, "retry #3 review") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, "ag")
+	v := render(t, m, 80, 24)
+	for _, want := range []string{"invalid input variable value", "retry #3 review", "> Inspect"} {
+		if !strings.Contains(v, want) {
+			t.Fatal(want, v)
+		}
+	}
+	p := m.dialog
+	typeText(m, ">")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "corrected plan") || strings.Contains(v, "Space Include") {
+		t.Fatal(v)
+	}
+	typeText(m, " ")
+	press(m, tcell.KeyEsc)
+	if m.dialog != p || len(p.review.items) != 2 || p.review.cursor != 0 {
+		t.Fatal("changed comparison")
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, ">")
+	if m.cursor[runs] != "3" || m.filters.Issues || !strings.Contains(m.banner, "ISSUES") {
+		t.Fatal(m.banner)
+	}
+}
+
+func TestRetryDetectsAlreadyReloadedWorkspace(t *testing.T) {
+	m := parallelSample()
+	m.snap.Run(2).Status = core.Failed
+	m.snap.Workspaces[m.root][1].VarFile = "dev.tfvars"
+	m.send = func(req d.Request, _ func(d.Response, error)) {
+		if req.Op != d.Load && req.Op != d.Snapshot {
+			t.Fatal(req)
+		}
+	}
+	if v := render(t, m, 94, 24); !strings.Contains(v, "Reload inputs") || strings.Contains(v, "r Retry") {
+		t.Fatal(v)
+	}
+	typeText(m, "r")
+	if m.view != workspaces || m.dialog != nil || m.cursor[workspaces] != "dev" {
+		t.Fatal("stale target offered for retry")
 	}
 }

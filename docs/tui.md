@@ -416,7 +416,7 @@ Confirming `c` here would send a cancellation request only to run `#10`.
 | `[` or `]` | Previous or next matching group, keeping the same project and workspace when present |
 | `*` | Switch between the selected group and all matching groups |
 | `j` or `k` | Select a run and follow its log below |
-| `<` or `>` | Go to the attempt this run retried or follow its latest retry |
+| `<` or `>` | Visit the parent attempt or follow the latest retry or approved apply |
 | `1` | Open the explorer as a drawer |
 | `t` | Return to the table with the same selected run and filter |
 
@@ -441,16 +441,22 @@ on a single run in either view.
   status changes, return to Runs and check again. Wait for the final
   status. Work already performed may persist.
 - `r` retries a failed or canceled attempt after any necessary reconciliation.
-  The original keeps its historical status. Its log title and retry
-  prompt show the latest linked attempt and outcome. Use `>` to visit
-  that run and `<` to follow its immediate parent. The table and timeline
-  clear a filter only if it hides the destination.
+  For a canceled or failed apply, `Replan` always prepares a fresh plan
+  for review. If a retry is in progress, `r` opens it. The original keeps
+  its historical status. Its log and retry prompt show the linked outcome.
+  For example, `retry #17 → apply #18 succeeded` on `#16` means that `>`
+  visits the reviewed plan and another `>` visits its apply. Use `<` to
+  go back one step. The table and timeline keep matching filters and
+  name any filters cleared to reveal the destination.
+- In the original group comparison, `>` opens a pending retry for
+  read-only inspection. `Esc` returns to the same selection. Open the
+  retry from Runs to include it in its own group.
   Editing a single `.tfvars` file can invalidate other plans for the same
   project. Review warns when the latest plan used different project
   files. Replan affected workspaces. Apply still checks the live files.
-  Retrying an apply prepares a new plan. If a workspace variable file
-  appeared or disappeared, `Ctrl+L` or `r` reloads the inputs first. Check
-  them and use `p` for a new plan. Unlock always starts again from `:unlock`.
+  If a workspace variable file appeared or disappeared, `Ctrl+L` or `r`
+  reloads the inputs first. Check them and use `p` for a new plan.
+  Unlock always starts again from `:unlock`.
 - `q` in navigation mode detaches. Approved work continues in the background.
 
 ### Open shared Runs

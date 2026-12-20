@@ -212,6 +212,21 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 			}
 		}
 	}
+	// Check under the scheduler lock after pinning. Two terminals may
+	// have requested a retry while the same files were being read.
+	if b.Retry != 0 {
+		for i := len(c.runs) - 1; i >= 0 && c.runs[i].ID > b.Retry; i-- {
+			r := &c.runs[i]
+			if !r.NeedsAttention() {
+				continue
+			}
+			for attempt := r; attempt != nil && attempt.Parent >= b.Retry; attempt = c.run(attempt.Parent) {
+				if attempt.Parent == b.Retry {
+					return nil, &Blocked{r.ID, fmt.Sprintf("Retry already in progress · #%d %s", r.ID, r.DisplayStatus())}
+				}
+			}
+		}
+	}
 	return a.enqueue(b.Request, digest, tasks)
 }
 

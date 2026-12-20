@@ -457,6 +457,11 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 			m.refresh()
 			return
 		}
+		if req.Batch.Retry != 0 {
+			m.jumpRun = out.IDs[0]
+			m.refresh()
+			return
+		}
 		m.quick = openRuns
 		m.jumpRun = out.IDs[0]
 		m.cursor[runs] = strconv.Itoa(m.jumpRun)
@@ -465,6 +470,18 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 			done(out.IDs)
 		}
 	})
+}
+
+func (m *model) retryNeedsReload(r *core.Run) bool {
+	if r.ReloadInputs {
+		return true
+	}
+	if r.Job.Action.Project() || r.Status != core.Failed && r.Status != core.Canceled && r.Status != core.Interrupted {
+		return false
+	}
+	t := r.Job.Target
+	current, loaded := m.snap.Workspaces[t.Root]
+	return loaded && !slices.Contains(current, t)
 }
 
 func (m *model) runAction(r *core.Run, key string) bool {
@@ -558,7 +575,7 @@ func (m *model) runAction(r *core.Run, key string) bool {
 		})
 		m.dialog.challenge = fmt.Sprintf("checked %d", r.ID)
 	case "r":
-		if r.ReloadInputs {
+		if m.retryNeedsReload(r) {
 			m.reloadRun()
 			return true
 		}
@@ -574,9 +591,22 @@ func (m *model) runAction(r *core.Run, key string) bool {
 			m.notice("Retry a failed or canceled run")
 			return true
 		}
-		body := fmt.Sprintf("#%d  %s", r.ID, r.Job.Action)
+		if next := m.snap.Run(m.snap.Retries[r.ID]); next != nil && next.NeedsAttention() {
+			m.goToRun(next.ID)
+			return true
+		}
+		title, button := "Retry run", "Retry"
+		body := fmt.Sprintf("#%d  %s · %s", r.ID, r.Action, r.DisplayStatus())
+		if r.Commit && r.Action == tf.Apply {
+			title, button = "Prepare a new plan", "Replan"
+			mode := "New plan"
+			if r.Job.Action != tf.Plan {
+				mode = "New " + string(r.Job.Action) + " plan"
+			}
+			body += "\n" + mode + " · Review again before applying."
+		}
 		if retry := m.retryLabel(r.ID); retry != "" {
-			body += "  ·  Latest " + retry
+			body += "\nLatest " + retry
 		}
 		pending := 0
 		for _, run := range m.snap.Runs {
@@ -587,8 +617,11 @@ func (m *model) runAction(r *core.Run, key string) bool {
 		if pending > 0 {
 			body += "\nNote · editing any .tfvars here can invalidate " + countLabel(pending, "pending plan") + "."
 		}
-		body += "\n\n" + m.target(r.Job) + "\n\nA new attempt will be recorded. Writes to state require a new review."
-		m.confirm("Retry run", body, "Retry", r.Job.Action.Project(), func(string) {
+		body += "\n\n" + m.target(r.Job)
+		if !r.Commit || r.Action != tf.Apply {
+			body += "\n\nA new attempt will be recorded. Writes to state require a new review."
+		}
+		m.confirm(title, body, button, r.Job.Action.Project(), func(string) {
 			m.submit(core.Batch{Confirmed: true, Retry: r.ID, RetryRevision: r.Revision, Jobs: []tf.Job{r.Job}}, nil)
 		})
 	}
