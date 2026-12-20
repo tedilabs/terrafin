@@ -2,6 +2,8 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
+> [ADR 0008](0008-shared-runs.md) proposes replacing the controller requirement with inspection by the approving connection.
+
 ## Context
 
 A project can have four valid plans, each with a different risk. An operator

@@ -2,6 +2,8 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
+> [ADR 0008](0008-shared-runs.md) proposes replacing the per-session limit with one daemon-wide limit.
+
 ## Context
 
 Locking a project would force `prod` to wait for `dev`. Switching the current
