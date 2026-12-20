@@ -5,9 +5,9 @@
 Terrafin borrows panel navigation from [lazygit](https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md)
 and commands and filters from [k9s](https://k9scli.io/topics/commands/).
 The top row shows your location and shortcuts. Press `:` to see view
-commands. The bottom bar names the current view on the left. **Shared**
-on the right counts runs across all terminals, even when a filter or
-project narrows the list. The parallel limit applies to that same queue.
+commands. The bottom bar names the current view on the left. The counters
+on the right cover all terminals, even when a filter or project narrows
+the list. The parallel limit applies to that same queue.
 The row above it contains shortcuts, prompts and notices.
 
 ## Navigate
@@ -239,17 +239,39 @@ open work across every project, including rows hidden by your filters.
 For example, the two pending plans above remain visible in the bar when
 you filter the table to `/stage`. The panel title counts matching rows.
 
-Press `2` for the list. Use one digit in the **Quick Filter** row directly
-under the header, even when the current result is empty.
+Press `2` to focus the list. The **Quick Filter** row below the header
+works in both the table and timeline, even when there are no matches.
+Brackets mark selections. Each terminal starts with OPEN and no other filters.
 
-| Key | Scope | Includes |
+| Group | Selection | Keys |
 | --- | --- | --- |
-| `4` | ALL | Current and archived runs |
-| `5` | OPEN | Everything outside the archive, including recent completions. This is the default |
-| `6` | ARCHIVED | Older runs with their original outcomes and logs |
-| `7` | ACTIVE | Queued, running and canceling jobs |
-| `8` | REVIEW | Plans and state previews waiting for approval |
-| `9` | ISSUES | Open failures and writes that need reconciliation |
+| Scope | One | `4` ALL, `5` OPEN, `6` ARCHIVED |
+| Status | Any combination | `7` ACTIVE, `8` REVIEW, `9` ISSUES. Press a key again to remove it |
+| Recent activity | One interval | `w` then `1` 15m, `2` 30m, `3` 1h, `4` 3h, `5` 12h or `6` 1d. A digit sets it immediately. `w 0` clears it |
+| Action | Any combination | `x` then toggle `1` Plan, `2` Apply or `3` Destroy. Press `Enter` to use the selection. `x 0 Enter` clears it |
+
+Use the arrow keys to move in a picker, `Space` to choose an item and
+`Esc` to cancel. On the list, `0` resets all four groups. It keeps your
+text search, sort order and timeline group.
+
+**Combine filters.** Selecting ACTIVE and REVIEW shows either status.
+Adding the Plan filter keeps only plans in those statuses. Clearing all
+selections in a group removes that restriction. For example, press `6`,
+`9`, `x`, `2`, `Enter` to find archived failed applies. Use `4` to include
+matching open runs. The action filter follows the ACTION column. A destroy
+plan appears under Destroy and its approved execution appears under Apply.
+
+**Recent activity** includes queued, running and canceling jobs. For other
+runs, Terrafin uses the finish time or a later review decision or recovery
+confirmation. Viewing a log and automatic archiving leave that time alone.
+An idle review or unresolved write can leave the interval and still count
+in the bottom bar. Clear the interval with `w 0` to see older matches.
+
+![Runs with OPEN, REVIEW, one hour, Plan and Apply selected. The search for prod shows one row while G1 has two pending reviews.](images/run-filters.png)
+
+The table above shows one of six retained runs. Pressing `a` opens the
+original group with two pending plans. Filtering the list never selects a
+plan for approval.
 
 `/` always filters literal text, ignoring case. It matches a path, workspace,
 action, status, run number or group. Try `6`, `/api/stage`, `Enter`, then
@@ -258,7 +280,7 @@ Typing `/archived` searches for the word “archived”. It never switches scope
 
 Use `I` for run ID, `G` for group, `T` for target, `A` for
 action or `S` for status. Press the same key again to reverse the order.
-Switching Quick Filters keeps the search and sort. The timeline defaults
+Switching quick filters keeps the search and sort. The timeline defaults
 to submission order until you choose a sort. The list loads older archive pages as you scroll.
 
 By default a run moves to ARCHIVED [12 hours after it settles](design.md#what-moves-to-the-archive).
@@ -303,7 +325,7 @@ on a single run in either view.
   compare failures across projects. Log entries for common
   input errors give a fixed category and the source filename and line
   when available. Values and raw diagnostics stay out of the log.
-- Press `8` to see pending reviews. Use `/` then `Ctrl+U` to replace an
+- Press `0` then `8` to isolate pending reviews in OPEN. Use `/` then `Ctrl+U` to replace an
   existing filter. Focus `3` to use `/` on the selected run's log.
   `Esc` clears the log filter first, then returns to the list. Scroll up
   to pause following. `End` resumes.

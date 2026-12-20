@@ -223,7 +223,7 @@ commands when the operator presses `:`.
 
 ```text
  terrafin  All projects                                / Find  ? Keys  q Detach
- Quick Filter   4 ALL   [5 OPEN]   6 ARCHIVED   7 ACTIVE   8 REVIEW   9 ISSUES
+ 4 ALL [5 OPEN] 6 ARCHIVED │ 7 ACTIVE  8 REVIEW  9 ISSUES │ w Time  x Action 0 ↺
 
     RUN    GROUP   TARGET              ACTION    STATUS        ELAPSED
   > #106   G106    network/prod        apply     check            2m18s
@@ -234,7 +234,7 @@ commands when the operator presses `:`.
  #106   /work/infra/network   prod   ·   State outcome uncertain
  Verify processes, state and locks before acknowledging this run.
  t Timeline    3 Log    / Filter    : Views
- RUNS ▶ #106          Shared ▶ 4 runs 1 check 1 review 1 running  :parallel 10
+ RUNS ▶ #106                   4 runs 1 check 1 review 1 running  :parallel 10
 ```
 
 **Runs** covers all projects served by the local daemon for this OS user.
@@ -252,25 +252,32 @@ project available. See [recovery](architecture.md#cancellation-and-interrupted-w
 ### Quick Filter in Runs
 
 Place a **Quick Filter** row directly below the screen header in `:runs`.
-Each terminal opens on **OPEN**. One unmodified digit selects a filter
-immediately in the table or timeline, including from an empty result.
-Keys `1`–`3` keep their panel shortcuts. Reserve Shift + letter shortcuts
-for column sorting. Use `I`, `G`, `T`, `A` and `S` to sort the table by ID,
-group, target, action and status. Repeat to reverse the order. Filters
-never change the sort column or direction.
+Each terminal opens on **OPEN**. Keep four independent groups in the table
+and timeline. A run must match every group. Within a multi-select group,
+any selected value matches. An empty group places no restriction.
 
-| Key | Quick Filter | Matching runs |
+| Group | Keys | Behavior |
 | --- | --- | --- |
-| `4` | ALL | All retained runs, including archived history |
-| `5` | **OPEN** | Every unarchived run, including recent completions |
-| `6` | ARCHIVED | Archived runs, with the original outcome and archive time |
-| `7` | ACTIVE | Queued, running and canceling jobs |
-| `8` | REVIEW | Plans and state previews waiting for approval |
-| `9` | ISSUES | Unarchived failures and runs that require reconciliation |
+| Scope | `4` ALL, `5` OPEN, `6` ARCHIVED | Select one. OPEN includes recent completions. Archived runs retain their outcome and archive time |
+| Status | `7` ACTIVE, `8` REVIEW, `9` ISSUES | Toggle queued, running or canceling work, pending reviews and failed or unresolved work. ISSUES also finds archived failures |
+| Activity | `w` then `1`–`6` | Choose one rolling interval of 15m, 30m, 1h, 3h, 12h or 1d. `0` in this picker removes the time limit |
+| Action | `x` then `1`–`3` | Toggle Plan, Apply and Destroy by the displayed action. `0` clears this group. `Enter` accepts the draft and `Esc` cancels it |
 
-Use brackets and contrasting text to mark the selection even without
-color. At 80 columns keep all six shortcuts on one line. On narrower
-screens shorten the heading first, then wrap between ARCHIVED and ACTIVE.
+Queued, running and canceling jobs count as active now. For other runs
+use the latest review decision, recovery confirmation or finish time.
+Fall back to start or submission time when necessary. A run leaves the
+window exactly at the cutoff. Archiving, filtering and reading logs do
+not move it back into the window.
+
+Press `0` on the list to restore OPEN with no status, activity or action
+restriction. Keep text search, sort and timeline scope. Use `1`–`3` to
+focus panels outside the pickers. Reserve Shift + letter shortcuts for
+column sorting. Use `I`, `G`, `T`, `A` and `S` for ID, group, target,
+action and status. Repeat to reverse the order.
+
+Use brackets and contrasting text to mark selections even without color.
+Fit the controls on one row at 80 columns. Below 80, wrap between scope
+and status. Let each picker use the same rows with its own shortcuts.
 Show global activity counts even when the chosen filter hides those rows.
 
 **`/` always searches literal text.** It matches a case-insensitive
@@ -284,12 +291,12 @@ Press `Esc` in the list to clear the text without changing the Quick Filter.
 While editing, `Esc` restores the prior query and selection. Digits in
 queries, commands and confirmations remain input.
 
-- Keep both filters and the selected run ID when switching layouts with
+- Keep all filters and the selected run ID when switching layouts with
   `t`. Press `*` to compare matching runs across groups. Show an empty
-  result with a hint to clear the text or select ALL.
+  result with a hint to clear the text, widen the group or reset the filters.
 - When following a retry with `<` or `>`, keep the current filters if the
-  destination is visible. Otherwise switch to ALL only if the Quick Filter
-  hides it and clear the search only if the text excludes it.
+  destination is visible. Otherwise relax only the groups or text that
+  exclude the destination. Widen the scope to ALL when needed.
 - Preserve the selected log if its run ages out of OPEN while being read.
   Label it **Archived**. Never move a pending action to the next row.
   Archived runs are read-only. Logs stay accessible without the checkout.

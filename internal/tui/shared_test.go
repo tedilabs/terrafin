@@ -47,22 +47,22 @@ func TestPowerlineAndQuickFilter(t *testing.T) {
 						}
 					}
 				}
-				if w >= 110 && !strings.Contains(status, "Shared") {
+				if strings.Contains(status, "Shared") || strings.Count(status, "▶")+strings.Count(status, ">") != 1 {
 					t.Fatal(status)
 				}
 				if view != runs {
 					continue
 				}
 				quick := screen[1]
-				if w < 52 {
+				if w < 80 {
 					quick += screen[2]
 				}
-				for _, label := range []string{"4 ALL", "[5 OPEN]", "6 ARCHIVED", "7 ACTIVE", "8 REVIEW", "9 ISSUES"} {
+				for _, label := range []string{"4 ALL", "[5 OPEN]", "6 ARCHIVED", "7 ACTIVE", "8 REVIEW", "9 ISSUES", "w Time", "x Act", "0 "} {
 					if !strings.Contains(quick, label) {
 						t.Fatalf("missing %q at %d in %q", label, w, quick)
 					}
 				}
-				if w >= 80 && (!strings.Contains(quick, "Quick Filter") || !strings.Contains(header, "/ Find")) {
+				if w >= 110 && !strings.Contains(quick, "Quick Filter") || w >= 80 && !strings.Contains(header, "/ Find") {
 					t.Fatal(header, quick)
 				}
 			}
@@ -111,8 +111,10 @@ func TestQuickScopesSearchAndSortAreIndependent(t *testing.T) {
 	typeText(m, "7")
 	ids(4, 3, 2)
 	typeText(m, "8")
+	ids(4, 3, 2, 1)
+	typeText(m, "7")
 	ids(1)
-	typeText(m, "9I")
+	typeText(m, "89I")
 	ids(56, 57)
 	typeText(m, "/FaIlEd")
 	press(m, tcell.KeyEnter)
@@ -298,7 +300,7 @@ func TestConflictJumpAndTargetDisambiguation(t *testing.T) {
 	m := sharedSample()
 	m.snap.Run(56).Job.Target.Root = "/one/api"
 	m.snap.Run(57).Job.Target.Root = "/two/api"
-	m.quick = activeRuns
+	m.filters.Active = true
 	m.filter = "prod"
 	base := m.send
 	m.send = func(req d.Request, reply func(d.Response, error)) {

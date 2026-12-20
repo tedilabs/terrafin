@@ -87,20 +87,33 @@ remains. For ordinary completions both times are equal.
 ### Keep Quick Filter, search and sorting independent
 
 Use the same [Quick Filter](../design.md#quick-filter-in-runs) row under
-the Runs header in the table and timeline. Keep one selection per terminal.
-Default to OPEN (`archived_at` is empty). ALL includes all retained runs.
-ARCHIVED requires an archive time. ACTIVE, REVIEW and ISSUES narrow OPEN
-by execution status or outstanding recovery.
+the Runs header in the table and timeline. Each terminal chooses one
+scope, any combination of statuses, one optional activity interval and
+any combination of actions. Match any choice within a group and require
+all groups and the literal search to match. OPEN is the default. Every
+status and action is eligible until the operator narrows that group.
+ISSUES includes archived failures when the scope permits them.
 
-Apply the chosen scope and literal case-insensitive substring together
-before sorting and paging. Show the current view at the far left
-of a fixed bottom status bar. Keep shared counts and the effective limit on
-that line, independent of the selected filter. Place the command prompt and
-contextual shortcuts immediately above it. A query
-cannot change the selected scope, even when it contains a filter name.
-Only plain digits `4`–`9` select Quick Filters in Runs navigation. Never
-interpret typed or pasted input as a shortcut. Reserve Shift + letter
-shortcuts for column sorting. Keep log search independent of row selection.
+Measure age from settlement or, if still awaiting a decision, the end
+of execution. Fall back to start or submission. Queued, running and
+canceling jobs are current. Automatic archiving and reading a log never
+refresh activity. Time filters affect visibility only. They cannot approve
+a plan, release a lock or dismiss an unresolved write.
+
+Send every open run for global counts and recovery. Filter archived runs
+before sorting, paging and collecting timeline groups. Cache the result
+until the next matching row leaves the interval or the query or history
+changes. Check that deadline on the normal poll so an idle daemon does
+not return an expired page. The TUI checks its own row deadline as well.
+
+Show the view at the far left of a fixed bottom status bar. Put global
+counts and the effective limit on the right and the command prompt and
+shortcuts above it. Use `4`–`6` for scope, `7`–`9` for status, `w` for time
+and `x` for actions. Pressing `0` in the list restores the defaults and
+preserves the text query and sort. A picker owns its shortcuts until
+accepted or canceled. Never interpret typed or pasted text as a shortcut.
+Reserve Shift + letter shortcuts for column sorting. Keep log search
+independent of row selection.
 
 ### Upgrade existing histories
 
@@ -155,7 +168,9 @@ opening extra terminals can no longer multiply the execution limit.
 | A project contains a genuine check and a past interrupted inspection | Only the check blocks submission. The message identifies the run across projects. No partial group starts. |
 | Advance a test clock from 11h59m59s to 12h after completion | The finished run moves exactly once. A new review, a running job and an unresolved write remain visible. Test expiry and acknowledgement separately. |
 | Search for `/failed` with a recent and an archived failure | OPEN shows the recent row. Pressing `6` shows the archived row and `4` shows both. The query and sort order survive both switches. |
+| Select ARCHIVED, ISSUES, 1h and Apply | Find matching failures beyond the first page. Remove a row at the one-hour mark even when no other run changes. |
+| Toggle ACTIVE and REVIEW, type `/dev`, sort by `I` and press `0` | Both statuses match before reset. After reset OPEN retains `/dev` and the chosen sort. |
 | Search for `/archived` and `/#56` | Both are literal searches. Neither the text nor the digits change the Quick Filter in either layout. A second terminal stays unchanged. |
-| Select filters in an 80-column terminal with color disabled | All six shortcuts fit below the header. Brackets mark the selection. Shift + letter shortcuts never switch filters. |
+| Select filters in an 80-column terminal with color disabled | All four groups and the reset key fit on one line. Brackets mark each selection. Shift + letter shortcuts never switch filters. |
 | Change the delay or close every terminal overnight | Existing runs keep their delay. Catch up on restart. Verify disabled archiving and independent retention. |
 | Two old sessions both contain run #1 and linked retries | New IDs are unique. Counts and log ownership survive restart. A forced migration failure leaves the old history readable. |

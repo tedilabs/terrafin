@@ -137,6 +137,14 @@ func (m *model) draw(s tcell.Screen) {
 		if m.view == runs && m.quick.includesArchive() && m.snap.MoreArchives {
 			title += "+"
 		}
+		if m.filter != "" {
+			total := map[string]int{projects: len(m.snap.Catalog.Projects), workspaces: len(m.snap.Workspaces[m.root]), runs: max(m.snap.Total, len(m.snap.Runs)), stateView: len(m.state.resources)}
+			if m.view == modules || timeline || m.view == runs && m.sortColumn != 0 {
+				title += "  /" + m.filter
+			} else {
+				title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
+			}
+		}
 		if m.view == runs && m.sortColumn != 0 {
 			sortName := map[rune]string{'I': "Run", 'G': "Group", 'T': "Target", 'A': "Action", 'S': "Status"}[m.sortColumn]
 			arrow := "↑"
@@ -152,14 +160,6 @@ func (m *model) draw(s tcell.Screen) {
 		}
 		if m.view == workspaces && m.filter == "" {
 			title += m.inventoryTotal(m.root, false)
-		}
-		if m.filter != "" {
-			total := map[string]int{projects: len(m.snap.Catalog.Projects), workspaces: len(m.snap.Workspaces[m.root]), runs: max(m.snap.Total, len(m.snap.Runs)), stateView: len(m.state.resources)}
-			if m.view == modules || timeline || m.view == runs && m.sortColumn != 0 {
-				title += "  /" + m.filter
-			} else {
-				title += fmt.Sprintf("/%d  /%s", total[m.view], m.filter)
-			}
 		}
 		if m.view == stateView && !m.state.stale && m.state.cache != "" {
 			title += " · " + m.state.cache
@@ -548,12 +548,25 @@ func (m *model) empty() string {
 		if m.timeline && m.runGroup != 0 {
 			return "No matches in this group · * All groups"
 		}
-		if m.quick != allRuns && (m.quick != openRuns || m.snap.Total > 0) {
-			message := map[quickFilter]string{archivedRuns: "No archived runs", activeRuns: "No active runs", issueRuns: "No open issues", reviewRuns: "No pending reviews", openRuns: "No open runs"}[m.quick]
-			if n := m.activity().review; n > 0 {
-				message += fmt.Sprintf(" · 8 Reviews (%d)", n)
+		if m.filters != (core.RunFilter{}) {
+			message := "No matching runs"
+			if m.quick == openRuns {
+				switch m.filters {
+				case core.RunFilter{Review: true}:
+					message = "No pending reviews"
+				case core.RunFilter{Active: true}:
+					message = "No active runs"
+				case core.RunFilter{Issues: true}:
+					message = "No open issues"
+				}
 			}
-			return message + " · 4 ALL"
+			return message + " · 0 Reset filters"
+		}
+		if m.quick == archivedRuns {
+			return "No archived runs · 4 ALL"
+		}
+		if m.quick == openRuns && m.snap.Total > 0 {
+			return "No open runs · 4 ALL"
 		}
 		if len(m.snap.Catalog.Projects) == 0 {
 			return "No runs yet · Start terrafin in a Terraform project."

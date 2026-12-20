@@ -1,9 +1,12 @@
 package tui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/tedilabs/terrafin/internal/core"
 )
 
@@ -13,42 +16,13 @@ const (
 	openRuns quickFilter = iota
 	allRuns
 	archivedRuns
-	activeRuns
-	reviewRuns
-	issueRuns
 	archivePage = 200
 )
-
-var filters = [...]struct {
-	key   rune
-	name  string
-	scope quickFilter
-}{
-	{'4', "ALL", allRuns},
-	{'5', "OPEN", openRuns},
-	{'6', "ARCHIVED", archivedRuns},
-	{'7', "ACTIVE", activeRuns},
-	{'8', "REVIEW", reviewRuns},
-	{'9', "ISSUES", issueRuns},
-}
 
 func (f quickFilter) includesArchive() bool { return f == allRuns || f == archivedRuns }
 
 func (f quickFilter) matches(r *core.Run) bool {
-	if !r.Open() {
-		return f.includesArchive()
-	}
-	switch f {
-	case archivedRuns:
-		return false
-	case activeRuns:
-		return r.Status.Active()
-	case reviewRuns:
-		return r.Status == core.Pending
-	case issueRuns:
-		return r.Unresolved || r.Status == core.Failed
-	}
-	return true
+	return f == allRuns || f == openRuns && r.Open() || f == archivedRuns && !r.Open()
 }
 
 func (m *model) pinnedLog() int {
@@ -69,7 +43,7 @@ func (m *model) archiveQuery() core.ArchiveQuery {
 	}
 	if m.quick.includesArchive() {
 		query.Limit = max(archivePage, m.archiveLimit)
-		query.Search = m.filter
+		query.Search, query.Filters = m.filter, m.filters
 		query.Column, query.Descending = m.sortColumn, m.descending
 		if m.timeline {
 			query.Timeline = true
@@ -77,7 +51,7 @@ func (m *model) archiveQuery() core.ArchiveQuery {
 		}
 		// A retry jump or sort change can land outside the first archive page.
 		if id, _ := strconv.Atoi(m.cursor[runs]); query.Focus == 0 && id > 0 && (m.snap.MoreArchives || m.snap.Revision.Archive.Focus == id) {
-			if selected := m.snap.Run(id); selected != nil && !selected.Open() && selected.Matches(m.filter) && (query.Group == 0 || query.Group == selected.Group) {
+			if selected := m.snap.Run(id); selected != nil && !selected.Open() && selected.Matches(m.filter) && m.filters.Matches(selected, m.now) && (query.Group == 0 || query.Group == selected.Group) {
 				query.Focus = id
 			}
 		}
@@ -86,47 +60,204 @@ func (m *model) archiveQuery() core.ArchiveQuery {
 }
 
 func (m *model) runKey(ch rune) bool {
-	if ch >= '4' && ch <= '9' {
-		m.quick = filters[ch-'4'].scope
-		m.archiveLimit = 0
-		m.setFocus(list)
-	} else if strings.ContainsRune("IGTAS", ch) {
+	switch ch {
+	case '4':
+		m.quick = allRuns
+	case '5':
+		m.quick = openRuns
+	case '6':
+		m.quick = archivedRuns
+	case '7':
+		m.filters.Active = !m.filters.Active
+	case '8':
+		m.filters.Review = !m.filters.Review
+	case '9':
+		m.filters.Issues = !m.filters.Issues
+	case 'w':
+		m.picker = &filterPicker{index: slices.Index(windows, m.filters.Window), draft: m.filters}
+		return true
+	case 'x':
+		m.picker = &filterPicker{action: true, index: 1, draft: m.filters}
+		return true
+	case '0':
+		m.quick, m.filters = openRuns, core.RunFilter{}
+	case 'I', 'G', 'T', 'A', 'S':
 		m.descending = m.sortColumn == ch && !m.descending
 		m.sortColumn = ch
-		m.archiveLimit = 0
-	} else {
+	default:
 		return false
 	}
+	m.archiveLimit = 0
 	m.refresh()
 	return true
 }
 
-// Reserve a stable width for the brackets so adjacent keys never jump.
-func (m *model) quickBar(c canvas) int {
-	y, x := 1, 1
-	compact := c.w >= 52 && c.w < 60
-	if compact {
-		x = 0
+var windows = []time.Duration{0, 15 * time.Minute, 30 * time.Minute, time.Hour, 3 * time.Hour, 12 * time.Hour, 24 * time.Hour}
+var windowNames = []string{"Any", "15m", "30m", "1h", "3h", "12h", "1d"}
+var actionNames = []string{"Any", "Plan", "Apply", "Destroy"}
+
+type filterPicker struct {
+	action bool
+	index  int
+	draft  core.RunFilter
+}
+
+func (m *model) pickerKey(e *tcell.EventKey) {
+	if e.Modifiers() != 0 {
+		return
 	}
-	if c.w >= 74 {
-		x = c.put(x, y, 12, "Quick Filter", muted.Bold(true)) + 2
+	p := m.picker
+	n := len(windows)
+	if p.action {
+		n = len(actionNames)
 	}
-	for i, f := range filters {
-		if i == 3 && c.w < 52 {
-			x, y = 1, 2
+	k, ch := e.Key(), e.Rune()
+	switch {
+	case k == tcell.KeyEsc:
+		m.picker = nil
+		return
+	case k == tcell.KeyLeft || k == tcell.KeyUp || ch == 'h' || ch == 'k':
+		p.index = (p.index + n - 1) % n
+		return
+	case k == tcell.KeyRight || k == tcell.KeyDown || ch == 'l' || ch == 'j':
+		p.index = (p.index + 1) % n
+		return
+	case k == tcell.KeyRune && ch >= '0' && int(ch-'0') < n:
+		p.index = int(ch - '0')
+	case k != tcell.KeyEnter && ch != ' ':
+		return
+	}
+	if !p.action {
+		p.draft.Window = windows[p.index]
+	} else if k != tcell.KeyEnter {
+		switch p.index {
+		case 0:
+			p.draft.Plan, p.draft.Apply, p.draft.Destroy = false, false, false
+		case 1:
+			p.draft.Plan = !p.draft.Plan
+		case 2:
+			p.draft.Apply = !p.draft.Apply
+		case 3:
+			p.draft.Destroy = !p.draft.Destroy
 		}
-		value := string(f.key) + " " + f.name
-		if m.quick == f.scope {
-			x = c.put(x, y, len(value)+2, "["+value+"]", teal.Background(selected).Bold(true))
-		} else if compact {
-			x = c.put(x, y, len(value), value, base)
+		return
+	}
+	m.filters, m.picker = p.draft, nil
+	m.archiveLimit = 0
+	m.refresh()
+}
+
+// Reserve both brackets even when unselected so shortcuts stay put.
+func filterLabel(c canvas, x, y int, label string, on bool) int {
+	if on {
+		return c.put(x, y, len(label)+2, "["+label+"]", teal.Background(selected).Bold(true))
+	}
+	x = c.put(x+1, y, 1, label[:1], sky.Bold(true))
+	return c.put(x, y, len(label)-1, label[1:], base) + 1
+}
+
+func (p *filterPicker) draw(c canvas) {
+	title, choices := "Time", windowNames
+	f := p.draft
+	if p.action {
+		title, choices = "Action", actionNames
+	}
+	x, y := c.put(1, 1, len(title), title, muted.Bold(true))+1, 1
+	for i, choice := range choices {
+		if c.w < 80 && (p.action && i == 2 || !p.action && i == 4) {
+			x, y = len(title)+2, 2
+		}
+		if i == p.index {
+			c.put(x, y, 1, "›", teal.Bold(true))
+		}
+		on := false
+		if p.action {
+			on = [...]bool{!f.Plan && !f.Apply && !f.Destroy, f.Plan, f.Apply, f.Destroy}[i]
 		} else {
-			x = c.put(x+1, y, 1, string(f.key), sky.Bold(true))
-			x = c.put(x, y, len(f.name)+1, " "+f.name, base) + 1
+			on = f.Window == windows[i]
 		}
-		if c.w >= 80 || c.w < 60 {
+		x = filterLabel(c, x+1, y, strconv.Itoa(i)+" "+choice, on)
+		if c.w >= 80 {
 			x++
 		}
 	}
-	return y
+}
+
+func actionLabel(f core.RunFilter, room int) string {
+	var names []string
+	for i, on := range []bool{f.Plan, f.Apply, f.Destroy} {
+		if on {
+			names = append(names, actionNames[i+1])
+		}
+	}
+	if len(names) == 0 {
+		if room < 9 {
+			return "x Act"
+		}
+		return "x Action"
+	}
+	if label := "x " + strings.Join(names, "+"); len(label)+2 <= room {
+		return label
+	}
+	for i := range names {
+		names[i] = names[i][:1]
+	}
+	if room < 9 && len(names) == 3 {
+		return "x " + strings.Join(names, "")
+	}
+	return "x " + strings.Join(names, "+")
+}
+
+func (m *model) quickBar(c canvas) int {
+	rows := 1
+	if c.w < 80 {
+		rows = 2
+	}
+	if m.picker != nil {
+		m.picker.draw(c)
+		return rows
+	}
+	x, y := 0, 1
+	if c.w >= 110 {
+		x = c.put(1, y, 12, "Quick Filter", muted.Bold(true)) + 1
+	}
+	x = filterLabel(c, x, y, "4 ALL", m.quick == allRuns)
+	x = filterLabel(c, x, y, "5 OPEN", m.quick == openRuns)
+	x = filterLabel(c, x, y, "6 ARCHIVED", m.quick == archivedRuns)
+	divider := "│"
+	if c.w >= 96 {
+		divider = " │ "
+	}
+	timeX := x
+	if rows == 1 {
+		x = c.put(x, y, 3, divider, border)
+	} else {
+		x, y = 0, 2
+	}
+	f := m.filters
+	x = filterLabel(c, x, y, "7 ACTIVE", f.Active)
+	x = filterLabel(c, x, y, "8 REVIEW", f.Review)
+	x = filterLabel(c, x, y, "9 ISSUES", f.Issues)
+	if rows == 1 {
+		timeX = c.put(x, y, 3, divider, border)
+	}
+	label := "w Time"
+	if f.Window != 0 {
+		label = "w " + windowNames[slices.Index(windows, f.Window)]
+	}
+	filterLabel(c, timeX, 1, label, f.Window != 0)
+	// Keep reset at a fixed column as the action summary grows.
+	reset := "Reset"
+	if rows == 1 && c.w < 85 || rows == 2 && c.w < 43 {
+		reset = "↺"
+	}
+	resetX := c.w - width(reset) - 2
+	c.keys(resetX, 1, c.w-resetX, "0", reset)
+	room := c.w - x
+	if rows == 1 {
+		x = timeX + 8
+		room = resetX - x - 1
+	}
+	filterLabel(c, x, y, actionLabel(f, room), f.Plan || f.Apply || f.Destroy)
+	return rows
 }

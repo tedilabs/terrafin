@@ -406,7 +406,7 @@ func TestRunGroupAndPendingWork(t *testing.T) {
 	m.readLog()
 	for _, w := range []int{80, 118} {
 		view := render(t, m, w, 24)
-		if !strings.Contains(view, "a Review group (4)") || !strings.Contains(view, "Log  #2  /  network/dev  ·  G1") {
+		if !strings.Contains(view, "a Review G1 (4 pending)") || !strings.Contains(view, "Log  #2  /  network/dev  ·  G1") {
 			t.Errorf("missing review scope at %d columns", w)
 		}
 	}

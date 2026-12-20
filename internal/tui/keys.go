@@ -379,7 +379,7 @@ func (m *model) escape() {
 	case m.view == workspaces && m.snap.All:
 		m.switchTo(projects)
 	case m.view == runs && m.root == "" && len(m.snap.Catalog.Projects) == 0:
-		m.quick = openRuns
+		return
 	case m.view != projects && m.view != workspaces:
 		if m.root != "" {
 			// Esc returns to this terminal's project, even on a foreign run.
@@ -422,6 +422,7 @@ func (m *model) key(e *tcell.EventKey) {
 				m.edit(e)
 			}
 			m.dialog = nil
+			m.picker = nil
 			m.help = false
 		}
 		return
@@ -450,6 +451,10 @@ func (m *model) key(e *tcell.EventKey) {
 		return
 	}
 	m.banner = ""
+	if m.picker != nil {
+		m.pickerKey(e)
+		return
+	}
 	switch {
 	case k == tcell.KeyEscape:
 		m.escape()
@@ -618,6 +623,7 @@ func (m *model) showJump() {
 	if !m.quick.matches(next) {
 		m.quick = allRuns
 	}
+	m.filters = m.filters.Reveal(next, m.now)
 	if !next.Matches(m.filter) {
 		m.filter = ""
 		m.notice("Cleared filter to show the linked attempt")

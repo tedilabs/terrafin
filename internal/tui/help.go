@@ -29,7 +29,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("PgUp PgDn", "Move one page")
 		add("g End", "Jump to the start or end")
-	case m.focus == list && m.filter != "" && !hasRow:
+	case m.focus == list && m.filter != "" && !hasRow && m.view != runs:
 		add("Esc", "Clear the list filter")
 		add("/", "Edit the current query")
 	case m.focus == explorer:
@@ -56,31 +56,39 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("Esc", "Return to the previous view")
 	case m.view == runs:
+		if hasRow {
+			if m.timeline {
+				title = "Runs · Timeline"
+				add("t", "Return to the run table")
+				add("[ ]", "Previous or next matching group")
+				add("*", "Switch between one group and all groups")
+			} else {
+				add("t", "Compare parallel runs on a timeline")
+			}
+			add("f", "Next failure in the current group")
+			add("<", "Previous attempt")
+			add(">", "Latest retry")
+			if r.run.Open() {
+				add("Enter", "Inspect one plan or open its log")
+				add("a", "Compare the original plan group")
+				add("c", "Cancel one run or discard one review")
+				add("r", "Retry a failed or canceled run")
+			}
+			add("3", "Open the selected log")
+		}
 		add("4 5 6", "All, open or archived runs")
-		add("7 8 9", "Active jobs, reviews or issues")
+		add("7 8 9", "Toggle active jobs, reviews and issues")
+		add("w", "Choose a window by recent activity")
+		add("x", "Toggle plan, apply and destroy, then Enter")
+		add("0", "Reset quick filters and keep text and sort")
 		add("I G T A S", "Sort by ID, group, target, action or status")
 		if !hasRow {
-			add("/", "Search within this Quick Filter")
+			add("/", "Search within these quick filters")
+			if m.filter != "" {
+				add("Esc", "Clear the list filter")
+			}
 			break
 		}
-		if m.timeline {
-			title = "Runs · Timeline"
-			add("t", "Return to the run table")
-			add("[ ]", "Previous or next matching group")
-			add("*", "Switch between one group and all groups")
-		} else {
-			add("t", "Compare parallel runs on a timeline")
-		}
-		add("f", "Next failure in the current group")
-		add("<", "Previous attempt")
-		add(">", "Latest retry")
-		if r.run.Open() {
-			add("Enter", "Inspect one plan or open its log")
-			add("a", "Compare the original plan group")
-			add("c", "Cancel one run or discard one review")
-			add("r", "Retry a failed or canceled run")
-		}
-		add("3", "Open the selected log")
 		add(":parallel N", "Confirm a new limit for all terminals")
 		add("Ctrl+W", "Open this run’s project and reload workspaces")
 		add("/", "Filter by target, action, status, #3 or G1")

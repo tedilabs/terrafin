@@ -71,9 +71,12 @@ same log and inspect a plan before approving it.
 
 The bottom status bar shows the current view on the left and shared activity
 on the right. Press `?` for shortcuts, `:` for views, `1` for the explorer and
-`3` for details. In `:runs`, press `4` for ALL, `5` for OPEN (the default),
-`6` for ARCHIVED, `7` for ACTIVE, `8` for REVIEW or `9` for ISSUES.
-Use `/` for literal text, `f` for the next failure and `>` for the latest retry.
+`3` for details. In [Runs](docs/tui.md#find-a-run), choose `4` ALL, `5` OPEN
+(the default) or `6` ARCHIVED. Toggle `7` ACTIVE, `8` REVIEW and `9` ISSUES
+in any combination. Press `w` for recent activity and `x` to select actions.
+For example, `6` then `9` finds archived failures. Press `0` to reset the
+quick filters while keeping your literal `/` search and sort order.
+Use `f` for the next failure and `>` for the latest retry.
 See the [terminal guide](docs/tui.md) for approvals, cancellation and recovery.
 
 Use [`:modules`](docs/tui.md#browse-modules) across the checkout or press

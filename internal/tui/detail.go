@@ -244,6 +244,15 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 
 func (m *model) footer(c canvas, r row, changed bool) {
 	y := c.h - 1
+	if m.picker != nil {
+		hints := []string{"Enter", "Set", "Esc", "Back"}
+		if m.picker.action {
+			hints = append([]string{"Space", "Toggle"}, hints...)
+		}
+		hints = append(hints, "←→", "Move", "0", "Any")
+		c.keys(1, y, c.w-2, hints...)
+		return
+	}
 	if m.input != nil {
 		in := m.input
 		c.fill(0, y, c.w, base.Background(surface))
@@ -352,7 +361,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			keys("Ctrl+W", "Reload", "Ctrl+R", "Rescan", ":", "Views")
 			return
 		case m.view == runs && r.kind == "":
-			keys("4", "All", "5", "Open", "/", "Filter", ":", "Views")
+			keys("0", "Reset filters", "w", "Time", "x", "Action", "/", "Filter", ":", "Views")
 			return
 		}
 	}
@@ -391,17 +400,15 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			case r.run.Status == core.Pending:
 				review := "Review"
 				if !r.run.Job.Action.IsState() {
-					n := 0
-					for i := range m.snap.Runs {
-						if m.snap.Runs[i].Group == r.run.Group {
-							n++
+					review = fmt.Sprintf("Review G%d", r.run.Group)
+					if c.w >= 74 && (!m.timeline || c.w >= 88) {
+						pending := 0
+						for i := range m.snap.Runs {
+							if run := &m.snap.Runs[i]; run.Group == r.run.Group && run.Status == core.Pending {
+								pending++
+							}
 						}
-					}
-					if n > 1 {
-						review = fmt.Sprintf("Review group (%d)", n)
-						if m.timeline && c.w < 88 {
-							review = fmt.Sprintf("Review G%d", r.run.Group)
-						}
+						review += fmt.Sprintf(" (%d pending)", pending)
 					}
 				}
 				if c.w < 68 {
@@ -426,7 +433,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			case r.run.Job.Action != tf.Unlock && (r.run.Status == core.Failed || r.run.Status == core.Canceled):
 				pairs = append(pairs, "r", "Retry")
 			}
-			if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" {
+			if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" && m.filters == (core.RunFilter{}) {
 				n := 0
 				for i := range m.snap.Runs {
 					if m.snap.Runs[i].Status == core.Pending {
