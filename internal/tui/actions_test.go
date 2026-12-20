@@ -18,6 +18,39 @@ func addPlans(m *model, action tf.Action, n int) {
 	}
 }
 
+func TestScopeStaysVisibleAndExplainsSavedPlans(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	m := sample()
+	addPlans(m, tf.Plan, 1)
+	var jobs []tf.Job
+	for _, target := range m.snap.Session.Workspaces[m.root] {
+		jobs = append(jobs, tf.Job{Target: target, Action: tf.Plan})
+	}
+	second := jobs[1]
+	second.Target.Root = "/infra/서울"
+	second.Target.Location = strings.Repeat("directory/", 12) + "terraform.tfstate"
+	second.Target.VarFile = "dev.tfvars"
+	jobs = append(jobs, second)
+	m.plan(jobs, true, true)
+	v := render(t, m, 80, 18)
+	for _, want := range []string{"2 projects", "All 5 workspaces", "4 new", "1 saved", "saved #1", "Tab Focus Start 4 plans"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("no %q\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "Enter Confirm") || m.dialog.limit == 0 {
+		t.Fatal(v)
+	}
+	typeText(m, "G")
+	press(m, tcell.KeyTab)
+	v = render(t, m, 80, 18)
+	for _, want := range []string{"2 projects", "All 5 workspaces", "4 new", "1 saved", "5.  new plan", "서울/dev", "dev.tfvars", "› [ Start 4 plans ]", "Enter Start 4 plans", "Esc Back"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("missing %q after paging\n%s", want, v)
+		}
+	}
+}
+
 func TestIntentAndReview(t *testing.T) {
 	m := sample()
 	addPlans(m, tf.Plan, 3)
@@ -85,7 +118,7 @@ func TestProjectScopeAndSelection(t *testing.T) {
 	press(m, tcell.KeyEnter)
 	// The explorer follows dev. Move to its parent for a project-wide plan.
 	typeText(m, "1hp")
-	if m.dialog == nil || !strings.Contains(m.dialog.body, "3 hidden") || !strings.Contains(m.dialog.body, "prod") {
+	if m.dialog == nil || !strings.Contains(m.dialog.scope, "3 hidden") || !strings.Contains(m.dialog.body, "prod") {
 		t.Fatal(m.dialog)
 	}
 	press(m, tcell.KeyEnter)

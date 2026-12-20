@@ -11,6 +11,7 @@ import (
 
 type dialog struct {
 	title, body, button      string
+	context, scope           string
 	monitor, pending         int
 	deadline                 time.Time
 	danger, focused, waiting bool
@@ -194,6 +195,9 @@ func (m *model) drawDialog(c canvas) {
 		st = red
 	}
 	title := p.title
+	if p.context != "" {
+		title += "  /  " + tail(p.context, c.w-11-width(title))
+	}
 	if !p.deadline.IsZero() {
 		remaining := p.deadline.Sub(m.now)
 		if remaining <= 0 {
@@ -208,6 +212,7 @@ func (m *model) drawDialog(c canvas) {
 		btn := "[ " + p.button + " ]"
 		style := st
 		if p.focused {
+			btn = "› " + btn
 			style = st.Reverse(true).Bold(true)
 		}
 		if width(btn) > c.w-6 {
@@ -239,7 +244,14 @@ func (m *model) drawDialog(c canvas) {
 	if p.warning != "" {
 		c.put(3, top-1, c.w-6, p.warning, red.Bold(true))
 	}
-	lines := wrap(p.body, c.w-6)
+	if p.scope != "" {
+		top--
+		for _, line := range wrapText(p.scope, c.w-6, true) {
+			c.put(3, top, c.w-6, line, sky.Bold(true))
+			top++
+		}
+	}
+	lines := wrapText(p.body, c.w-6, p.scope != "")
 	p.page = max(1, bottom-top+1)
 	p.limit = max(0, len(lines)-p.page)
 	p.offset = min(p.limit, p.offset)
@@ -274,7 +286,15 @@ func (m *model) drawDialog(c canvas) {
 		if p.pending != 0 && m.now.Before(p.deadline) {
 			back = "Keep pending"
 		}
-		c.keys(1, y, c.w-2, "Tab", "Focus", "Enter", "Confirm", "Esc", back, "↑↓", "Scroll", "PgDn", "More")
+		key, action := "Tab", "Focus "+p.button
+		if p.focused {
+			key, action = "Enter", p.button
+		}
+		pairs := []string{key, clip(action, c.w-width(back)-width(key)-11), "Esc", back}
+		if p.limit > 0 {
+			pairs = append(pairs, "↑↓", "Scroll", "PgDn", "More")
+		}
+		c.keys(1, y, c.w-2, pairs...)
 	case p.inspect != nil:
 		c.keys(1, y, c.w-2, "Space", p.button, "Esc", "Compare", "↑↓", "Scroll", "PgDn", "More")
 	case p.waiting:

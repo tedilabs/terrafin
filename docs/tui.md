@@ -137,6 +137,13 @@ targets before pressing `Tab` and `Enter`. Newly discovered workspaces never
 join an existing group. Project maintenance runs once per directory and
 can modify `.terraform`, `.terraform.lock.hcl` or source files.
 
+The plan confirmation keeps the scope and counts visible while scrolling.
+Each numbered target shows its workspace, optional variable file and
+state location. `saved #4` reuses plan run 4. For seven workspaces with
+one saved plan, `Start 6 plans` prepares the other six. Press `Tab` to
+focus the action. A `›` beside the button means `Enter` will confirm.
+Press `Esc` to go back without submitting.
+
 ## Compare and apply
 
 ![Review for api with the dev and stage plans inspected and included. Default and prod remain unchecked.](images/review.png)
