@@ -73,6 +73,8 @@ Press `?` for the focused pane's keys or `:` for commands.
 - [Choose targets](docs/tui.md#choose-the-scope) with `Space` in the list.
   On a project, `p` plans **all** workspaces. Use `a` to
   [compare and approve](docs/tui.md#compare-and-apply) individual plans.
+- Press `b` to [pick resource addresses](docs/tui.md#target-individual-instances)
+  from state or from a pending plan, including new instances.
 - Open [Runs](docs/tui.md#runs) with `:runs` or jump to an ID with `:runs #6`.
   Press `3` to read the log or `v` on a plan or apply to
   [follow resource progress](docs/tui.md#follow-a-run-graph).

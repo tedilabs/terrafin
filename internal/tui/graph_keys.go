@@ -17,7 +17,7 @@ type graphPosition struct {
 }
 
 type graphPage struct {
-	graphControls
+	listControls
 	center                 string
 	list, wasList          bool
 	title, problem, notice string

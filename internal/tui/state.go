@@ -19,6 +19,13 @@ type stateTable struct {
 	stale     bool
 }
 
+func stateStatus(res tf.Resource) string {
+	if res.Tainted {
+		return "tainted"
+	}
+	return res.Mode
+}
+
 func (s *stateTable) invalidate() {
 	s.stale = true
 	s.resources = nil
@@ -48,6 +55,7 @@ func (m *model) stateAction(key string) bool {
 		for _, r := range rows {
 			j.Addresses = append(j.Addresses, r.name)
 		}
+		slices.Sort(j.Addresses)
 		switch key {
 		case "taint", "untaint":
 			if issue := targetIssue(key, rows); issue != "" {
@@ -82,7 +90,7 @@ func (m *model) stateAction(key string) bool {
 		}
 		return true
 	}
-	if key != "s" && key != "delete-workspace" && key != "unlock" {
+	if key != "s" && key != "b" && key != "delete-workspace" && key != "unlock" {
 		return false
 	}
 	rows := m.selection()
@@ -93,8 +101,8 @@ func (m *model) stateAction(key string) bool {
 	t := rows[0].target
 	j := tf.Job{Target: t, Action: tf.State}
 	switch key {
-	case "s":
-		m.startState(j)
+	case "s", "b":
+		m.stateRun(j, key == "b")
 	case "delete-workspace":
 		if t.Workspace == "default" || t.Current {
 			m.notice("Cannot delete the default, current or fixed workspace")
@@ -134,9 +142,13 @@ func (m *model) unlock(t tf.Target, from *core.Run) {
 }
 
 func (m *model) startState(j tf.Job) {
+	m.stateRun(j, false)
+}
+
+func (m *model) stateRun(j tf.Job, pick bool) {
 	p, _ := m.snap.Project(j.Target.Root)
 	submit := func(string) {
-		m.submit(core.Batch{Jobs: []tf.Job{j}, Confirmed: true}, func(ids []int) { m.watch(ids[0]) })
+		m.submit(core.Batch{Jobs: []tf.Job{j}, Confirmed: true}, func(ids []int) { m.watch(ids[0], pick) })
 	}
 	if p.Candidate {
 		m.dialog = nil
@@ -146,9 +158,10 @@ func (m *model) startState(j tf.Job) {
 	}
 }
 
-func (m *model) watch(id int) {
+func (m *model) watch(id int, pick bool) {
 	p := m.progress(fmt.Sprintf("State  /  #%d", id))
 	p.monitor = id
+	p.pickAfterRead = pick
 	p.body = "Waiting for Terraform…\n\nEsc returns to Runs without canceling."
 	if m.view == stateView {
 		p.body = "Reading state…\n\nEsc closes this dialog. The read continues in Runs."
@@ -179,6 +192,7 @@ func (m *model) observeState() {
 	if r == nil || r.Status.Active() {
 		return
 	}
+	pick := m.dialog.pickAfterRead
 	m.dialog = nil
 	if r.Status == core.Failed || r.Status == core.Interrupted || r.Status == core.Canceled {
 		if m.view == stateView && r.Job.Action == tf.State {
@@ -214,10 +228,10 @@ func (m *model) observeState() {
 		}
 		return
 	}
-	m.inspectState(r)
+	m.inspectState(r, pick)
 }
 
-func (m *model) inspectState(r *core.Run) {
+func (m *model) inspectState(r *core.Run, pick bool) {
 	wait := m.progress("Inspecting state")
 	m.send(d.Request{Op: d.Inspect, Run: r.ID}, func(out d.Response, err error) {
 		if m.dialog != wait {
@@ -247,6 +261,9 @@ func (m *model) inspectState(r *core.Run) {
 			}
 			m.state = next
 			m.switchTo(stateView)
+			if pick {
+				m.stateTargets()
+			}
 			return
 		}
 		if m.needsLoad(r) {
@@ -268,7 +285,7 @@ func (m *model) stateConfirmation(r *core.Run, info core.Details) {
 		}
 		choice := core.Choice{ID: r.ID, Revision: info.Revision, Challenge: answer, WriterStopped: m.dialog.checked}
 		req := d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: []core.Choice{choice}}}
-		m.dispatch(req, func(ids []int) { m.watch(ids[0]) })
+		m.dispatch(req, func(ids []int) { m.watch(ids[0], false) })
 	})
 	p := m.dialog
 	p.challenge = info.Challenge

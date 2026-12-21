@@ -71,6 +71,8 @@ func (m *model) statusBar(c canvas) {
 	name := " " + strings.ToUpper(m.view) + " "
 	if m.graph != nil {
 		name = " GRAPH "
+	} else if m.dialog != nil && m.dialog.targets != nil {
+		name = " TARGETS "
 	}
 	left := c.put(0, y, len(name), name, mode)
 	left = c.put(left, y, 1, arrow, teal.Background(surface))
@@ -82,6 +84,8 @@ func (m *model) statusBar(c canvas) {
 		}
 	} else if m.runGraph != nil {
 		scope = fmt.Sprintf("Graph #%d", m.runGraph.id)
+	} else if m.dialog != nil && m.dialog.targets != nil {
+		scope = m.label(m.dialog.targets.target)
 	} else if m.view == runs {
 		scope = "All projects"
 		if c.w < 50 {

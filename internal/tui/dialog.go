@@ -15,6 +15,7 @@ type dialog struct {
 	context, scope           string
 	source, destination      string
 	monitor, pending         int
+	pickAfterRead            bool
 	cancelRun                *core.Run
 	plan                     *reviewItem
 	deadline                 time.Time
@@ -29,6 +30,7 @@ type dialog struct {
 	error                    string
 	submit                   func(string)
 	review                   *comparison
+	targets                  *targetPicker
 	inspect                  func()
 }
 
@@ -160,6 +162,14 @@ func (m *model) drawDialog(c canvas) {
 	if need := p.minHeight(max(c.w, 48)); c.w < 48 || c.h < need {
 		c.put(1, 2, c.w-2, fmt.Sprintf("Resize to %d × %d for review", max(48, c.w), need+1), amber)
 		c.keys(1, c.h-1, c.w-2, "Esc", "Back")
+		return
+	}
+	if p.targets != nil {
+		if m.help {
+			m.helpPanel(c)
+		} else {
+			m.drawTargets(c, p)
+		}
 		return
 	}
 	if p.review != nil {

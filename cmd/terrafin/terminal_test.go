@@ -318,6 +318,30 @@ module "worker" {
 	if err != nil || !bytes.Equal(state, after) {
 		t.Fatal("dismissing a forget preview changed the state", err)
 	}
+
+	show("C-l", "Workspace  /  dev")
+	show("b", "Targets  /  State")
+	show("Space d", "1 target · 1 new")
+	show("Tab Enter", "Enter Inspect")
+	show("Enter", "Additional changes (0)")
+	show("Space", "Type apply api/dev")
+	show("apply Space api/dev Tab Enter", "1 included")
+	show("Tab", "Targets  1 instance")
+	show("Enter", "Succeeded")
+	write("api/dev.tfvars", []byte("zones = [\"east\", \"west\"]\n"))
+	show("C-l", "Workspace  /  dev")
+	show("p", "1 review")
+	show("b", "Targets  /  Plan #")
+	show("/ east Enter Space a", "1 target · 1 new")
+	show("Tab Enter", "Enter Inspect")
+	show("Enter", "Additional changes (0)")
+	show("Space Tab", "Targets  1 instance")
+	show("Enter", "Succeeded")
+	after, err = os.ReadFile(filepath.Join(root, "terraform.tfstate.d/dev/terraform.tfstate"))
+	if err != nil || bytes.Contains(after, []byte("west")) || !bytes.Contains(after, []byte("east")) {
+		t.Fatal("targeted apply did not limit creation to east", err)
+	}
+	show("", "stale")
 	detach()
 	wait(func() bool {
 		_, err := os.Lstat(filepath.Join(daemon.Dir(home), "core.sock"))

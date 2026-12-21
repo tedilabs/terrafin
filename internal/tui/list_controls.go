@@ -5,20 +5,20 @@ import (
 	"github.com/tedilabs/terrafin/internal/tui/key"
 )
 
-// Both graph viewers use a live filter and a scrollable details pane.
-// Each viewer decides how to select a row when the filter changes.
-type graphControls struct {
+// Graphs and target selection share live filtering. The containing view
+// decides which row to select when the filter changes.
+type listControls struct {
 	cursor, filter      string
 	edit                *input
 	info                bool
 	scroll, limit, page int
 }
 
-func (p *graphControls) startFilter() {
+func (p *listControls) startFilter() {
 	p.edit = &input{previous: p.filter, original: p.cursor}
 }
 
-func (p *graphControls) editFilter(e *tcell.EventKey) (canceled bool) {
+func (p *listControls) editFilter(e *tcell.EventKey) (canceled bool) {
 	switch e.Key() {
 	case tcell.KeyEsc, tcell.KeyCtrlC:
 		p.filter, p.cursor = p.edit.previous, p.edit.original
@@ -32,7 +32,7 @@ func (p *graphControls) editFilter(e *tcell.EventKey) (canceled bool) {
 	return false
 }
 
-func (p *graphControls) detailsKey(e *tcell.EventKey) bool {
+func (p *listControls) detailsKey(e *tcell.EventKey) bool {
 	if !p.info {
 		return false
 	}
@@ -45,7 +45,7 @@ func (p *graphControls) detailsKey(e *tcell.EventKey) bool {
 	return true
 }
 
-func (p *graphControls) overlayFooter(c canvas, prefix tcell.Style) bool {
+func (p *listControls) overlayFooter(c canvas, prefix tcell.Style) bool {
 	y := c.h - 1
 	if p.edit != nil {
 		c.fill(0, y, c.w, base.Background(surface))

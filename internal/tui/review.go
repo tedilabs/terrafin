@@ -287,6 +287,8 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 		m.dispatch(d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: choices}}, nil)
 	case p.focused:
 		p.scroll(e)
+	case k == tcell.KeyRune && ch == 'b' && m.ready(item):
+		m.planTargets(m.snap.Run(item.id))
 	case k == tcell.KeyRune && ch == '>':
 		if retry := m.snap.Run(m.snap.Retries[item.id]); retry != nil && retry.Status == core.Pending {
 			m.inspectPlan(p, &reviewItem{id: retry.ID, job: retry.Job}, true)
@@ -444,6 +446,9 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	}
 	t := chosen.job.Target
 	target := m.label(t)
+	if chosen.job.Targeted() {
+		target = countLabel(len(chosen.job.Addresses), "target") + "  ·  " + target
+	}
 	if t.ServerName != "" && t.ServerName != t.Workspace {
 		target += " → " + t.ServerName
 	}
@@ -520,6 +525,9 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	}
 	keys = append(keys, "Esc", "Close")
 	if ready && !chosen.job.Action.IsState() {
+		if canPickPlan(run) {
+			keys = append(keys, "b", "Targets")
+		}
 		keys = append(keys, "Ctrl+G", "Graph")
 	}
 	for i := range state.items {
@@ -570,6 +578,9 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 			add("Inputs  " + t.VarFile)
 		}
 		add("State   " + location(t))
+		if item.job.Targeted() {
+			add("Targets  " + countLabel(len(item.job.Addresses), "instance"))
+		}
 		for _, address := range item.job.Addresses {
 			add(address)
 		}

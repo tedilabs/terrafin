@@ -29,6 +29,20 @@ func (g *shortcuts) sortKeys(view string) {
 }
 
 func (m *model) keyGuide() (string, []shortcut) {
+	if m.dialog != nil && m.dialog.targets != nil {
+		return "Targets", shortcuts{
+			{"Space", "Toggle one address, even across filters"},
+			{"Ctrl+A", "Add every visible address to the selection"},
+			{"Enter", "Inspect the complete resource address"},
+			{"0", "Clear the entire selection"},
+			{"/", "Filter by address, status or change"},
+			{"p", "Plan for marked addresses and dependencies"},
+			{"a", "Review a targeted plan before applying"},
+			{"d", "Review a targeted destruction plan"},
+			{"↑ ↓  k j", "Move between instances"},
+			{"Esc", "Clear the filter, then close Targets"},
+		}
+	}
 	if m.runGraph != nil || m.graph != nil {
 		return m.graphGuide()
 	}
@@ -207,6 +221,9 @@ func (m *model) runGuide(g *shortcuts, r row) {
 		if r.run.Open() {
 			g.add("Enter", "Inspect one plan or open its log")
 			g.add("a", "Compare the original plan group")
+			if canPickPlan(r.run) {
+				g.add("b", "Choose targets from this plan’s changes")
+			}
 			g.add("c", "Cancel one run or discard one review")
 			g.add("r", "Retry a failed or canceled run")
 		}
@@ -263,6 +280,7 @@ func (m *model) stateGuide(g *shortcuts) {
 			g.add(":forget", "Forget one binding and keep the object")
 			g.add("m", "Move one binding to a new address")
 		}
+		g.add("b", "Choose targets across multiple filters")
 		g.add("t  :taint", "Mark one managed instance for future replacement")
 		g.add("u  :untaint", "Clear its taint after verifying the object")
 		g.add("e", "Replace selected instances after review")
@@ -283,6 +301,7 @@ func (m *model) targetGuide(g *shortcuts, r row) {
 	g.add(":destroy-plan", "Destroy plan only")
 	g.add("r", "Review a refresh-only plan")
 	if r.kind == workspaces {
+		g.add("b", "Choose targets from workspace state")
 		rows := m.selection()
 		if targetIssue("delete-workspace", rows) == "" {
 			g.add(":delete-workspace", "Delete one empty workspace")

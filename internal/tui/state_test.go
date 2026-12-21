@@ -311,7 +311,7 @@ func TestStateRefusalLeadsWithReason(t *testing.T) {
 	job := tf.Job{Target: m.state.target, Action: tf.Delete}
 	job.Target.Root = strings.Repeat("/long", 85) + "/network"
 	m.snap.Runs = []core.Run{{ID: 5, Job: job, Action: job.Action, Status: core.Failed, Result: "workspace still has resources"}}
-	m.watch(5)
+	m.watch(5, false)
 	if got := render(t, m, 48, 14); !strings.Contains(got, "workspace still has resources") || !strings.Contains(got, "network/prod") {
 		t.Fatal(got)
 	}
@@ -322,7 +322,7 @@ func TestFailedReloadHidesPreviousState(t *testing.T) {
 	typeText(m, " ")
 	job := tf.Job{Target: m.state.target, Action: tf.State}
 	m.snap.Runs = []core.Run{{ID: 5, Job: job, Action: job.Action, Status: core.Failed, Result: "read failed"}}
-	m.watch(5)
+	m.watch(5, false)
 	press(m, tcell.KeyEsc)
 	typeText(m, "m")
 	if m.dialog != nil || !m.state.stale || len(m.state.resources) != 0 {
