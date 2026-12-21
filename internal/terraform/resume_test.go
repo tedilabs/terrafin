@@ -3,6 +3,7 @@ package terraform
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -32,6 +33,11 @@ func TestReopenPlan(t *testing.T) {
 		t.Fatal("unsafe or absent verification record")
 	}
 	restore := func() *Review { return p.Restore(v.work.dir, job, v.Counts, v.Expires) }
+	altered := *p
+	altered.LocalState = "changed"
+	if _, err := r.Reopen(ctx, restore(), &altered); err == nil {
+		t.Fatal("local state digest was not bound to the plan")
+	}
 	saved := restore()
 	if saved == nil || saved.Body != "" {
 		t.Fatal("expected a saved plan without rendered output")
@@ -105,7 +111,22 @@ func TestReopenDestructivePlan(t *testing.T) {
 	if _, err = r.Commit(ctx, review, "", log); err == nil {
 		t.Fatal("destroyed without typing the challenge")
 	}
-	if err = review.Discard(); err != nil {
+	if err := r.CheckReviews(ctx, []*Review{review}); err != nil {
+		t.Fatal("unchanged restored plan", err)
+	}
+	// The lineage and serial still match. A changed state file must
+	// stop both approval and a worker already past its group preflight.
+	data, err := os.ReadFile(job.Target.Location)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if err := os.WriteFile(job.Target.Location, append(data, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CheckReviews(ctx, []*Review{review}); err == nil || !strings.Contains(err.Error(), "Reviews kept") {
+		t.Fatal("restored plan accepted changed state", err)
+	}
+	if _, err := r.Commit(ctx, review, review.Challenge, log); err == nil || !strings.Contains(err.Error(), "local state changed") {
+		t.Fatal("worker missed changed state", err)
 	}
 }

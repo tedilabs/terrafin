@@ -144,21 +144,55 @@ func (r *Discovery) StateSource(ctx context.Context, t Target) (StateSource, err
 		if err := ctx.Err(); err != nil {
 			return Inventory{}, err
 		}
-		f, err := os.OpenFile(t.Location, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+		f, err := openLocalState(t.Location, v)
 		if err != nil {
-			return Inventory{}, errStateAccess
+			return Inventory{}, err
 		}
 		defer func() { _ = f.Close() }()
-		var st unix.Stat_t
-		if unix.Fstat(int(f.Fd()), &st) != nil || fileVersion(st) != v {
-			return Inventory{}, errStateChanged
-		}
 		idx, err := readInventory(ctx, f)
 		if current, e := localVersion(t.Location); e != nil || current != v {
 			return Inventory{}, errStateChanged
 		}
 		return idx, err
 	}}, nil
+}
+
+func openLocalState(path, version string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, errStateAccess
+	}
+	var st unix.Stat_t
+	if unix.Fstat(int(f.Fd()), &st) != nil || fileVersion(st) != version {
+		_ = f.Close()
+		return nil, errStateChanged
+	}
+	return f, nil
+}
+
+// Terraform can create a zero-byte file when locking a new workspace.
+// Both that file and an absent state hash as the empty byte sequence.
+func localStateHash(path string) (string, error) {
+	version, err := localVersion(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Sprintf("%x", sha256.Sum256(nil)), nil
+	}
+	if err != nil {
+		return "", errStateAccess
+	}
+	f, err := openLocalState(path, version)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", errStateAccess
+	}
+	if current, err := localVersion(path); err != nil || current != version {
+		return "", errStateChanged
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 func localVersion(path string) (string, error) {

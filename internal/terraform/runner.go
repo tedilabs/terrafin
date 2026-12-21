@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -252,6 +253,11 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	} else {
 		log("Planning " + string(j.Action))
 	}
+	if t.Backend == "local" {
+		if v.stateHash, err = localStateHash(t.Location); err != nil {
+			return result, err
+		}
+	}
 	code, err := r.stream(ctx, w, t.Workspace, log, &result, args...)
 	if err != nil {
 		return result, err
@@ -259,6 +265,9 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	if code == 0 {
 		result.Clean = true
 		return result, nil
+	}
+	if err = v.checkLocalState(); err != nil {
+		return result, err
 	}
 	v.planHash, err = digest(file)
 	if err != nil {
@@ -289,6 +298,27 @@ func (r Runner) renderPlan(ctx context.Context, v *Review) error {
 	}
 	if v.Job.Action == Destroy || v.Counts.RemovesBindings() {
 		v.Challenge = "apply " + t.Label()
+	}
+	return nil
+}
+
+func (v *Review) checkLocalState() error {
+	t := v.Job.Target
+	if t.Backend != "local" || v.stateHash == "" {
+		return nil
+	}
+	if t.Workspace != "default" {
+		_, dir := v.work.conf.LocalPaths(t.Root)
+		if info, err := os.Lstat(filepath.Join(dir, t.Workspace)); err != nil || !info.IsDir() {
+			return fmt.Errorf("%s local workspace unavailable. Reload and plan again", t.Label())
+		}
+	}
+	if localStatePath(t.Root, v.work.conf, t.Workspace) != t.Location {
+		return fmt.Errorf("%s local state path changed. Reload and plan again", t.Label())
+	}
+	current, err := localStateHash(t.Location)
+	if err != nil || current != v.stateHash {
+		return fmt.Errorf("%s local state changed or could not be verified. Plan again", t.Label())
 	}
 	return nil
 }
@@ -327,6 +357,12 @@ func (r Runner) CheckReviews(ctx context.Context, reviews []*Review) error {
 			return fmt.Errorf("%s project inputs changed. Plan and review again", t.Label())
 		}
 		if !v.Job.Action.IsState() {
+			if len(reviews) > 1 && t.Backend == "local" && v.stateHash == "" {
+				return fmt.Errorf("%s missing local state check. Plan again before group approval", t.Label())
+			}
+			if err := v.checkLocalState(); err != nil {
+				return fmt.Errorf("%w.\nNo apply started. Reviews kept.", err)
+			}
 			sum, err := digest(filepath.Join(v.work.dir, "plan.tfplan"))
 			if err != nil || sum != v.planHash {
 				return fmt.Errorf("%s saved plan missing or changed", t.Label())
@@ -373,6 +409,9 @@ func (r Runner) Commit(ctx context.Context, v *Review, challenge string, log Log
 	sum, err := digest(file)
 	if err != nil || sum != v.planHash {
 		return out, errors.New("saved plan missing or changed")
+	}
+	if err := v.checkLocalState(); err != nil {
+		return out, err
 	}
 	log("Applying the reviewed plan")
 	_, err = r.stream(ctx, w, t.Workspace, log, &out, "apply", "-input=false", "-json", "-lock-timeout="+r.Timeout.String(), file)

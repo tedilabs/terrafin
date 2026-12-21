@@ -202,6 +202,28 @@ func TestBatchPreflightLeavesReviewsIntact(t *testing.T) {
 	if err := other.CheckReviews(ctx, reviews); err != nil {
 		t.Fatal("original inputs should still work", err)
 	}
+	// Plans without a recorded revision still have Terraform's single-plan
+	// protections, but cannot participate in a multi-workspace approval.
+	revision := reviews[0].stateHash
+	reviews[0].stateHash = ""
+	if err := other.CheckReviews(ctx, reviews); err == nil || !strings.Contains(err.Error(), "group approval") {
+		t.Fatal("accepted an unverified group", err)
+	}
+	if err := other.CheckReviews(ctx, reviews[:1]); err != nil {
+		t.Fatal(err)
+	}
+	reviews[0].stateHash = revision
+	// An empty workspace has no state file yet. Its directory must still exist.
+	devDir := filepath.Dir(reviews[1].Job.Target.Location)
+	if err := os.Rename(devDir, devDir+"-renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.CheckReviews(ctx, reviews); err == nil || !strings.Contains(err.Error(), "workspace unavailable") {
+		t.Fatal("accepted missing workspace", err)
+	}
+	if err := os.Rename(devDir+"-renamed", devDir); err != nil {
+		t.Fatal(err)
+	}
 	write(t, root, "dev.tfvars", `label="changed"`)
 	if err := other.CheckReviews(ctx, reviews); err == nil || !strings.Contains(err.Error(), "inputs changed") {
 		t.Fatal("accepted changed inputs", err)

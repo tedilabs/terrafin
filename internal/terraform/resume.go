@@ -17,14 +17,19 @@ import (
 // rendered plan nor the environment or a standalone token digest goes to disk.
 type PlanRecord struct {
 	File, Version, Binding string
+	LocalState             string `json:",omitempty"`
 }
 
 func (v *Review) Record() *PlanRecord {
 	if v.planHash == "" || v.Job.SourceHash == "" || v.work.hash != v.Job.SourceHash {
 		return nil
 	}
-	b, _ := json.Marshal([]any{"plan-v1", v.Job, v.Counts, v.Expires.UnixNano(), v.planHash, v.version, v.envHash, v.credentialHash})
-	return &PlanRecord{File: v.planHash, Version: v.version, Binding: fmt.Sprintf("%x", sha256.Sum256(b))}
+	fields := []any{"plan-v1", v.Job, v.Counts, v.Expires.UnixNano(), v.planHash, v.version, v.envHash, v.credentialHash}
+	if v.stateHash != "" {
+		fields = append(fields, v.stateHash)
+	}
+	b, _ := json.Marshal(fields)
+	return &PlanRecord{File: v.planHash, Version: v.version, LocalState: v.stateHash, Binding: fmt.Sprintf("%x", sha256.Sum256(b))}
 }
 
 var ErrPlanInvalid = errors.New("saved plan or inputs changed. Plan again")
@@ -90,7 +95,7 @@ func (r Runner) checkedPlan(ctx context.Context, saved *Review, p *PlanRecord) (
 		return nil, ErrPlanInvalid
 	}
 	v := &Review{Job: saved.Job, Counts: saved.Counts, Expires: saved.Expires,
-		work: w, envHash: r.fingerprint(t.Hosted()), planHash: p.File, version: p.Version}
+		work: w, envHash: r.fingerprint(t.Hosted()), planHash: p.File, stateHash: p.LocalState, version: p.Version}
 	if t.Hosted() {
 		if _, err := r.reviewHost(ctx, conf, v); err != nil {
 			return nil, err
