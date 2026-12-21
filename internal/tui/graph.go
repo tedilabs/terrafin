@@ -96,7 +96,7 @@ func (m *model) reviewGraphAvailable(r *core.Run) bool {
 
 func (m *model) reviewGraphRun() *core.Run {
 	p := m.dialog
-	if p.typing() || p.waiting {
+	if p.typing() || p.waiting || p.review != nil && p.focused {
 		return nil
 	}
 	item := p.plan

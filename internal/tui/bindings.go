@@ -93,7 +93,10 @@ func (m *model) mappedEvent(e *tcell.EventKey) *tcell.EventKey {
 // user-supplied string or Terraform output that happens to contain a key.
 func shortcutLabel(b config.Bindings, s string) string {
 	if s == "[]" {
-		return b.Label("[") + b.Label("]")
+		if b.Label("[") == "[" && b.Label("]") == "]" {
+			return s
+		}
+		s = "[ ]"
 	}
 	if !strings.Contains(s, " ") {
 		return b.Label(s)

@@ -348,5 +348,16 @@ func TestPendingNavigationRemainsVisible(t *testing.T) {
 		if m.help || !p.focused {
 			t.Fatal("approval must stay separate from help")
 		}
+		m.send = func(req d.Request, _ func(d.Response, error)) {
+			t.Fatalf("confirmation sent %s for an unchecked plan", req.Op)
+		}
+		if custom {
+			press(m, tcell.KeyF6)
+		} else {
+			press(m, tcell.KeyCtrlG)
+		}
+		if m.graph != nil || m.dialog != p || !p.focused || p.review.cursor != 2 || !item.included {
+			t.Fatal("graph shortcut escaped final confirmation")
+		}
 	}
 }
