@@ -75,7 +75,7 @@ func BenchmarkSharedTimeline(b *testing.B) {
 }
 
 func BenchmarkLargeState(b *testing.B) {
-	for _, mode := range []string{"unmarked", "filtered", "marked"} {
+	for _, mode := range []string{"unmarked", "filtered", "marked", "targets"} {
 		b.Run(mode, func(b *testing.B) {
 			m := stateSample()
 			regions := []string{"north", "south", "east", "west"}
@@ -88,7 +88,7 @@ func BenchmarkLargeState(b *testing.B) {
 			switch mode {
 			case "filtered":
 				m.filter = "west"
-			case "marked":
+			case "marked", "targets":
 				press(m, tcell.KeyCtrlA)
 			}
 			s := tcell.NewSimulationScreen("UTF-8")
@@ -99,11 +99,45 @@ func BenchmarkLargeState(b *testing.B) {
 			s.SetSize(118, 29)
 			m.draw(s)
 			b.ReportAllocs()
+			if mode == "targets" {
+				for b.Loop() {
+					typeText(m, "b")
+					m.draw(s)
+					press(m, tcell.KeyEsc)
+				}
+				return
+			}
 			i := 0
 			for b.Loop() {
 				typeText(m, []string{"j", "k"}[i%2])
 				m.draw(s)
 				i++
+			}
+		})
+	}
+}
+
+func BenchmarkPlanReview(b *testing.B) {
+	m := largeHistory()
+	m.view = projects
+	var jobs []tf.Job
+	for _, p := range m.snap.Catalog.Projects {
+		for _, target := range m.snap.Workspaces[p.Path] {
+			jobs = append(jobs, tf.Job{Target: target, Action: tf.Plan})
+		}
+	}
+	for _, mode := range []string{"new", "saved"} {
+		b.Run(mode, func(b *testing.B) {
+			if mode == "saved" {
+				for i := range m.snap.Runs {
+					r := &m.snap.Runs[i]
+					r.Status, r.Expires = core.Pending, m.now.Add(time.Hour)
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				m.dialog = nil
+				m.plan(jobs, true, true)
 			}
 		})
 	}

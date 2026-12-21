@@ -297,3 +297,30 @@ func TestTargetedDestroyKeepsMovesWhenTerraformOmitsPreviousAddress(t *testing.T
 		t.Fatal("expanded selection", got.Addresses)
 	}
 }
+
+func TestStateTargetsRequireEveryMarkedInstance(t *testing.T) {
+	m := stateSample()
+	press(m, tcell.KeyCtrlA)
+	render(t, m, 80, 24)
+	typeText(m, "b")
+	if m.dialog == nil || m.dialog.targets == nil || !m.dialog.targets.marked[east] || !m.dialog.targets.marked[west] {
+		t.Fatal("missing marks in Targets")
+	}
+	typeText(m, "0")
+	press(m, tcell.KeyEsc)
+	if len(m.marked) != 2 {
+		t.Fatal("editing Targets mutated the State selection")
+	}
+	changed := m.marked[west]
+	changed.Key = "different-state"
+	m.marked[west] = changed
+	typeText(m, "b")
+	if m.dialog != nil || !strings.Contains(m.banner, "Selection changed") {
+		t.Fatal("opened Targets for a partial selection")
+	}
+	for _, r := range m.rowScratch[:cap(m.rowScratch)] {
+		if r.id != "" || r.details != "" {
+			t.Fatal("retained state details after opening Targets")
+		}
+	}
+}

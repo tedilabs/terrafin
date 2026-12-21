@@ -510,3 +510,22 @@ func TestPlanScopeReportsDifferentSavedInputsWithoutConsumingThePlan(t *testing.
 		t.Fatal("historical differences must not invalidate or replace the plan")
 	}
 }
+
+func TestCandidateStillRequiresRootConfirmation(t *testing.T) {
+	m := sample()
+	m.snap.Catalog.Projects[0].Candidate = true
+	j := tf.Job{Target: m.snap.Workspaces[m.root][0], Action: tf.Plan}
+	m.plan([]tf.Job{j}, false, false)
+	if m.dialog == nil || !strings.Contains(m.dialog.body, "Confirm each candidate") {
+		t.Fatal("unmarked workspace skipped root confirmation")
+	}
+	other := j
+	other.Target.Root = m.snap.Catalog.Projects[1].Path
+	second := j
+	second.Target = m.snap.Workspaces[m.root][1]
+	m.dialog = nil
+	m.plan([]tf.Job{other, j, second}, true, true)
+	if m.dialog == nil || strings.Count(m.dialog.body, "confirm local root") != 1 || !strings.Contains(m.dialog.body, "Confirm each candidate") {
+		t.Fatal("missing or repeated candidate warning for the second root")
+	}
+}
