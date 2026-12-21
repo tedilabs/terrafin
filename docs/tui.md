@@ -159,8 +159,9 @@ full plan after applying.
 1. In Projects or Workspaces, `a`, `d` and `r` reuse matching pending
    plans and prepare missing ones. In Runs, `a` opens the original group
    even when a filter hides some members. Start with nothing included.
-2. Use `[` and `]` to move between pending plans. Press `Enter` to inspect
-   the saved plan in the terminal that will approve it. Read warnings,
+2. Use `[` and `]` to move between pending plans. In the comparison table,
+   `?` shows the available commands without changing your selection. Press
+   `Enter` to inspect the saved plan in the approving terminal. Read warnings,
    outputs, replacements and forgotten bindings. A `state change` can
    have zero resource actions.
 3. Press `Space` to include the inspected plan or `Esc` to return without

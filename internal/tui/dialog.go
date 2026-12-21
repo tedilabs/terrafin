@@ -164,12 +164,12 @@ func (m *model) drawDialog(c canvas) {
 		c.keys(1, c.h-1, c.w-2, "Esc", "Back")
 		return
 	}
+	if m.help {
+		m.helpPanel(c)
+		return
+	}
 	if p.targets != nil {
-		if m.help {
-			m.helpPanel(c)
-		} else {
-			m.drawTargets(c, p)
-		}
+		m.drawTargets(c, p)
 		return
 	}
 	if p.review != nil {

@@ -252,6 +252,14 @@ func (m *model) choices(c *comparison) ([]core.Choice, tf.Counts, bool) {
 
 const staleSelection = "Remove unavailable plans before approval"
 
+func (m *model) pendingRetry(id int) *core.Run {
+	retry := m.snap.Run(m.snap.Retries[id])
+	if retry == nil || retry.Status != core.Pending {
+		return nil
+	}
+	return retry
+}
+
 func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 	c := p.review
 	k, ch := e.Key(), e.Rune()
@@ -290,7 +298,7 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 	case k == tcell.KeyRune && ch == 'b' && m.ready(item):
 		m.planTargets(m.snap.Run(item.id))
 	case k == tcell.KeyRune && ch == '>':
-		if retry := m.snap.Run(m.snap.Retries[item.id]); retry != nil && retry.Status == core.Pending {
+		if retry := m.pendingRetry(item.id); retry != nil {
 			m.inspectPlan(p, &reviewItem{id: retry.ID, job: retry.Job}, true)
 		}
 	case k == tcell.KeyRune && (ch == '[' || ch == ']'):
@@ -509,28 +517,22 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		return
 	}
 	var keys []string
-	if retry := m.snap.Run(m.snap.Retries[chosen.id]); retry != nil && retry.Status == core.Pending {
-		keys = append(keys, ">", fmt.Sprintf("Inspect #%d", retry.ID))
-	}
 	if ready {
-		keys = append(keys, "Enter", "Inspect")
+		label := "Inspect"
+		if c.w < 64 {
+			label = "View"
+		}
+		keys = append(keys, "Enter", label)
 	}
 	if chosen.included || chosen.seen && ready {
 		keys = append(keys, "Space", chosen.toggleLabel())
 	}
 	if len(choices) > 0 && !stale {
 		label := "Review selection"
-		if c.w < 62 {
+		if c.w < 90 {
 			label = "Review"
 		}
 		keys = append(keys, "Tab", label)
-	}
-	keys = append(keys, "Esc", "Close")
-	if ready && !chosen.job.Action.IsState() {
-		if canPickPlan(run) {
-			keys = append(keys, "b", "Targets")
-		}
-		keys = append(keys, "Ctrl+G", "Graph")
 	}
 	for i := range state.items {
 		if i != state.cursor && m.ready(&state.items[i]) {
@@ -538,7 +540,17 @@ func (m *model) drawReview(c canvas, p *dialog) {
 			break
 		}
 	}
-	c.keys(1, c.h-1, c.w-2, keys...)
+	if retry := m.pendingRetry(chosen.id); retry != nil {
+		keys = append(keys, ">", fmt.Sprintf("Inspect #%d", retry.ID))
+	}
+	if ready && canPickPlan(run) {
+		keys = append(keys, "b", "Targets")
+	}
+	if m.reviewGraphRun() != nil {
+		keys = append(keys, "Ctrl+G", "Graph")
+	}
+	c.keys(c.w-7, c.h-1, 6, "?", "Help")
+	c.keys(1, c.h-1, c.w-10, append(keys, "Esc", "Close")...)
 }
 
 func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Counts) {

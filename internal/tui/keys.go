@@ -43,6 +43,9 @@ func (m *model) key(e *tcell.EventKey) {
 			m.targetKey(e)
 		}
 	case m.dialog != nil:
+		if m.dialog.review != nil && !m.dialog.focused && !m.paste && m.helpKey(e) {
+			return
+		}
 		if k == tcell.KeyCtrlG {
 			if r := m.reviewGraphRun(); r != nil {
 				m.openRunGraph(r)
