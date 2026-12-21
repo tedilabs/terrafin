@@ -2,6 +2,7 @@
 package core
 
 import (
+	"bytes"
 	"cmp"
 	"slices"
 	"strconv"
@@ -117,16 +118,37 @@ func (r *Run) DisplayStatus() string {
 }
 
 func (r *Run) Matches(query string) bool {
-	if query == "" {
+	return RunMatcher(query)(r)
+}
+
+// RunMatcher folds the query once for the whole table or archive search.
+func RunMatcher(query string) func(*Run) bool {
+	query = strings.ToLower(query)
+	return func(r *Run) bool { return r.matches(query) }
+}
+
+func (r *Run) matches(needle string) bool {
+	if needle == "" {
 		return true
 	}
-	t := r.Job.Target
-	path := t.Root
+	// Build one literal search string so queries can cross field boundaries.
+	// Short labels fit on the stack. Longer paths grow as needed.
+	t := &r.Job.Target
+	var buf [128]byte
+	label := append(buf[:0], strings.ToLower(t.Root)...)
 	if t.Workspace != "" {
-		path += "/" + t.Workspace
+		label = append(label, '/')
+		label = append(label, strings.ToLower(t.Workspace)...)
 	}
-	label := path + " " + r.DisplayStatus() + " " + string(r.Action) + " #" + strconv.Itoa(r.ID) + " g" + strconv.Itoa(r.Group)
-	return strings.Contains(strings.ToLower(label), strings.ToLower(query))
+	label = append(label, ' ')
+	label = append(label, strings.ToLower(r.DisplayStatus())...)
+	label = append(label, ' ')
+	label = append(label, strings.ToLower(string(r.Action))...)
+	label = append(label, ' ', '#')
+	label = strconv.AppendInt(label, int64(r.ID), 10)
+	label = append(label, ' ', 'g')
+	label = strconv.AppendInt(label, int64(r.Group), 10)
+	return bytes.Contains(label, []byte(needle))
 }
 
 // Use the same ordering for archived pages and the live table.

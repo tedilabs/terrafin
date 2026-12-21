@@ -433,7 +433,7 @@ func TestRunGroupAndPendingWork(t *testing.T) {
 	}
 	typeText(m, "2/review")
 	press(m, tcell.KeyEnter)
-	if n := len(m.rows(false)); n != 3 {
+	if n := len(m.runRows()); n != 3 {
 		t.Fatalf("got %d rows for /review", n)
 	}
 }

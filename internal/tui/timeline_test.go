@@ -50,7 +50,7 @@ func TestRunTimelineScopeSelectionAndLogs(t *testing.T) {
 			t.Fatalf("missing %q\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, "#5") || len(m.rows(false)) != 4 || m.rows(false)[0].id != "1" || m.cursor[runs] != "2" {
+	if strings.Contains(view, "#5") || len(m.runRows()) != 4 || m.runRows()[0].ID != 1 || m.cursor[runs] != "2" {
 		t.Fatal(view)
 	}
 	if !m.timeline || m.runGroup != 1 {
@@ -61,15 +61,15 @@ func TestRunTimelineScopeSelectionAndLogs(t *testing.T) {
 		t.Fatal("lane navigation did not follow log")
 	}
 	typeText(m, "]")
-	if current, ok := m.current(false); !ok || current.id != "5" || len(m.rows(false)) != 1 {
+	if current, ok := m.current(false); !ok || current.id != "5" || len(m.runRows()) != 1 {
 		t.Fatal("next group")
 	}
 	typeText(m, "[")
-	if len(m.rows(false)) != 4 || m.runGroup != 1 {
+	if len(m.runRows()) != 4 || m.runGroup != 1 {
 		t.Fatal("previous group")
 	}
 	typeText(m, "*")
-	if len(m.rows(false)) != 5 || m.runGroup != 0 {
+	if len(m.runRows()) != 5 || m.runGroup != 0 {
 		t.Fatal("all groups")
 	}
 	typeText(m, "/prod")
@@ -78,7 +78,7 @@ func TestRunTimelineScopeSelectionAndLogs(t *testing.T) {
 		t.Fatal("filter did not select prod")
 	}
 	typeText(m, "t")
-	if m.timeline || m.filter != "prod" || len(m.rows(false)) != 1 || m.logID != "3" {
+	if m.timeline || m.filter != "prod" || len(m.runRows()) != 1 || m.logID != "3" {
 		t.Fatal("toggle lost filter or selected log")
 	}
 	typeText(m, "t")
@@ -95,13 +95,13 @@ func TestRunTimelineScopeSelectionAndLogs(t *testing.T) {
 func TestTimelineUsesOneScaleAndFreezesReview(t *testing.T) {
 	m := parallelSample()
 	typeText(m, "t")
-	rows := m.rows(false)
+	rows := m.runRows()
 	axis := timeAxis(rows, m.now)
 	if axis.span != 12*time.Second {
 		t.Fatal(axis)
 	}
 	for i, want := range [][3]int{{0, 0, 4}, {0, 0, 12}, {0, 4, 12}, {0, 12, 12}} {
-		a, b, c := axis.cells(rows[i].run, 12)
+		a, b, c := axis.cells(rows[i], 12)
 		if [3]int{a, b, c} != want {
 			t.Errorf("run %d expected %v got %d %d %d", i+1, want, a, b, c)
 		}
@@ -111,7 +111,7 @@ func TestTimelineUsesOneScaleAndFreezesReview(t *testing.T) {
 	if frozen.span != 4*time.Second {
 		t.Fatal("review stretched across idle time", frozen)
 	}
-	r := *rows[0].run
+	r := *rows[0]
 	r.Started = r.Submitted.Add(time.Millisecond)
 	r.Ended = r.Started.Add(time.Millisecond)
 	_, b, c := axis.cells(&r, 12)
@@ -192,7 +192,7 @@ func TestTimelineEdgesAndGroupColumns(t *testing.T) {
 		press(m, key)
 		id, log := m.cursor[runs], m.logID
 		typeText(m, []string{"[", "]"}[i])
-		if m.runGroup != 0 || m.cursor[runs] != id || m.logID != log || len(m.rows(false)) != 2 || m.filter != "default" {
+		if m.runGroup != 0 || m.cursor[runs] != id || m.logID != log || len(m.runRows()) != 2 || m.filter != "default" {
 			t.Fatal("changed scope at group boundary")
 		}
 	}
@@ -439,7 +439,7 @@ func TestReviewShortcutCountsOnlyVisibleGroup(t *testing.T) {
 		t.Fatal(v)
 	}
 	typeText(m, "8")
-	if rows := m.runRows(); len(rows) != 1 || rows[0].id != "1" {
+	if rows := m.runRows(); len(rows) != 1 || rows[0].ID != 1 {
 		t.Fatal("count disagrees with review filter")
 	}
 }

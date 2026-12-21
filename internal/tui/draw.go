@@ -102,29 +102,30 @@ func (m *model) draw(s tcell.Screen) {
 	var current row
 	changed := false
 	if !drawer {
-		rows := m.rows(false)
-		selected := m.marked.targets(rows)
+		rows := m.listRows(false)
+		n := rows.len()
+		selected := m.marked.targets(rows.items)
 		changed = len(m.marked) != len(selected)
 		if m.focus != preview && c.h >= 15 && m.view != stateView {
-			mid = min(c.h-8, max(6, len(rows)+3))
+			mid = min(c.h-8, max(6, n+3))
 			if timeline {
-				mid = min(c.h-8, max(8, len(rows)+5))
+				mid = min(c.h-8, max(8, n+5))
 				// Keep the legend and at least six lanes before splitting
 				// the timeline. The operator can still open the log with 3.
-				if mid < min(6, len(rows))+5 {
+				if mid < min(6, n)+5 {
 					mid = c.h - 2
 				}
 			}
 		}
-		idx := m.index(rows, false)
+		idx := rows.index
 		if m.pinnedLog() > 0 {
 			current, _ = m.current(false)
-			if len(rows) == 0 || rows[idx].id != current.id {
+			if n == 0 || rows.runs[idx] != current.run {
 				idx = -1
 			}
-		} else if len(rows) > 0 {
-			m.cursor[m.view] = rows[idx].id
-			current = rows[idx]
+		} else if n > 0 {
+			current = m.rowAt(rows, idx)
+			m.cursor[m.view] = current.id
 		} else if m.focus == list {
 			mid = c.h - 2
 		}
@@ -141,11 +142,11 @@ func (m *model) draw(s tcell.Screen) {
 		if m.view == workspaces && m.blockedRoot() && m.filter == "" {
 			title += " · blocked"
 		} else {
-			title += fmt.Sprintf(" · %d", len(rows))
+			title += fmt.Sprintf(" · %d", n)
 		}
 		if isDependencyView(m.view) {
 			if m.dependencies.choosing {
-				title = "2 Scope · " + strconv.Itoa(len(rows))
+				title = "2 Scope · " + strconv.Itoa(n)
 			}
 			if m.dependencies.directOnly {
 				title += " · ! direct only"
@@ -179,10 +180,12 @@ func (m *model) draw(s tcell.Screen) {
 			sortName := map[rune]string{'I': "Run", 'G': "Group", 'T': "Target", 'A': "Action", 'S': "Status"}[m.sortColumn]
 			title += " · " + sortName + sortArrow(m.descending)
 		}
+		var project, action string
 		if timeline && mid < 6 && current.run != nil {
 			title += " / " + laneIdentity(current.run)
 		} else if timeline {
-			title += "  /  " + m.timelineTitle(rows)
+			project, action = m.sharedLabels(rows.runs)
+			title += "  /  " + m.timelineTitle(project, action)
 		}
 		if m.view == workspaces && m.filter == "" {
 			title += m.inventoryTotal(m.root, false)
@@ -214,8 +217,8 @@ func (m *model) draw(s tcell.Screen) {
 		if m.focus == list && current.run != nil && current.run.HasRunGraph() && m.view == runs && width(title)+20 <= c.w-split {
 			c.put(c.w-15, 1, 13, " v Run graph ", sky.Bold(true))
 		}
-		if timeline && len(rows) > 0 && mid >= 6 {
-			m.drawTimeline(c, mid, rows, idx)
+		if timeline && n > 0 && mid >= 6 {
+			m.drawTimeline(c, mid, rows.runs, idx, project, action)
 		} else {
 			m.table(c, split+1, 3, c.w-split-2, mid-3, rows, idx)
 		}
@@ -263,7 +266,8 @@ func (m *model) tree(c canvas, w int) {
 	if m.focus != explorer {
 		m.followTarget()
 	}
-	rows := m.rows(true)
+	rows := m.treeRows(m.rowScratch)
+	defer m.releaseRows(rows)
 	idx := m.index(rows, true)
 	if len(rows) > 0 {
 		if id := m.cursor["tree"]; m.focus == explorer && id != "" && id != rows[idx].id {
@@ -450,16 +454,16 @@ func elapsed(r *core.Run, now time.Time) string {
 	return d.Round(time.Second).String()
 }
 
-func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
+func (m *model) table(c canvas, x, y, w, h int, rows rowList, idx int) {
 	if m.focus == list {
 		m.page = h
 	}
-	start := window(idx, len(rows), h)
+	start := window(idx, rows.len(), h)
 	offset := 3
 	if len(m.marked) > 0 {
 		offset += 4
 	}
-	cols := m.columns(w-offset+3, rows)
+	cols := m.columns(w-offset+3, rows.items)
 	pos := x + offset
 	for _, col := range cols {
 		label, st := col.title, muted.Bold(true)
@@ -470,7 +474,7 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 		c.put(pos, y-1, col.size-1, label, st)
 		pos += col.size
 	}
-	if len(rows) == 0 {
+	if rows.len() == 0 {
 		msg := m.empty()
 		for i, line := range wrap(msg, w-5) {
 			if i >= h {
@@ -479,8 +483,8 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			c.put(x+2, y+i, w-4, line, muted)
 		}
 	}
-	for k := start; k < min(len(rows), start+h); k++ {
-		r := rows[k]
+	for k := start; k < min(rows.len(), start+h); k++ {
+		r := m.rowAt(rows, k)
 		ty := y + k - start
 		bg := ocean
 		if idx == k && m.focus != explorer {

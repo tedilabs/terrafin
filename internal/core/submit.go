@@ -359,12 +359,13 @@ func (a *Client) enqueue(request, digest string, tasks []*task) ([]int, error) {
 	c, s := a.core, a.scope
 	group := c.lastID + 1
 	now := time.Now()
-	var ids []int
-	var changes []Run
-	var events []Event
+	ids := make([]int, len(tasks))
+	changes := make([]Run, 0, len(tasks))
+	events := make([]Event, len(tasks))
 
-	for _, t := range tasks {
-		id := group + len(ids)
+	for i, t := range tasks {
+		id := group + i
+		ids[i] = id
 		t.run = id
 		t.owner = a
 		run := Run{ID: id, Group: group, Parent: t.parent, Request: request, Intent: digest, Job: t.job, Action: t.job.Action, Status: Queued, Submitted: now, ArchiveAfter: s.Settings.ArchiveAfter, RetentionDays: s.Settings.RetentionDays}
@@ -382,7 +383,6 @@ func (a *Client) enqueue(request, digest string, tasks []*task) ([]int, error) {
 		}
 		changes = append(changes, run)
 
-		ids = append(ids, id)
 		line := "Queued " + string(run.Action) + " · " + t.job.Target.Label()
 		if run.Commit {
 			line = fmt.Sprintf("Confirmed #%d · %s", t.parent, t.job.Target.Location)
@@ -393,7 +393,7 @@ func (a *Client) enqueue(request, digest string, tasks []*task) ([]int, error) {
 				line += " → " + t.job.Destination
 			}
 		}
-		events = append(events, Event{Run: id, Time: now, Line: line})
+		events[i] = Event{Run: id, Time: now, Line: line}
 	}
 	if err := c.save(changes, events...); err != nil {
 		return nil, err

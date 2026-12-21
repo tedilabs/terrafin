@@ -258,11 +258,12 @@ func (a *Client) SnapshotSince(known Revision, query ArchiveQuery) (Snapshot, er
 	var archived []*Run
 	groups := map[int]bool{}
 	open := 0
+	matches := RunMatcher(query.Search)
 	for i := range c.runs {
 		r := &c.runs[i]
 		if r.Open() {
 			open++
-		} else if query.Limit > 0 && query.Filters.Matches(r, now) && r.Matches(query.Search) {
+		} else if query.Limit > 0 && query.Filters.Matches(r, now) && matches(r) {
 			snap.Revision.NextChange = query.Filters.NextChange(r, snap.Revision.NextChange)
 			if query.Timeline && !groups[r.Group] {
 				groups[r.Group] = true

@@ -149,7 +149,7 @@ func TestQuickScopesSearchAndSortAreIndependent(t *testing.T) {
 		t.Helper()
 		var got []int
 		for _, r := range m.runRows() {
-			got = append(got, r.run.ID)
+			got = append(got, r.ID)
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("got %v, want %v", got, want)
@@ -255,7 +255,7 @@ func TestPinnedLogSurvivesArchiveAndArchivedRunsAreReadOnly(t *testing.T) {
 	next.Run(56).Archived = m.now
 	m.setSnapshot(next)
 	m.readLog()
-	if slices.ContainsFunc(m.runRows(), func(r row) bool { return r.id == "56" }) {
+	if slices.ContainsFunc(m.runRows(), func(r *core.Run) bool { return r.ID == 56 }) {
 		t.Fatal("pinned log changed OPEN membership")
 	}
 	v := render(t, m, 100, 26)
@@ -265,7 +265,7 @@ func TestPinnedLogSurvivesArchiveAndArchivedRunsAreReadOnly(t *testing.T) {
 		}
 	}
 	press(m, tcell.KeyEsc)
-	if m.archiveQuery().Focus != 0 || slices.ContainsFunc(m.runRows(), func(r row) bool { return r.id == "56" }) {
+	if m.archiveQuery().Focus != 0 || slices.ContainsFunc(m.runRows(), func(r *core.Run) bool { return r.ID == 56 }) {
 		t.Fatal("run remained in OPEN")
 	}
 	typeText(m, "6")
