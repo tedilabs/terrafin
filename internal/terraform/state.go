@@ -17,23 +17,26 @@ import (
 )
 
 const (
-	State  Action = "state"
-	Move   Action = "move"
-	Forget Action = "forget"
-	Delete Action = "delete"
-	Unlock Action = "unlock"
+	State   Action = "state"
+	Move    Action = "move"
+	Taint   Action = "taint"
+	Untaint Action = "untaint"
+	Forget  Action = "forget"
+	Delete  Action = "delete"
+	Unlock  Action = "unlock"
 )
 
 func (a Action) IsState() bool {
 	switch a {
-	case State, Move, Forget, Delete, Unlock:
+	case State, Move, Forget, Taint, Untaint, Delete, Unlock:
 		return true
 	}
 	return false
 }
 
 type Resource struct {
-	Address, Details string
+	Address, Details, Mode string
+	Tainted                bool
 }
 
 // DetailCache only sees the display projection after sensitive values have
@@ -46,9 +49,10 @@ type DetailCache interface {
 
 type moduleState struct {
 	Resources []struct {
-		Address   string
-		Values    map[string]any
-		Sensitive map[string]any `json:"sensitive_values"`
+		Address, Mode string
+		Tainted       bool
+		Values        map[string]any
+		Sensitive     map[string]any `json:"sensitive_values"`
 	}
 	Children []moduleState `json:"child_modules"`
 }
@@ -74,7 +78,7 @@ func resources(data []byte) ([]Resource, error) {
 				}
 			}
 			details, _ := json.MarshalIndent(res.Values, "", "  ")
-			rows = append(rows, Resource{res.Address, string(details)})
+			rows = append(rows, Resource{Address: res.Address, Details: string(details), Mode: res.Mode, Tainted: res.Tainted})
 		}
 		for _, child := range m.Children {
 			visit(child)
@@ -160,7 +164,18 @@ func (r Runner) prepareState(ctx context.Context, v *Review) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	defer clear(state)
 	v.stateHash = fmt.Sprintf("%x", sha256.Sum256(state))
+	if j.Action == Taint || j.Action == Untaint {
+		// Neither command offers a dry run. Read the same snapshot that
+		// Commit will check instead of invoking a mutating subcommand.
+		v.Body, err = taintPreview(state, j.Action, src)
+		if err != nil {
+			return Outcome{}, err
+		}
+		v.Challenge = string(j.Action) + " " + t.Label()
+		return Outcome{Review: v}, nil
+	}
 	addrs, err := r.capture(ctx, w, t.Workspace, "state", "list", "-no-color")
 	if err != nil {
 		return Outcome{}, err
@@ -181,12 +196,47 @@ func (r Runner) prepareState(ctx context.Context, v *Review) (Outcome, error) {
 	return Outcome{Review: v}, nil
 }
 
-func (r Runner) stateArgs(j Job, backupDir string) []string {
-	op := "rm"
-	if j.Action == Move {
-		op = "mv"
+func taintPreview(state []byte, action Action, addr string) (string, error) {
+	inv, err := ParseInventory(state)
+	if err != nil {
+		return "", err
 	}
-	args := []string{"state", op, "-no-color", "-lock-timeout=" + r.Timeout.String()}
+	for _, item := range inv.Resources {
+		if item.Address != addr {
+			continue
+		}
+		if item.mode != "managed" {
+			return "", errors.New("only managed resource instances can be tainted")
+		}
+		if item.status != "" && item.status != "tainted" {
+			return "", errors.New("unknown instance status. Inspect state first")
+		}
+		if action == Taint && item.status == "tainted" {
+			return "", errors.New("instance already tainted. Reload state")
+		}
+		if action == Untaint && item.status != "tainted" {
+			return "", errors.New("instance is not tainted. Reload state")
+		}
+		message := "For a one-time replacement, use a replacement plan instead."
+		if action == Untaint {
+			message = "Clearing the mark cannot repair the object or rule out replacement."
+		}
+		return message + "\nOnly state changes now. Terrafin saves a private backup first.", nil
+	}
+	return "", errors.New("select an existing managed instance address")
+}
+
+func (r Runner) stateArgs(j Job, backupDir string) []string {
+	var args []string
+	switch j.Action {
+	case Move:
+		args = []string{"state", "mv"}
+	case Forget:
+		args = []string{"state", "rm"}
+	case Taint, Untaint:
+		args = []string{string(j.Action)}
+	}
+	args = append(args, "-no-color", "-lock-timeout="+r.Timeout.String())
 	if backupDir == "" {
 		args = append(args, "-dry-run")
 	} else if j.Target.Backend == "local" {
@@ -284,8 +334,9 @@ func (r Runner) commitState(ctx context.Context, v *Review, log Log) (out Outcom
 			return out, r.changeHosted(ctx, v)
 		}
 		_, err = r.capture(ctx, v.work, "default", "workspace", "delete", "-no-color", "-lock-timeout="+r.Timeout.String(), t.Workspace)
-	case Move, Forget:
+	case Move, Forget, Taint, Untaint:
 		b, e := r.stateSnapshot(ctx, v)
+		defer clear(b)
 		if e != nil {
 			return out, e
 		}

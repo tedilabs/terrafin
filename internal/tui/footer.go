@@ -78,7 +78,17 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		if r.kind == "" {
 			c.footerKeys("Esc", "Workspaces", "s", "Reload")
 		} else {
-			c.footerKeys("Enter", "Inspect", "Ctrl+G", "Graph", "m", "Move", ":forget", "Unbind", "d", "Destroy", "p", "Target", "e", "Replace", "Esc", "Back", "s", "Reload")
+			hints := []string{"Enter", "Inspect"}
+			rows := []row{r}
+			if len(m.marked) != 0 {
+				rows = m.selection()
+			}
+			if targetIssue("taint", rows) == "" {
+				hints = append(hints, "t", "Taint")
+			} else if targetIssue("untaint", rows) == "" {
+				hints = append(hints, "u", "Untaint")
+			}
+			c.footerKeys(append(hints, "Ctrl+G", "Graph", "m", "Move", ":forget", "Unbind", "d", "Destroy", "p", "Target", "e", "Replace", "Esc", "Back", "s", "Reload")...)
 		}
 	case m.view == projects || m.view == workspaces:
 		m.targetFooter(c, r)

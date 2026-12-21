@@ -157,7 +157,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	var binding string
 	if j.Action == State && r.Details != nil {
 		source, _ = (&Discovery{Runner: r}).StateSource(ctx, t)
-		binding = version + "/" + w.hash + "/" + v.envHash
+		binding = "state-v2/" + version + "/" + w.hash + "/" + v.envHash
 		if source.Version != "" {
 			rows, readErr := r.Details.ReadDetails(ctx, source, binding)
 			if readErr != nil {

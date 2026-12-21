@@ -263,6 +263,8 @@ func (m *model) stateGuide(g *shortcuts) {
 			g.add(":forget", "Forget one binding and keep the object")
 			g.add("m", "Move one binding to a new address")
 		}
+		g.add("t  :taint", "Mark one managed instance for future replacement")
+		g.add("u  :untaint", "Clear its taint after verifying the object")
 		g.add("e", "Replace selected instances after review")
 		g.add(":destroy-plan", "Destroy plan only for selected instances")
 		g.add("p", "Plan selected instances and dependencies")

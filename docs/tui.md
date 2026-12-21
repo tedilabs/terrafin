@@ -308,11 +308,20 @@ in the demo or when key access fails. For permanent loss or rotation, see
 | `p` or `:destroy-plan` | Plan changes or destruction for the selected instances and dependencies |
 | `a` or `d` | Review targeted changes or destruction |
 | `e` | Plan replacement of selected instances |
+| `t` or `:taint` | Mark one managed instance so a future plan proposes replacement |
+| `u` or `:untaint` | Clear that mark after verifying that the object is healthy |
+
+For a one-time replacement, prefer `e`. [Terraform deprecates manual taint](https://developer.hashicorp.com/terraform/cli/commands/taint).
+Taint and [untaint](https://developer.hashicorp.com/terraform/cli/commands/untaint)
+change state immediately after confirmation. Neither repairs or replaces
+infrastructure. Check the address and workspace, type the displayed phrase,
+then confirm with `Tab` and `Enter`. The status column updates on reload.
 
 Follow targeted operations with a full plan to catch omitted changes. For
-move and forget, check the dry run and exact addresses. Terrafin rechecks
-state and saves a [backup](architecture.md#storage) before writing. Coordinate
-with other writers because preview and mutation use separate lock windows.
+move and forget, check the dry run and exact addresses. Before moving,
+forgetting, tainting or untainting an instance, Terrafin rechecks state and
+saves a [backup](architecture.md#storage). Coordinate with other writers
+because preview and mutation use separate lock windows.
 
 In Workspaces, `:delete-workspace` removes one empty workspace after you
 type its name. This can erase history. Terrafin checks for resource instances
@@ -320,7 +329,7 @@ and root outputs before preview and again before deletion. Zero managed
 resources alone is insufficient. Default, current, fixed-name and busy
 workspaces are ineligible.
 
-Move, forget and deletion previews last ten minutes. `Esc` at final
+Binding, taint and deletion previews last ten minutes. `Esc` at final
 confirmation leaves a preview in Runs. Use `Enter` to reopen it or `c` to
 discard it.
 

@@ -186,7 +186,11 @@ func (m *model) rows(tree bool) []row {
 	case stateView:
 		p, _ := s.Project(m.state.target.Root)
 		for _, resource := range m.state.resources {
-			rows = append(rows, row{id: resource.Address, kind: stateView, name: resource.Address, details: resource.Details, project: p, target: m.state.target})
+			status := resource.Mode
+			if resource.Tainted {
+				status = "tainted"
+			}
+			rows = append(rows, row{id: resource.Address, kind: stateView, name: resource.Address, status: status, details: resource.Details, project: p, target: m.state.target})
 		}
 	case modules, providers:
 		return m.dependencyRows()

@@ -135,6 +135,10 @@ func (s *Scope) validate(j tf.Job, confirmed bool) error {
 		if len(j.Addresses) > 0 {
 			return errors.New("unexpected resource selection")
 		}
+	case tf.Taint, tf.Untaint:
+		if len(j.Addresses) != 1 {
+			return errors.New("choose one managed instance")
+		}
 	case tf.Plan, tf.Destroy, tf.Move, tf.Forget, tf.Replace:
 	default:
 		return errors.New("invalid action. Apply a reviewed plan instead")

@@ -28,7 +28,7 @@ func color(status string) tcell.Style {
 	switch status {
 	case "blocked", "failed", "interrupted", "check":
 		return red
-	case "review", "candidate", "canceling", "queued", "expired", "stale":
+	case "review", "candidate", "canceling", "queued", "expired", "stale", "tainted":
 		return amber
 	case "clean", "succeeded", "ready":
 		return green
