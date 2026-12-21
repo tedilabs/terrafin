@@ -65,11 +65,13 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 			if _, opened := s.Workspaces[p.Path]; !opened {
 				enter = "Enter  Load workspaces and check state"
 			}
+			keys := m.keybindings[projects]
 			switch m.focus {
 			case list:
-				lines = append(lines, "", enter, "p      Check the scope and plan all workspaces")
+				lines = append(lines, "", enter, fmt.Sprintf("%-6s Check the scope and plan all workspaces", keys.Label("p")))
 			case explorer:
-				lines = append(lines, "", enter, "p      Plan all workspaces", "a      Review plans before applying")
+				lines = append(lines, "", enter, fmt.Sprintf("%-6s Plan all workspaces", keys.Label("p")),
+					fmt.Sprintf("%-6s Review plans before applying", keys.Label("a")))
 			case preview:
 				lines = append(lines, "", "Esc    Return to the list")
 			}

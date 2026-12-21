@@ -170,7 +170,7 @@ func diagnostic(op, msg string) error {
 		{"required variable", "missing input. Check workspace .tfvars or TF_VAR_*"},
 		{"credentials", "check local credentials"},
 		{"accessdenied", "access denied. Check the backend credentials"},
-		{"inconsistent dependency", "initialize dependencies with i"},
+		{"inconsistent dependency", "initialize project dependencies before retrying"},
 		{"dependency lock", "check provider versions and run init"},
 		{"provider packages", "check provider installation and connectivity"},
 		{"unsupported terraform core", "check the required Terraform version"},

@@ -195,3 +195,22 @@ func TestBindingsNeverRewriteTextOrAllowPastedCommands(t *testing.T) {
 		t.Fatal("shortcut ran over confirmation")
 	}
 }
+
+func TestProjectDetailsShowConfiguredKeys(t *testing.T) {
+	m := sample()
+	m.keybindings = customBindings(t)
+	m.switchTo(projects)
+	for _, cols := range []int{80, 126} {
+		m.setFocus(list)
+		v := render(t, m, cols, 32)
+		if !strings.Contains(v, "Ctrl+P Check the scope") || strings.Contains(v, "p      Check") {
+			t.Fatal(v)
+		}
+		m.setFocus(explorer)
+		v = render(t, m, cols, 32)
+		if !strings.Contains(v, "Ctrl+P Plan all workspaces") || !strings.Contains(v, "y      Review plans") ||
+			strings.Contains(v, "p      Plan") || strings.Contains(v, "a      Review") {
+			t.Fatal(v)
+		}
+	}
+}
