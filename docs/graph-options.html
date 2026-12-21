@@ -131,11 +131,11 @@ pre.mermaid{background:var(--panel);border:1px dashed var(--line);border-radius:
 <nav class="toc" aria-label="Contents"></nav>
 <main>
 <h1>Dependency graphs in Terrafin</h1>
-<p class="lede">Which workspace supplies this value? Which resources depend on it? A single <code>:graph</code> command can answer both questions if each view explains where its connections came from.</p>
-<p class="meta">Proposal · <code>tedilabs/terrafin</code> on <code>main</code> at <code>d11c234</code> · Tested 21 December 2026</p>
+<p class="lede">Which workspace supplies this value? Which resources depend on it? Press <code>Ctrl+G</code> on the workspace. Use <code>Tab</code> to follow the same target across graphs and <code>v</code> to change the layout.</p>
+<p class="meta">Design research and keyboard guide · <code>tedilabs/terrafin</code> · Tested 21 December 2026</p>
 <section id="overview" class="lv2">
-<h2>Explore the proposed views</h2>
-<p>Start from the selected workspace. Give <strong>Workspace links</strong> and <strong>Resources</strong> equal space. Open a module at its call site or a review at its saved plan. The tabs below switch between design mockups with fictional names. They run no commands.</p>
+<h2>Explore four graphs</h2>
+<p>Open Links and Resources from a workspace, Modules from a call site or Plan from a pending review. The tabs below show design mockups with fictional names. They run no commands. The live terminal draws individual plan instances and adapts the layout to the available space.</p>
 <div class="tabs">
 <div class="tabbar" role="tablist" aria-label="Graph design previews">
 <button class="tab on" type="button" role="tab" aria-selected="true" data-p="links">Workspace links</button>
@@ -177,8 +177,8 @@ pre.mermaid{background:var(--panel);border:1px dashed var(--line);border-radius:
 <text xml:space="preserve" x="47" y="341" fill="#9cb3c4" text-anchor="start" font-weight="400">Through</text>
 <text xml:space="preserve" x="180" y="341" fill="#e2eef4" text-anchor="start" font-weight="400">data.terraform_remote_state.network</text>
 <text xml:space="preserve" x="47" y="369" fill="#9cb3c4" text-anchor="start" font-weight="400">Evidence</text>
-<text xml:space="preserve" x="180" y="369" fill="#e2eef4" text-anchor="start" font-weight="400">Recorded plan + dev.tfvars  ·  network_lane = stage</text>
-<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">j/k Move   Enter Focus   / Filter   Esc Back</text>
+<text xml:space="preserve" x="180" y="369" fill="#e2eef4" text-anchor="start" font-weight="400">Declared in configuration  ·  Observed in plan #42</text>
+<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">Tab Graph   v List   Enter Focus   / Filter   i Details   Esc Back</text>
 <text xml:space="preserve" x="886" y="414" fill="#88c9ff" text-anchor="end" font-weight="400">? Help</text>
 <rect x="0" y="430" width="920" height="32" rx="0" fill="#152834" stroke="none" stroke-width="1.5"/>
 <rect x="0" y="430" width="117" height="32" rx="0" fill="#60dec9" stroke="none" stroke-width="1.5"/>
@@ -227,7 +227,7 @@ pre.mermaid{background:var(--panel);border:1px dashed var(--line);border-radius:
 <text xml:space="preserve" x="180" y="341" fill="#e2eef4" text-anchor="start" font-weight="400">terraform_data.network, module.web.module.identity.terraform_data.role</text>
 <text xml:space="preserve" x="47" y="369" fill="#9cb3c4" text-anchor="start" font-weight="400">Used by</text>
 <text xml:space="preserve" x="180" y="369" fill="#e2eef4" text-anchor="start" font-weight="400">terraform_data.gateway</text>
-<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">j/k Move   Enter Focus   / Filter   Esc Back</text>
+<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">Tab Graph   v List   Enter Focus   / Filter   i Details   Esc Back</text>
 <text xml:space="preserve" x="886" y="414" fill="#88c9ff" text-anchor="end" font-weight="400">? Help</text>
 <rect x="0" y="430" width="920" height="32" rx="0" fill="#152834" stroke="none" stroke-width="1.5"/>
 <rect x="0" y="430" width="117" height="32" rx="0" fill="#60dec9" stroke="none" stroke-width="1.5"/>
@@ -269,7 +269,7 @@ pre.mermaid{background:var(--panel);border:1px dashed var(--line);border-radius:
 <text xml:space="preserve" x="180" y="341" fill="#e2eef4" text-anchor="start" font-weight="400">./components/web/identity  ·  local</text>
 <text xml:space="preserve" x="47" y="369" fill="#9cb3c4" text-anchor="start" font-weight="400">Provider</text>
 <text xml:space="preserve" x="180" y="369" fill="#e2eef4" text-anchor="start" font-weight="400">terraform.io/builtin/terraform</text>
-<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">j/k Move   Enter Focus   / Filter   Esc Back</text>
+<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">Tab Graph   v List   Enter Focus   / Filter   i Details   Esc Back</text>
 <text xml:space="preserve" x="886" y="414" fill="#88c9ff" text-anchor="end" font-weight="400">? Help</text>
 <rect x="0" y="430" width="920" height="32" rx="0" fill="#152834" stroke="none" stroke-width="1.5"/>
 <rect x="0" y="430" width="117" height="32" rx="0" fill="#60dec9" stroke="none" stroke-width="1.5"/>
@@ -319,7 +319,7 @@ pre.mermaid{background:var(--panel);border:1px dashed var(--line);border-radius:
 <text xml:space="preserve" x="180" y="341" fill="#e2eef4" text-anchor="start" font-weight="400">east   south   west</text>
 <text xml:space="preserve" x="47" y="369" fill="#9cb3c4" text-anchor="start" font-weight="400">Evidence</text>
 <text xml:space="preserve" x="180" y="369" fill="#e2eef4" text-anchor="start" font-weight="400">Saved plan #42  ·  create 8   change 0   destroy 0</text>
-<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">j/k Move   Enter Focus   / Filter   Esc Back</text>
+<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">Tab Graph   v List   Enter Focus   / Filter   i Details   Esc Back</text>
 <text xml:space="preserve" x="886" y="414" fill="#88c9ff" text-anchor="end" font-weight="400">? Help</text>
 <rect x="0" y="430" width="920" height="32" rx="0" fill="#152834" stroke="none" stroke-width="1.5"/>
 <rect x="0" y="430" width="117" height="32" rx="0" fill="#60dec9" stroke="none" stroke-width="1.5"/>
@@ -328,10 +328,10 @@ pre.mermaid{background:var(--panel);border:1px dashed var(--line);border-radius:
 <text xml:space="preserve" x="151" y="452" fill="#60dec9" text-anchor="start" font-weight="600">shop/prod</text>
 <text xml:space="preserve" x="894" y="452" fill="#e2eef4" text-anchor="end" font-weight="400">Saved plan #42</text>
 </svg>
-<p>The review has eight additions. Three worker instances fit in one box. Expand it to inspect the instance keys. The run number is illustrative.</p>
+<p>The mockup groups three worker instances among eight additions. In the terminal, press <code>v</code> to list each instance separately, then <code>i</code> to inspect its address. The run number is illustrative.</p>
 </div>
 </div>
-<p><strong>Recommendation.</strong> Keep Terraform DOT, module calls and workspace references as separate inputs. Draw the selected neighborhood with the existing Go terminal UI. Generate Mermaid from the visible nodes for copying or a compact preview. Keep all rendering local.</p>
+<p><strong>Rendering decision.</strong> Use Terraform DOT, module calls and workspace references as separate inputs. Draw the focused neighborhood with the existing Go terminal renderer. The Mermaid examples below document the renderer comparison. Terrafin does not require a Mermaid runtime or export project data.</p>
 <p class="src"><a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/tui.md">Terminal navigation</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/adr/0017-transitive-dependencies.md">Dependency inventory</a> · <a href="https://developer.hashicorp.com/terraform/internals/graph">Terraform dependency graph</a></p>
 </section>
 <section id="workspace-links" class="lv2">
@@ -345,7 +345,7 @@ pre.mermaid{background:var(--panel);border:1px dashed var(--line);border-radius:
 </tbody>
 </table></div>
 <p>After sorting the lines, the default Mermaid output matched across the two workspaces. The plan DOT files also matched each other, as did the saved-plan DOT files. None exposed the resolved value of <code>var.network_lane</code>.</p>
-<p>A small HCL test resolved the local paths for all four references. They matched the two plan snapshots in <code>prior_state</code>. Without the variable file, the network stayed unresolved and the fixed shared path still matched. A prior snapshot cannot prove what the next run will read. Record the source and time of each observation.</p>
+<p>A small HCL test resolved the local paths for all four references. They matched the two plan snapshots in <code>prior_state</code>. Without the variable file, the network stayed unresolved and the fixed shared path still matched. A prior snapshot cannot prove what the next run will read. Check the run number on the Links tab to identify the source of an observation.</p>
 <h3 id="resolving-links">Resolve the state destination</h3>
 <p>Scan <code>terraform_remote_state</code> and <code>tfe_outputs</code> in root and reachable child modules. Match provider identity as well as the local type. Resolve literals, the workspace name and simple unambiguous inputs first. Leave unresolved expressions visible with their call paths. Never assume that two workspaces with the same short name are related.</p>
 <div class="tw"><table>
@@ -353,7 +353,7 @@ pre.mermaid{background:var(--panel);border:1px dashed var(--line);border-radius:
 <tbody>
 <tr><td>Local</td><td>Canonical path relative to the consuming root. Apply the configured workspace directory for named workspaces.</td><td>Preserve the separate default state path.</td></tr>
 <tr><td>S3</td><td>Known endpoint namespace, bucket and full object key. Named keys include the workspace prefix and workspace name.</td><td>Keep the default key unchanged. A custom endpoint can use the same bucket name.</td></tr>
-<tr><td>HCP Terraform / TFE</td><td>Hostname and workspace ID, resolved from organization and full server name where available.</td><td>Use the server identity even when the terminal shortens a name or shows a CLI alias.</td></tr>
+<tr><td>HCP Terraform / TFE</td><td>Match host, organization and full server name to a loaded workspace with a resolved server ID.</td><td>Use the server identity even when the terminal shortens a name or shows a CLI alias.</td></tr>
 </tbody>
 </table></div>
 <p>Use <strong>Declared</strong> for a reference found in configuration and <strong>Observed</strong> for evidence tied to a specific run or snapshot. Show an <strong>Unresolved</strong> reference without linking it to a guessed target. If the current declaration and a past observation disagree, show both with their provenance. Keep a known external address visible outside the selected scope. Build the consumer list by reversing the references found in scope. Mark incomplete scope and missing modules.</p>
@@ -374,7 +374,7 @@ Inputs · 2
 Consumers · 1
   edge/dev                 declared
 
-Enter Focus   / Filter       ? Help
+Tab Graph   v List           ? Help
 GRAPH ▶ web/dev ▶ LINKS</code></pre>
 </div>
 <div class="pane" data-p="nres">
@@ -385,7 +385,7 @@ Needs · 2
 Used by · 1
   gateway
 
-Enter Focus   / Filter       ? Help
+Tab Graph   v List           ? Help
 GRAPH ▶ web.worker ▶ RESOURCES</code></pre>
 </div>
 <div class="pane" data-p="nmissing">
@@ -396,7 +396,7 @@ Inputs · 2
 Resolution
   Missing var.network_lane
 
-Enter Focus   / Filter       ? Help
+Tab Graph   v List           ? Help
 GRAPH ▶ web/dev ▶ LINKS</code></pre>
 </div>
 </div>
@@ -418,8 +418,8 @@ GRAPH ▶ web/dev ▶ LINKS</code></pre>
 </table></div>
 <p>Counts include internal nodes whenever Terraform emits them in DOT. The saved graphs had 23 and 26 nodes while only 5 and 8 changes were proposed. Read change actions from the matching plan. Never infer changes from node count or assume an unchanged resource will run.</p>
 <h3 id="direction">Give the arrows a meaning</h3>
-<p>Terraform emitted <code>gateway → worker</code> because the gateway depends on the worker. For the resource and workspace views, label the direction <strong>prerequisite → consumer</strong> and draw <code>worker → gateway</code>. Preserve the original edges in diagnostic output. Label a reverse path as a possible impact, with no promise of a change or a fixed execution order.</p>
-<p>Use <code>-type=plan -draw-cycles</code> on request after a cycle error. In a two-resource test, DOT marked both cycle edges in red and Mermaid emitted cycle annotations. Retain a textual cycle path for monochrome terminals.</p>
+<p>Terraform emitted <code>gateway → worker</code> because the gateway depends on the worker. For the resource and workspace views, label the direction <strong>prerequisite → consumer</strong> and draw <code>worker → gateway</code>. Label a reverse path as a possible impact, with no promise of a change or a fixed execution order.</p>
+<p>For separate CLI diagnostics, Terraform accepts <code>graph -type=plan -draw-cycles</code>. In a two-resource test, DOT marked both cycle edges in red and Mermaid emitted cycle annotations.</p>
 <p class="src"><a href="https://developer.hashicorp.com/terraform/cli/commands/graph">Graph command</a> · <a href="https://github.com/hashicorp/terraform/blob/v1.16.3/internal/command/graph.go#L98-L163">Saved-plan handling</a> · <a href="https://developer.hashicorp.com/terraform/internals/graph">Graph internals</a> · <a href="https://developer.hashicorp.com/terraform/internals/json-format">JSON plan structure</a></p>
 </section>
 <section id="module-calls" class="lv2">
@@ -429,11 +429,11 @@ GRAPH ▶ web/dev ▶ LINKS</code></pre>
 <thead><tr><th>View</th><th>Question</th><th>Evidence</th></tr></thead>
 <tbody>
 <tr><td>Calls</td><td>Where is this module declared?</td><td>Follow the <code>EXPLICIT</code> and <code>IMPLICIT</code> paths already present in the inventory. Include empty modules.</td></tr>
-<tr><td>Resource dependencies</td><td>Which other modules supply this module’s inputs?</td><td>Group resource edges by their module paths. Keep each original resource pair available for inspection.</td></tr>
+<tr><td>Resource dependencies</td><td>Which other modules supply this module’s inputs?</td><td>Open the workspace from the selected call and follow the resource addresses, including their module paths.</td></tr>
 <tr><td>Consumers</td><td>Which projects and workspaces might be affected?</td><td>Use the scoped declaration inventory. A disabled conditional still counts as a potential consumer.</td></tr>
 </tbody>
 </table></div>
-<p>On Terraform 1.16.3, setting the deprecated <code>-module-depth</code> to 0, 1 or 2 preserved all six nodes, four edges and both module clusters in the summary. Use call paths to fold the graph locally. The inventory labels describe where a call was declared. Keep any <code>depends_on</code> information separate.</p>
+<p>On Terraform 1.16.3, setting the deprecated <code>-module-depth</code> to 0, 1 or 2 preserved all six nodes, four edges and both module clusters in the summary. Use call paths to identify modules locally. The inventory labels describe where a call was declared. Keep any <code>depends_on</code> information separate.</p>
 <p>A caller can pass a network into a child and use the child’s output in a gateway. Collapsing both root resources into one node produces arrows in both directions. Expand the underlying edges before reporting a Terraform cycle. Missing or stale packages keep the existing partial-scan warning.</p>
 <p class="src"><a href="https://github.com/hashicorp/terraform/blob/v1.16.3/internal/command/graph.go#L406-L436">Terraform graph flags</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/project/dependencies.go">Call discovery</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/adr/0017-transitive-dependencies.md">Module identity</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/tui/dependencies.go">Current grouping</a></p>
 </section>
@@ -518,7 +518,7 @@ GRAPH ▶ web/dev ▶ LINKS</code></pre>
 <p class="src"><a href="https://github.com/coreequip/mermaidascii/blob/v0.3.1/go.mod">Go version for mermaidascii</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/go.mod">Terrafin Go version</a> · <a href="https://github.com/coreequip/mermaidascii/blob/v0.3.1/README.md">Go renderer v0.3.1</a> · <a href="https://github.com/AlexanderGrooff/mermaid-ascii/blob/17ba896e3b5b646680fce752a0adebde4d4fe3e6/README.md">Go CLI 17ba896</a> · <a href="https://github.com/lukilabs/beautiful-mermaid/tree/65f4e0ab8c289e9691a9e5bc4f9eac7108cf449b">beautiful-mermaid 1.1.3</a> · <a href="https://docs.rs/mmdflux/2.6.1/mmdflux/">mmdflux 2.6.1</a></p>
 </section>
 <section id="implementation" class="lv2">
-<h2>How to build it</h2>
+<h2>Implementation choices</h2>
 <div class="tw"><table>
 <thead><tr><th>Approach</th><th>Strength</th><th>Cost and decision</th></tr></thead>
 <tbody>
@@ -532,10 +532,10 @@ GRAPH ▶ web/dev ▶ LINKS</code></pre>
 <ol>
 <li>Resolve the exact project, backend and full workspace identity. Use the calling terminal’s Terraform executable, project directory, workspace and supported variable flags. Request the graph only on explicit selection.</li>
 <li>Parse DOT in Go. Preserve quoted node IDs, isolated vertices, edge-only vertices, instance keys and subgraphs. A display label can repeat. Detailed Mermaid IDs changed between repeated runs in the test.</li>
-<li>Maintain separate relations for module calls, resource dependencies and workspace reads. Index incoming and outgoing neighbors. Retain the original path when hiding provider, expansion or close nodes. Keep the raw diagnostic view available.</li>
-<li>Draw a focused set of rows with Terrafin’s existing <code>tcell</code> renderer. At 80 × 24, show one hop and fold siblings to keep the selection and details visible. Keep full addresses in details. Use a small, bounded Mermaid conversion only after assigning safe IDs and escaping labels. Hide or redact private identifiers in exports by default.</li>
+<li>Maintain separate relations for module calls, resource dependencies and workspace reads. Index incoming and outgoing neighbors. In a plan, follow edges through internal nodes until the next changed instance.</li>
+<li>Draw one hop using the existing <code>tcell</code> renderer. Page through siblings, keep full addresses in details and use a list for disconnected nodes.</li>
 </ol>
-<div class="callout warn"><strong>Opening a graph can read the backend</strong><div>A loopback HTTP backend recorded two state GET requests for each of the default, plan and saved-plan graph commands on Terraform 1.16.3. No lock request appeared for those graph calls. A control plan used LOCK and UNLOCK. A separate explicit local backend rejected a graph after initialization with the backend disabled. Treat resource views as cancellable operations and keep list navigation free of automatic graph requests.</div></div>
+<div class="callout warn"><strong>Opening a graph can read the backend</strong><div>A loopback HTTP backend recorded two state GET requests for each of the default, plan and saved-plan graph commands on Terraform 1.16.3. No lock request appeared for those graph calls. A control plan used LOCK and UNLOCK. A separate explicit local backend rejected a graph after initialization with the backend disabled. Terrafin stages Resources with a private local backend. Initialization can still download modules and providers. Plan reads use the verified saved workspace and may access its backend. Browsing lists never requests a graph automatically.</div></div>
 <div class="callout warn"><strong>A saved plan can contain secrets</strong><div>The JSON for the cross-workspace test contained a synthetic sensitive output that the consuming resource never used. Inspect a valid review through the existing daemon checks. Extract only required identifiers and actions in memory. Do not persist raw JSON, pass plan paths from the UI, send diagrams to external services, renew deadlines or grant approval.</div></div>
 <p class="src"><a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/terraform/runner.go#L103-L191">Terrafin execution context</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/adr/0013-recover-saved-plans.md">Review lifetime</a> · <a href="https://github.com/hashicorp/terraform/blob/v1.16.3/internal/backend/local/backend_local.go#L31-L76">Terraform backend reads</a> · <a href="https://developer.hashicorp.com/terraform/cli/commands/show">Sensitive output</a> · <a href="https://graphviz.org/docs/outputs/svg/">Graphviz SVG</a></p>
 </section>
@@ -553,22 +553,22 @@ GRAPH ▶ web/dev ▶ LINKS</code></pre>
 </table></div>
 <p>With an older CLI, mark any input file that the graph cannot honor. A saved plan for that workspace can provide instance detail. Never change the project’s Terraform version to obtain an output format.</p>
 <p>A small Go probe parsed 54 DOT files (48 resource cases, four workspace reference cases and two cycle cases) with <code>gonum/graph/formats/dot</code> v0.18.0. It compared node IDs and directed edge pairs after sorting. Tests used built-in <code>terraform_data</code>, local modules, synthetic local states and a loopback HTTP backend. No infrastructure was applied. No production provider, credential helper or hosted execution endpoint was exercised.</p>
-<div class="callout"><strong>Outside this test</strong><div>S3 and HCP Terraform / TFE identity rules come from documentation and Terrafin’s existing target code. Test real identity matching with isolated fixtures before enabling those edges. The graph experiments do not extend Terrafin’s supported runner versions or backend modes.</div></div>
+<div class="callout"><strong>Outside this test</strong><div>S3 and HCP Terraform / TFE identity rules come from documentation and Terrafin’s existing target code. Synthetic tests exercise named S3 keys, endpoint isolation and hosted aliases. Live account access remains untested. The graph experiments do not extend Terrafin’s supported runner versions or backend modes.</div></div>
 <p class="src"><a href="https://github.com/hashicorp/terraform/releases/tag/v1.16.0">Terraform 1.16 release notes</a> · <a href="https://pkg.go.dev/gonum.org/v1/gonum@v0.18.0/graph/formats/dot">Go DOT parser</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/adr/0001-local-execution.md">Local execution</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/terraform/process.go">Per-project CLI</a></p>
 </section>
 <section id="next" class="lv2">
-<h2>Suggested first release</h2>
-<p>This is a proposal. The current binary has no <code>:graph</code> command. Ship the two workspace questions together, with a module entry point that uses the same navigation.</p>
+<h2>Keyboard guide</h2>
+<p>Press <code>Ctrl+G</code> on the highlighted row. Each target opens its most relevant graph. The viewer keeps the calling pane, marks, filters and review choices.</p>
 <div class="tw"><table>
 <thead><tr><th>Entry point</th><th>First screen</th><th>Next action</th></tr></thead>
 <tbody>
-<tr><td>Workspaces · <code>:graph links</code></td><td>Known inputs and consumers in the loaded scope.</td><td>Focus a connection for its declaration, match and evidence.</td></tr>
-<tr><td>Workspaces · <code>:graph resources</code></td><td>Pick a module or resource and show its direct neighbors.</td><td>Focus a neighbor or expand a grouped module.</td></tr>
-<tr><td>Modules · <code>:graph</code></td><td>Call sites for the selected source and version.</td><td>Select a root and path, then open a workspace.</td></tr>
-<tr><td>Runs · <code>:graph plan</code></td><td>A later extension for an existing valid review.</td><td>Expand changes by instance without approving the plan.</td></tr>
+<tr><td>Workspace</td><td>Links to inputs and consumers in the loaded scope.</td><td>Inspect the reference with <code>i</code> or press <code>Tab</code> for Resources.</td></tr>
+<tr><td>State resource</td><td>Resources at the corresponding configuration block, when present.</td><td>Focus a neighbor or open the full list with <code>v</code>.</td></tr>
+<tr><td>Project or module</td><td>Modules at the root or selected call site. Choose a call if several match.</td><td>Press <code>w</code> to choose a workspace and access its graphs.</td></tr>
+<tr><td>Pending saved plan</td><td>Plan for that review. Reads do not authorize apply.</td><td>Return to Links to compare observed state reads and declarations.</td></tr>
 </tbody>
 </table></div>
-<p>In Workspaces, bare <code>:graph</code> offers Links and Resources side by side. Use <code>j/k</code> to move, <code>Enter</code> to focus, <code>h/l</code> to fold or expand and <code>Esc</code> to return. Keep <code>g</code> for the first row, <code>/</code> for literal filtering and shifted letters for sorting. The first version should never schedule dependent applies.</p>
+<p>Use <code>Tab</code> and <code>Shift+Tab</code> to switch graphs. Press <code>v</code> to switch between neighbors and a table. Use <code>j/k</code> to move, <code>Enter</code> or <code>l</code> to focus, <code>h</code> or <code>Esc</code> to step back and <code>Ctrl+G</code> to close. Keep <code>g</code> for the first row, <code>/</code> for literal filtering and shifted letters for sorting. Graphs cannot schedule applies.</p>
 <p class="src"><a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/tui.md">Existing keyboard conventions</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/architecture.md">Shared Runs</a></p>
 </section>
 </main>

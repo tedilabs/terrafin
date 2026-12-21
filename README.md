@@ -46,6 +46,11 @@ the list to four workspaces. Press `Enter` on the module for the names.
 Press `Esc` then `o` to see the built-in Terraform provider for the
 same project. Press `m` to return to Modules.
 
+Press `Ctrl+G` on a workspace to [trace dependencies](docs/tui.md#explore-graphs).
+Use `Tab` to switch between workspace links, resource dependencies, module
+calls and an available saved plan. Press `v` for the full node list and
+`Ctrl+G` to return to your selection.
+
 ![The api project after applying dev and stage. Five instances are managed across four workspaces. The default and prod plans are still in review.](docs/images/workspaces.png)
 
 ## Work with a real project

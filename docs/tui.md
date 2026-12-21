@@ -58,6 +58,8 @@ press `Ctrl+L` to open its recorded project.
 - Press `/` and type a case-insensitive substring. `Enter` keeps the filter.
   `Esc` cancels editing. With the list focused, `Esc` clears marks first,
   then a saved filter.
+- Press `Ctrl+G` to [explore graphs](#explore-graphs) for the highlighted
+  target. Inside the viewer, `Tab` switches graphs and `v` switches layouts.
 - In the command bar, a filter, an address or a confirmation field, use
   `Left`, `Right`, `Home` and `End` to move the cursor. `Backspace` removes
   the previous character. `Delete` removes the next one. `Ctrl+W` deletes
@@ -231,6 +233,67 @@ Terrafin reads up to 64 MiB per state for this
 index. An unsupported or unreadable state leaves the count unknown. An
 explicit `s` still requests a full state view. See the
 [cache design and privacy limits](adr/0007-state-cache.md).
+
+## Explore graphs
+
+Highlight a workspace and press **Ctrl+G**. Use **Tab** and **Shift+Tab**
+to switch graphs for that same workspace. The viewer opens from the
+keyboard only. It follows the cursor even when other rows are marked.
+
+| Start on | First graph | What the arrows mean |
+| --- | --- | --- |
+| Workspace in the list or explorer | Links | State source → consumer |
+| State resource | Resources | Required configuration block → dependent block |
+| Project or module | Modules | Parent → child module call |
+| Run with a pending saved plan, its comparison or inspection | Plan | Prerequisite → dependent change in the saved operation graph |
+
+On a project, press `w` to choose a workspace and unlock the other tabs.
+A grouped module may have several call sites. Choose one, then press
+`w` to find its resources in a workspace. Terrafin loads workspace names
+on request if needed. A run outside this terminal's scope asks you to
+open the recorded project first. A run without a saved plan opens the
+current workspace or project graph. It cannot reconstruct a historical plan.
+
+### Follow a connection
+
+- `j/k` or the arrows select a neighbor. `Enter` or `l` moves the focus
+  there. `i` or `Enter` on the center shows the full address, neighbors
+  and available evidence. Use `h` or `Esc` to step back.
+- `v` switches between the neighborhood and all nodes in this graph,
+  including isolated resource blocks. `/` filters the list by literal
+  text. Press `Enter` to accept the filter and `Enter` again to focus
+  a result. `Esc` clears an accepted filter in the list.
+- `Tab` or `]` selects the next graph. `Shift+Tab` or `[` goes back.
+  Each tab remembers its own focus during this visit. Narrow screens
+  show direct neighbors as rows in the same order as the diagram.
+- `Ctrl+L` reloads the current graph. `Ctrl+G` returns to the original
+  view. `q` dismisses the current overlay. Leaving a graph cancels a
+  pending graph read independently of the run queue.
+
+### Read the evidence
+
+**Links** traces `terraform_remote_state` and `tfe_outputs` references in
+the connected part of the loaded scope, including local workspace previews.
+**Declared** means the code names the source. After viewing **Plan**,
+return to Links for **Observed** evidence from that plan's prior state.
+This covers built-in remote state readers. A conditional declaration
+can be inactive. **External** means the destination is outside the known
+set. **Unresolved** means Terrafin could not determine a unique destination.
+Load more projects and reopen the graph to expand coverage.
+
+**Resources** shows configuration blocks and can include inactive resources.
+Terrafin prepares a private copy with an empty local backend. Initialization
+can download modules and providers. A notice identifies CLIs that cannot
+pass the workspace variable file to `terraform graph`. **Modules** follows
+[declarations](#trace-a-dependency), even for modules with no resources.
+
+**Plan** appears when a matching review is available. Check its run number.
+Opening a specific pending run selects that plan. From a workspace, Terrafin
+uses the newest matching pending plan. This graph shows changed instances
+and can leave out unchanged objects between them. Independent branches
+may run together. Opening the graph does not count as inspecting a plan,
+change its expiry or include it for apply. Return to the comparison to
+[inspect and approve](#compare-and-apply).
 
 ## Trace a dependency
 

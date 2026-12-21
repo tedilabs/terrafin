@@ -32,6 +32,14 @@ func (m *model) draw(s tcell.Screen) {
 	defer m.statusBar(c)
 	c.h--
 	m.header(c)
+	if m.graph != nil {
+		if m.help {
+			m.helpPanel(c)
+		} else {
+			m.drawGraph(c)
+		}
+		return
+	}
 	if m.dialog != nil {
 		m.drawDialog(c)
 		return

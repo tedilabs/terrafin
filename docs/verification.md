@@ -28,15 +28,18 @@ completes `:modules`, checks an offline registry response, two calls grouped
 into one row and their nested module. It opens the scope picker and presses
 `o` to check the built-in provider and a registry requirement, alias and lock.
 Filtering by `/implicit` reveals a provider used through two paths. The test
-checks both paths and returns through Modules to Projects. It checks
+checks both paths and returns through Modules to Projects. On a workspace
+it uses `Ctrl+G`, `Tab`, `v` and `Shift+Tab` to check Links, Resources,
+Modules and the remembered list layout. It closes the viewer, checks
 the empty inventory, marks `dev`, moves to `prod`,
 visits details, edits an empty filter, returns to `:workspaces`, rescans
 and verifies that the plan prompt still names only `dev`.
 It backs out with `Ctrl+C`, checks the full scope with `1 h p`, cancels,
 returns to the original mark with `2` and plans all three from Projects.
 It checks the default run limit of 10, edits 20 to 2 with Left and Delete,
-confirms a shared limit of two, opens and closes the Runs comparison,
-then uses `1 h a` to inspect the project and include one plan. It
+confirms a shared limit of two and opens the Runs comparison. From there
+it opens Plan and Links for the saved run and returns to zero included
+plans. It uses `1 h a` to inspect the project and include one plan. It
 verifies the selected and untouched state paths. It detaches, opens
 `--resume` from another directory at 118×29, checks OPEN, the shared limit,
 the parent plan and the log filter. It discards both remaining reviews
@@ -142,6 +145,37 @@ an empty directory. Check that each archive contains one executable named
 `terrafin`, that its CPU and OS match the filename, and that the native
 binary reports the expected version. Repeat `make dist` with the same
 toolchain and checkout and compare manifests.
+
+## Dependency graphs on 2026-12-21
+
+Run the focused checks with Terraform on PATH.
+
+```sh
+go test -count=1 -run 'Graph|References|WorkspaceRemoteIdentity' ./internal/...
+```
+
+- A private tmux session used four local projects and two nested module
+  calls. A plan for `web/dev` produced nine changes. Its Resources view
+  had nine blocks and seven edges. The Plan view had nine instances and
+  thirteen edges, including separate worker keys. Links showed two
+  observed sources and one declared consumer. The 38×9 layout kept the
+  same focused node and both directions visible.
+- A separate local fixture used six `for_each` keys containing dots, quotes,
+  brackets, backslashes, an arrow and Korean text. Create, replace and
+  destroy plans each retained eight addresses and twelve edges. The
+  destroy plan reversed the prerequisite direction. Only the local
+  `terraform_data` fixture was applied.
+- Simulation tests cover wide characters, forty consumers, disconnected
+  resources, literal filtering, call selection, cancellation, late replies,
+  external discard and preserving the caller's marks and review choices.
+  The RPC test verifies that graph access alone cannot authorize apply.
+- The isolated Terraform graph checks ran against 1.9.8, 1.12.2, 1.13.3,
+  1.14.3, 1.15.6, 1.16.3, 1.16.5 and 1.17.2. These checks cover a subset
+  of the CLI behavior. The supported runner policy is unchanged.
+- Synthetic destinations exercise custom S3 endpoints, named keys and
+  hosted aliases. No live S3, HCP Terraform or TFE account was used.
+  Check [graph semantics](adr/0018-dependency-graphs.md) before interpreting
+  missing or unresolved edges.
 
 ## Nested dependencies on 2026-12-21
 

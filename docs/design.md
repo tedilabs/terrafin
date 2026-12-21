@@ -169,22 +169,25 @@ Report missing packages and stale installations while preserving readable
 branches. [ADR 0017](adr/0017-transitive-dependencies.md) defines the traversal
 and the limits of a static inventory.
 
-## Graph proposal
+## Dependency graphs
 
-The proposed `:graph` command would give **Workspace links** and
-**Resources** equal prominence. Links would show which workspaces supply
-state and which callers in the loaded scope read it. Keep declarations,
-observations and unresolved targets distinct. Resources would use the
-selected project's `terraform graph` output to show a resource's immediate
-prerequisites and consumers. Label the summary as configuration, since a
-block can produce zero or many instances in a given workspace.
+Press `Ctrl+G` on a target to [explore its connections](tui.md#explore-graphs).
+The viewer keeps the calling pane, selection and filters. Use `Tab` and
+`Shift+Tab` to move between graphs for that target. Use `v` to switch
+between direct neighbors and the full node list. Graphs open by shortcut
+only. They never schedule a run.
 
-From Modules, start at a specific project and call path. Keep the call
-tree separate from resource dependencies. The proposed terminal view uses
-Go to read DOT and draw selectable neighbors. Mermaid can export the
-visible selection. Open the [graph research and mockups](graph-options.html)
-locally in a browser to compare the layouts, renderers and CLI versions.
-These commands are still under consideration.
+**Links** and **Resources** answer complementary questions. Links traces
+which workspaces supply state and which consumers read it in the loaded
+scope. Resources follows Terraform's dependency graph for the selected
+configuration. One block can produce zero or many instances.
+**Modules** follows declarations from parent to child. **Plan** shows
+instance changes from a specific pending review. A review remains subject
+to its original inspection, expiry and approval rules.
+
+See [ADR 0018](adr/0018-dependency-graphs.md) for the data sources and
+safety boundaries. Open the [graph research and mockups](graph-options.html)
+locally to compare rendering options and CLI versions.
 
 ## Configuration
 
