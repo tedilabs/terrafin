@@ -399,10 +399,11 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		scope = countLabel(len(jobs[0].Addresses), "target")
 		if source != nil {
 			if len(jobs[0].Addresses) > len(source.marked) {
+				scope = fmt.Sprintf("%d addresses", len(jobs[0].Addresses))
 				note += "\nMoves require both addresses. Verify each source and destination."
 			}
 			if hidden := source.hidden(); hidden > 0 {
-				scope += fmt.Sprintf(" · %d hidden", hidden)
+				scope += " · " + countLabel(hidden, "hidden mark")
 			}
 		}
 		note += "\nTerraform may include dependencies. Follow with a full plan."

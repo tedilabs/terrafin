@@ -82,8 +82,12 @@ func (m *model) planTargets(r *core.Run) {
 		for _, change := range out.RunGraph.Changes {
 			if change.Address != "" && !seen[change.Address] {
 				seen[change.Address] = true
-				if change.PreviousAddress != "" && change.PreviousAddress != change.Address {
-					p.previous[change.Address] = change.PreviousAddress
+				old := change.PreviousAddress
+				if old == "" && r.Job.Action == tf.Destroy {
+					old = r.Job.MovedFrom[change.Address]
+				}
+				if old != "" && old != change.Address {
+					p.previous[change.Address] = old
 				}
 				p.choices = append(p.choices, targetChoice{change.Address, change.Action})
 			}
@@ -215,6 +219,12 @@ func (m *model) targetKey(e *tcell.EventKey) {
 			job.Addresses = append(job.Addresses, addr)
 			if old := p.previous[addr]; old != "" {
 				job.Addresses = append(job.Addresses, old)
+				if job.Action == tf.Destroy {
+					if job.MovedFrom == nil {
+						job.MovedFrom = map[string]string{}
+					}
+					job.MovedFrom[addr] = old
+				}
 			}
 		}
 		slices.Sort(job.Addresses)
