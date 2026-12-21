@@ -56,6 +56,12 @@ func targetIssue(cmd string, rows []row) string {
 		if cmd == "unlock" && !t.Hosted() && t.Backend != "s3" {
 			return "Remote state only"
 		}
+	case "replace":
+		for _, r := range rows {
+			if r.status == "data" {
+				return "Only managed instances can be replaced"
+			}
+		}
 	case "taint", "untaint":
 		if len(rows) != 1 {
 			return "Choose one managed instance"

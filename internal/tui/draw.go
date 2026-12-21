@@ -65,7 +65,7 @@ func (m *model) draw(s tcell.Screen) {
 	if m.focus == preview && c.h < 15 {
 		r, _ := m.current(false)
 		m.details(c, 0, 1, c.w, c.h-2, r, nil)
-		m.footer(c, r, false)
+		m.footer(c, r, nil)
 		return
 	}
 	timeline := m.view == runs && m.timeline
@@ -101,12 +101,12 @@ func (m *model) draw(s tcell.Screen) {
 		m.details(c, split, 1, c.w-split, c.h-2, r, nil)
 	}
 	var current row
-	changed := false
+	var selected []row
 	if !drawer {
 		rows := m.listRows(false)
 		n := rows.len()
-		selected := m.marked.targets(rows.items)
-		changed = len(m.marked) != len(selected)
+		selected = m.marked.targets(rows.items)
+		changed := len(m.marked) != len(selected)
 		if m.focus != preview && c.h >= 15 && m.view != stateView {
 			mid = min(c.h-8, max(6, n+3))
 			if timeline {
@@ -235,7 +235,7 @@ func (m *model) draw(s tcell.Screen) {
 			m.details(c, split, top, c.w-split, c.h-1-top, r, selected)
 		}
 	}
-	m.footer(c, current, changed)
+	m.footer(c, current, selected)
 }
 
 func countLabel(n int, noun string) string {
