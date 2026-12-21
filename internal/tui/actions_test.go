@@ -484,8 +484,8 @@ func TestSinglePlanReviewLabel(t *testing.T) {
 	addPlans(m, tf.Plan, 1)
 	m.view = runs
 	typeText(m, "a")
-	if !strings.Contains(render(t, m, 80, 24), "1 target  ·  0 included") {
-		t.Fatal("expected a single target")
+	if !strings.Contains(render(t, m, 80, 24), "1 workspace  ·  0 included") {
+		t.Fatal("expected a single workspace")
 	}
 }
 

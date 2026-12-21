@@ -343,7 +343,7 @@ module "worker" {
 	show("Enter", "Additional changes (0)")
 	show("Space", "Type apply api/dev")
 	show("apply Space api/dev Tab Enter", "1 included")
-	show("Tab", "Targets  1 instance")
+	show("Tab", "Target addresses (1)")
 	show("Enter", "Succeeded")
 	write("api/dev.tfvars", []byte("zones = [\"east\", \"west\"]\n"))
 	show("C-l", "Workspace  /  dev")
@@ -352,7 +352,7 @@ module "worker" {
 	show("/ east Enter Space y", "1 target · 1 new")
 	show("Tab Enter", "Enter Inspect")
 	show("Enter", "Additional changes (0)")
-	show("Space Tab", "Targets  1 instance")
+	show("Space Tab", "Target addresses (1)")
 	show("Enter", "Succeeded")
 	after, err = os.ReadFile(filepath.Join(root, "terraform.tfstate.d/dev/terraform.tfstate"))
 	if err != nil || bytes.Contains(after, []byte("west")) || !bytes.Contains(after, []byte("east")) {

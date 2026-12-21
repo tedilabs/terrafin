@@ -136,6 +136,10 @@ or `Ctrl+A` to add visible rows. Marks persist across searches. The header
 and confirmation count hidden marks. `Esc` clears the filter before closing
 the picker. `Enter` shows the full address and `0` clears every mark.
 
+A `→` row marks a moved instance. Search for either address and press
+`Enter` to see both. Selecting the row targets both the old and new addresses.
+If Terraform still reports an excluded move, review a full plan.
+
 Press `p` for a new plan, `a` to review changes or `d` to review destruction.
 Check the exact addresses. Review reuses only a pending plan with the same
 workspace, operation and address set. A new plan uses current inputs.

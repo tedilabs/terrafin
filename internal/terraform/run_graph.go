@@ -23,6 +23,7 @@ type RunGraph struct {
 type ResourceChange struct {
 	Address, Action string
 	Fields          []string
+	PreviousAddress string `json:",omitempty"`
 }
 
 var instanceKey = regexp.MustCompile(`\[(?:"(?:\\.|[^"\\])*"|[0-9]+)\]`)
@@ -199,7 +200,7 @@ func projectRunGraph(data []byte) *RunGraph {
 		block := BlockAddress(d.Address)
 		visible[block] = block
 		if action := d.action(); action != "no-op" {
-			g.Changes = append(g.Changes, ResourceChange{d.Address, action, d.fields()})
+			g.Changes = append(g.Changes, ResourceChange{Address: d.Address, Action: action, Fields: d.fields(), PreviousAddress: d.PreviousAddress})
 		}
 	}
 	deps := map[string][]string{}

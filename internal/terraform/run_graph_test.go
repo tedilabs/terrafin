@@ -34,7 +34,7 @@ func TestGraphProjectsOnlyChangeMetadata(t *testing.T) {
 	if g == nil || len(g.Changes) != 5 || len(g.Edges) != 2 ||
 		!slices.Equal(g.Changes[0].Fields, []string{"input", "output"}) ||
 		g.Changes[1].Action != "create/delete" || g.Changes[2].Action != "delete/create" ||
-		g.Changes[3].Action != "move" || g.Changes[4].Action != "import" ||
+		g.Changes[3].Action != "move" || g.Changes[3].PreviousAddress != "terraform_data.old" || g.Changes[4].Action != "import" ||
 		!slices.Contains(g.Edges, GraphEdge{From: "terraform_data.network", To: "module.web.terraform_data.node"}) ||
 		!slices.Contains(g.Edges, GraphEdge{From: "module.web.terraform_data.node", To: "terraform_data.gateway"}) {
 		t.Fatal(g)
