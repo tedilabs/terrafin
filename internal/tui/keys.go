@@ -560,6 +560,10 @@ func (m *model) key(e *tcell.EventKey) {
 		m.graphKey(e)
 		return
 	}
+	if m.runGraph != nil {
+		m.progressKey(e)
+		return
+	}
 	if m.dialog != nil {
 		if !m.paste && k == tcell.KeyCtrlG {
 			if r := m.reviewGraphRun(); r != nil {

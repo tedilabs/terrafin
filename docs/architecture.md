@@ -313,7 +313,7 @@ IDs survive gaps in history. Recovery files have an independent lifetime.
 
 | Path under `~/.local/state/terrafin/` | Contents | Lifetime |
 | --- | --- | --- |
-| `terrafin.db` | Shared runs, groups, targets, links and sanitized events | 30 days after settlement by default, subject to the linked history rule |
+| `terrafin.db` | Shared runs, groups, targets, links, sanitized events and run graphs | 30 days after settlement by default, subject to the linked history rule |
 | `terrafin-v1-*.db` | Private backup made when upgrading a session database | Outside automatic retention. Protect it until rollback is no longer needed |
 | `inventory.db` | [Workspace inventories and encrypted details](adr/0007-state-cache.md), key fingerprint and encryption counter | Disposable, one revision per physical state |
 | `work/run-<run-id>/` | `source/`, `data/`, optional `plugin-cache/` and saved `plan.tfplan` when present | Uses the original review run ID through apply. Disposed after use or expiry unless recovery needs it |
@@ -337,6 +337,11 @@ output. Paths, workspace names, resource addresses, lock IDs and recovery
 locations can still identify infrastructure. Restrict access to the whole
 directory. If the journal fails, the scheduler refuses new work, cancels
 queued jobs and continues draining running processes. History may be incomplete.
+
+The [run graph](adr/0019-run-graphs.md) reads a per-run summary separately
+from the shared snapshot. The client replays resource events by sequence
+and follows the selected run ID across filter changes. An apply receives
+its own copy of the reviewed change summary in the enqueue transaction.
 
 On a failed upload, rescue the recovery file before removing its directory.
 Preserve that directory if rescue fails. Show the location, result and target.

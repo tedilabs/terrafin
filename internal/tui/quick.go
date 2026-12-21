@@ -66,6 +66,9 @@ func (m *model) emptyRuns() (string, []string) {
 }
 
 func (m *model) pinnedLog() int {
+	if m.runGraph != nil {
+		return m.runGraph.id
+	}
 	if m.view == runs && m.focus == preview {
 		id, _ := strconv.Atoi(m.cursor[runs])
 		return id
@@ -101,6 +104,9 @@ func (m *model) archiveQuery() core.ArchiveQuery {
 
 func (m *model) runKey(ch rune) bool {
 	switch ch {
+	case 'v':
+		m.openProgress()
+		return true
 	case '4':
 		m.quick = allRuns
 	case '5':

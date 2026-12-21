@@ -12,7 +12,7 @@ func TestGraphProjectsOnlyChangeMetadata(t *testing.T) {
 	 "resource_changes":[
 	  {"address":"terraform_data.network","change":{"actions":["update"],
 	   "before":{"input":{"private_key":"old secret"},"id":1},
-	   "after":{"input":{"private_key":"new secret"},"id":1},
+	   "after":{"input":{"private_key":"new secret"},"id":1,"missing":null},
 	   "after_unknown":{"output":true,"id":false}}},
 	  {"address":"module.web[\"a.b[1]\"].terraform_data.node[1]","change":{"actions":["create","delete"]}},
 	  {"address":"terraform_data.gateway","change":{"actions":["delete","create"]}},
@@ -65,5 +65,19 @@ func TestGraphResourceEvents(t *testing.T) {
 		{"apply_complete", "test.x", "create"}, {"apply_errored", "test.y  ", "unknown"},
 	}) || got[1].Line() != "replace  test.x" {
 		t.Fatal(got, ok, err)
+	}
+}
+
+func TestGraphKeepsCheckedBlockReferencesOutOfApplyChanges(t *testing.T) {
+	g := projectRunGraph([]byte(`{
+	 "resource_changes":[
+	  {"address":"test.base","change":{"actions":["no-op"]}},
+	  {"address":"test.worker","change":{"actions":["create"],"after":{"test":null,"other":1}}}
+	 ],
+	 "configuration":{"root_module":{"resources":[{"address":"test.worker","depends_on":["test.base"]}]}}
+	}`))
+	if g == nil || len(g.Changes) != 1 || !slices.Equal(g.Changes[0].Fields, []string{"other"}) ||
+		!slices.Equal(g.Edges, []GraphEdge{{From: "test.base", To: "test.worker"}}) {
+		t.Fatal(g)
 	}
 }

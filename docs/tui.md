@@ -623,7 +623,44 @@ Confirming `c` here would send a cancellation request only to run `#10`.
 | `j` or `k` | Select a run and follow its log below |
 | `<` or `>` | Visit the parent attempt or follow the latest retry or approved apply |
 | `1` | Open the explorer as a drawer |
+| `v` | Follow the highlighted plan or apply by resource |
 | `t` | Return to the table with the same selected run and filter |
+
+### Follow a run graph
+
+Press `v` on a plan or apply in the table or timeline. The graph stays
+on that run ID even if the run leaves the active filter. It also works
+on retained runs after `--resume`.
+
+```text
+ #4  apply  running  qa/default
+ ▶ 1 running  ✓ 2 done  ○ 2 waiting
+
+    RESOURCE                          STATUS       CHANGE
+  ╭─✓  terraform_data.worker["east"]   done         ~ update
+  ├─▶  terraform_data.worker["west"]   running 1/2  ± replace
+  ├─✓  terraform_data.worker["north"]  done         ~ update
+  ╰─┬─○  terraform_data.gateway        waiting      ~ update
+    ╰─○  terraform_data.endpoint       waiting      ~ update
+```
+
+- **Plan** shows checks and proposed changes. Terraform may report a new
+  resource only when planning finishes. `?` marks a declared block with
+  no reported instance. It may expand to zero or many instances.
+- **Apply** starts with the reviewed changes. `○` waits for a start event,
+  `▶` marks work in progress and `✓` marks completion. A replacement
+  requires both create and delete. `×` flags a failure or incomplete work.
+  Check the log and state before retrying an interrupted write.
+- **Lines** connect configuration blocks. They can omit references and do
+  not predict scheduling or the order of deletes. `Ctrl+G` on a pending
+  review opens the [saved operation graph](#explore-graphs).
+
+Use `j` or `k` to pause automatic follow and select an instance. `f` toggles
+follow. `Enter` shows its full address, changed or computed field names,
+timing and block references. `/` filters by literal text within this graph.
+`Esc` backs out one step. `v` returns to Runs and `t` opens the timeline.
+Use the normal review flow to inspect the actual values and approve changes.
+Older runs may have only log events.
 
 ### Act on one run
 

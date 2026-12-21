@@ -335,17 +335,15 @@ func (m *model) showGraph(kind core.GraphKind) {
 	})
 }
 
-var instanceKey = regexp.MustCompile(`\[(?:"(?:\\.|[^"\\])*"|[0-9]+)\]`)
-
 func graphResource(graph tf.Graph, call, address string) string {
-	block := instanceKey.ReplaceAllString(address, "")
+	block := tf.BlockAddress(address)
 	candidate := ""
 	for _, n := range graph.Nodes {
 		if n.ID == address {
 			return address
 		}
 		if candidate == "" {
-			id := instanceKey.ReplaceAllString(n.ID, "")
+			id := tf.BlockAddress(n.ID)
 			if id == block || block == "" && call != "" && strings.HasPrefix(id, call+".") {
 				candidate = n.ID
 			}
@@ -357,7 +355,7 @@ func graphResource(graph tf.Graph, call, address string) string {
 var modulePrefix = regexp.MustCompile(`^module\.([^.\[]+(?:\[(?:"(?:\\.|[^"\\])*"|[0-9]+)\])?)\.`)
 
 func resourceCall(address string) string {
-	name := instanceKey.ReplaceAllString(address, "")
+	name := tf.BlockAddress(address)
 	rest := name
 	for strings.HasPrefix(rest, "module.") {
 		_, remaining, ok := strings.Cut(rest[len("module."):], ".")

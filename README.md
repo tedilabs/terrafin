@@ -51,6 +51,10 @@ Use `Tab` to switch between workspace links, resource dependencies, module
 calls and an available saved plan. Press `v` for the full node list and
 `Ctrl+G` to return to your selection.
 
+In Runs, press `t` to compare workspaces on a timeline. Press `v` on a
+plan or apply to [follow individual resources](docs/tui.md#follow-a-run-graph).
+Select a row and press `Enter` for its changes and dependencies.
+
 ![The api project after applying dev and stage. Five instances are managed across four workspaces. The default and prod plans are still in review.](docs/images/workspaces.png)
 
 ## Work with a real project

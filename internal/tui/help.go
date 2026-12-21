@@ -7,6 +7,24 @@ type shortcut struct {
 }
 
 func (m *model) keyGuide() (string, []shortcut) {
+	if m.runGraph != nil {
+		return "Run graph", []shortcut{
+			{"↑ ↓  k j", "Select a resource and pause follow"},
+			{"f", "Follow active work or pause"},
+			{"/", "Filter addresses, changes, status or fields"},
+			{"Enter  i", "Inspect one instance and its block references"},
+			{"h  Esc", "Close details, clear a filter or go back"},
+			{"v  q", "Return to the previous Runs view"},
+			{"t", "Switch to the timeline"},
+			{"", "Reading the graph"},
+			{"▶  ○  ✓", "Running, waiting and finished"},
+			{"?", "A declared block with no reported instance"},
+			{"×", "Failed, interrupted or partial work"},
+			{"±", "Replacement needs both creation and deletion"},
+			{"Links", "Configuration references between blocks. Terraform can schedule changes in a different order."},
+			{"Fields", "Changed top-level attributes. Values stay out of history."},
+		}
+	}
 	if m.graph != nil {
 		if m.graph.picker != nil {
 			return "Graph selection", []shortcut{
@@ -176,6 +194,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("/", "Filter by target, action, status, #3 or G1")
 		add("", "Run list")
+		add("v", "Open the resource graph for a plan or apply")
 		if m.timeline {
 			add("t", "Return to the run table")
 			add("[ ]", "Previous or next matching group")
