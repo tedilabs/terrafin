@@ -223,7 +223,7 @@ func (m *model) drawDialog(c canvas) {
 		}
 		label := "From  "
 		if p.destination == "" && p.challenge != "" {
-			label = "Forget  "
+			label = "Target  "
 		}
 		c.put(3, top, c.w-6, label+tail(p.source, c.w-6-width(label)), sky.Bold(true))
 		top++

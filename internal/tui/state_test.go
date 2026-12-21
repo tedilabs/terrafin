@@ -329,3 +329,85 @@ func TestFailedReloadHidesPreviousState(t *testing.T) {
 		t.Fatal("previous read still actionable")
 	}
 }
+
+func TestTaintShortcutsCheckStatusAndUseOneAddress(t *testing.T) {
+	for _, tc := range []struct {
+		key     string
+		tainted bool
+		want    tf.Action
+	}{
+		{"t", false, tf.Taint}, {":taint", false, tf.Taint},
+		{"u", true, tf.Untaint}, {":untaint", true, tf.Untaint},
+		{"t", true, ""}, {"u", false, ""},
+	} {
+		m := stateSample()
+		m.state.resources[1].Mode = "managed"
+		m.state.resources[1].Tainted = tc.tainted
+		m.cursor[stateView] = m.state.resources[1].Address
+		want := "t Taint"
+		if tc.tainted {
+			want = "u Untaint"
+		}
+		if view := render(t, m, 80, 24); !strings.Contains(view, want) || (tc.tainted && !strings.Contains(view, "tainted")) {
+			t.Fatal(view)
+		}
+		var sent tf.Job
+		m.send = func(req d.Request, _ func(d.Response, error)) {
+			if req.Op != d.Submit || len(req.Batch.Jobs) != 1 {
+				t.Fatalf("unexpected send %s", req.Op)
+			}
+			sent = req.Batch.Jobs[0]
+		}
+		if strings.HasPrefix(tc.key, ":") {
+			command(m, tc.key[1:])
+		} else {
+			typeText(m, tc.key)
+		}
+		if sent.Action != tc.want || tc.want != "" && (len(sent.Addresses) != 1 || sent.Addresses[0] != m.state.resources[1].Address || sent.Target != m.state.target) {
+			t.Errorf("%s on tainted=%t: %#v", tc.key, tc.tainted, sent)
+		}
+	}
+	m := stateSample()
+	m.state.resources[0].Mode = "data"
+	m.state.resources[1].Mode = "managed"
+	m.send = func(req d.Request, _ func(d.Response, error)) { t.Fatalf("invalid taint sent %s", req.Op) }
+	typeText(m, "tu")
+	press(m, tcell.KeyCtrlA)
+	typeText(m, "tu")
+	command(m, "taint")
+}
+
+func TestTaintConfirmationPinsAddressAndReview(t *testing.T) {
+	m := stateSample()
+	j := tf.Job{Target: m.state.target, Action: tf.Taint, Addresses: []string{east}}
+	r := &core.Run{ID: 7, Job: j, Status: core.Pending, Expires: time.Now().Add(time.Minute)}
+	m.stateConfirmation(r, core.Details{Challenge: "taint network/prod", Revision: 4})
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Target  "+east) || !strings.Contains(v, "next plan may replace") || strings.Contains(v, "Forget") {
+		t.Fatal(v)
+	}
+	calls := 0
+	m.send = func(req d.Request, _ func(d.Response, error)) {
+		calls++
+		if req.Op != d.Approve || len(req.Approval.Items) != 1 {
+			t.Fatal(req.Op)
+		}
+		c := req.Approval.Items[0]
+		if c.ID != 7 || c.Revision != 4 || c.Challenge != "taint network/prod" {
+			t.Fatal(c)
+		}
+	}
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if calls != 0 {
+		t.Fatal("approved without challenge")
+	}
+	if m.dialog.focused {
+		press(m, tcell.KeyTab)
+	}
+	typeText(m, "taint network/prod")
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if calls != 1 {
+		t.Fatal("confirmation failed")
+	}
+}

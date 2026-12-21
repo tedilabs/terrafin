@@ -30,7 +30,11 @@ type Inventory struct {
 	Resources     []Address
 }
 
-type Address struct{ Address, Type string }
+type Address struct {
+	Address, Type string
+	// Only live state previews use these fields. Keep them out of the disk index.
+	mode, status string
+}
 
 var (
 	errStateFormat  = errors.New("unrecognized state format")
@@ -48,8 +52,8 @@ func ParseInventory(data []byte) (Inventory, error) {
 		Resources []struct {
 			Mode, Module, Type, Name string
 			Instances                []struct {
-				Deposed string
-				Key     json.RawMessage `json:"index_key"`
+				Deposed, Status string
+				Key             json.RawMessage `json:"index_key"`
 			}
 		}
 	}
@@ -85,7 +89,7 @@ func ParseInventory(data []byte) (Inventory, error) {
 					return Inventory{}, errStateFormat
 				}
 			}
-			idx.Resources = append(idx.Resources, Address{addr, r.Type})
+			idx.Resources = append(idx.Resources, Address{Address: addr, Type: r.Type, mode: r.Mode, status: instance.Status})
 			if r.Mode == "managed" {
 				idx.Managed++
 			}

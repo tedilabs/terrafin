@@ -297,6 +297,15 @@ module "worker" {
 	show("", "p Plan")
 	show("s", "terraform_data.replica")
 	show("", "memory only")
+	show("t", "Type taint api/dev")
+	show("taint Space api/dev Tab Enter", "u Untaint")
+	show("", "tainted")
+	show("u", "Type untaint api/dev")
+	show("untaint Space api/dev Tab Enter", "t Taint")
+	state, err = os.ReadFile(filepath.Join(root, "terraform.tfstate.d/dev/terraform.tfstate"))
+	if err != nil || bytes.Contains(state, []byte("tainted")) || !bytes.Contains(state, []byte("west")) {
+		t.Fatal("untaint did not restore the managed instance", err)
+	}
 	show("?", "Forget one binding and keep the object")
 	show("Escape", "terraform_data.replica")
 	show("r", "return to Workspaces first")

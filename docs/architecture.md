@@ -113,7 +113,7 @@ Databases and recovered state use `0600`.
 | `terrafin.db` | Run records, targets, links, selected log events, graph summaries and verification data for pending plans |
 | `inventory.db` | [Plaintext inventory and encrypted state details](adr/0007-state-cache.md) |
 | `work/run-<id>/` | Private source, data, optional plugin cache and saved plan. An apply uses its plan's directory |
-| `recovery/backup-*/before.tfstate` | State saved before moving or forgetting a binding |
+| `recovery/backup-*/before.tfstate` | State saved before a move, forget, taint or untaint |
 | `recovery/upload-*/errored.tfstate` | State rescued after a failed upload. If rescue fails, keep the reported working directory |
 
 Saved plans, copied inputs and state files can contain

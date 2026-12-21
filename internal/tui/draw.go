@@ -394,7 +394,8 @@ func (m *model) columns(w int, rows []row) []column {
 	case workspaces:
 		return workspaceColumns(w, rows)
 	case stateView:
-		return []column{{"RESOURCE ADDRESS", w - 4, func(r row) string { return tail(r.name, w-5) }}}
+		n := w - 4 - status.size
+		return []column{{"RESOURCE ADDRESS", n, func(r row) string { return tail(r.name, n-1) }}, status}
 	case runs:
 		title = "TARGET"
 		before = append(before, column{"RUN", 7, func(r row) string { return "#" + r.id }})

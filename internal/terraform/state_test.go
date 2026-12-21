@@ -257,3 +257,117 @@ func TestCustomDataIsNotAPlanInput(t *testing.T) {
 		t.Fatal("worker switched the original workspace")
 	}
 }
+
+func TestTaintAndUntaintReviewedInstances(t *testing.T) {
+	r, root := cli(t)
+	ctx := t.Context()
+	targets, err := r.List(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := targets[1]
+	log := func(line string) {
+		if strings.Contains(line, "DO-NOT-LOG") {
+			t.Fatal("secret in log")
+		}
+	}
+	const address = "terraform_data.first"
+	prepare := func(a Action, addresses ...string) Outcome {
+		t.Helper()
+		o, err := r.Prepare(ctx, Job{Target: target, Action: a, Addresses: addresses}, log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o.Review != nil {
+			t.Cleanup(func() { _ = o.Review.Discard() })
+		}
+		return o
+	}
+	commit := func(v *Review) Outcome {
+		t.Helper()
+		if v == nil {
+			t.Fatal("missing review")
+		}
+		o, err := r.Commit(ctx, v, v.Challenge, log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	reject := func(a Action, addresses ...string) {
+		t.Helper()
+		if out, err := r.Prepare(ctx, Job{Target: target, Action: a, Addresses: addresses}, log); err == nil || out.Review != nil {
+			t.Fatalf("accepted %s %v", a, addresses)
+		}
+	}
+	commit(prepare(Plan).Review)
+	before, err := os.ReadFile(target.Location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reject(Taint)
+	reject(Taint, address, address)
+	reject(Taint, "terraform_data.unknown")
+	reject(Untaint, address)
+	mark := prepare(Taint, address).Review
+	other := prepare(Taint, address).Review
+	if mark == nil || mark.Challenge != "taint "+target.Label() || mark.Job.Addresses[0] != address || !strings.Contains(mark.Body, "backup") {
+		t.Fatal("missing addressed preview")
+	}
+	if _, err := r.Commit(ctx, mark, "", log); err == nil {
+		t.Fatal("unconfirmed taint")
+	}
+	if after, err := os.ReadFile(target.Location); err != nil || string(before) != string(after) {
+		t.Fatal("preview changed state")
+	}
+	out := commit(mark)
+	if info, err := os.Stat(out.Backup); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("missing private state backup", err)
+	}
+	if _, err := r.Commit(ctx, other, other.Challenge, log); err == nil || !strings.Contains(err.Error(), "state changed") {
+		t.Fatal("allowed stale taint", err)
+	}
+	rows := prepare(State).Resources
+	if len(rows) != 1 || rows[0].Mode != "managed" || !rows[0].Tainted {
+		t.Fatal("taint missing")
+	}
+	reject(Taint, address)
+	replace := prepare(Plan)
+	if replace.Counts.Add != 1 || replace.Counts.Remove != 1 {
+		t.Fatal("taint did not plan replacement")
+	}
+	clearMark := prepare(Untaint, address).Review
+	if clearMark == nil || clearMark.Challenge != "untaint "+target.Label() {
+		t.Fatal("missing untaint confirmation")
+	}
+	if out := commit(clearMark); out.Backup == "" {
+		t.Fatal("missing untaint backup")
+	}
+	if rows := prepare(State).Resources; len(rows) != 1 || rows[0].Tainted {
+		t.Fatal("untaint failed")
+	}
+	if !prepare(Plan).Clean {
+		t.Fatal("untaint changed the object")
+	}
+	if b, err := os.ReadFile(filepath.Join(root, ".terraform/environment")); err != nil || string(b) != "prod" {
+		t.Fatal("workspace selection changed")
+	}
+}
+
+func TestTaintPreviewRequiresCurrentManagedInstance(t *testing.T) {
+	for _, tc := range []struct {
+		addr  string
+		valid bool
+	}{
+		{`module.child["east"].example.app[0]`, true},
+		{`module.child["east"].example.app`, false},
+		{`data.example.lookup`, false},
+		{`module.child["east"].example.app[1]`, false},
+		{`example.named["a\"b"]`, true},
+	} {
+		_, err := taintPreview([]byte(stateExample), Taint, tc.addr)
+		if (err == nil) != tc.valid {
+			t.Errorf("address %s: %v", tc.addr, err)
+		}
+	}
+}

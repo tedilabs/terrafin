@@ -23,7 +23,7 @@ func (m *model) commands() []string {
 	case workspaces:
 		return []string{"destroy-plan", "fmt", "delete-workspace", "unlock"}
 	case stateView:
-		return []string{"destroy-plan", "forget"}
+		return []string{"destroy-plan", "forget", "taint", "untaint"}
 	case runs:
 		if r, ok := m.current(false); ok && r.run.Open() && r.run.LockID != "" {
 			return []string{"unlock"}
@@ -55,6 +55,24 @@ func targetIssue(cmd string, rows []row) string {
 		}
 		if cmd == "unlock" && !t.Hosted() && t.Backend != "s3" {
 			return "Remote state only"
+		}
+	case "taint", "untaint":
+		if len(rows) != 1 {
+			return "Choose one managed instance"
+		}
+		switch rows[0].status {
+		case "managed":
+			if cmd == "untaint" {
+				return "Instance is not tainted"
+			}
+		case "tainted":
+			if cmd == "taint" {
+				return "Already tainted"
+			}
+		case "data":
+			return "Data sources cannot be tainted"
+		default:
+			return "Reload state with the current daemon"
 		}
 	case "forget":
 		if len(rows) != 1 {

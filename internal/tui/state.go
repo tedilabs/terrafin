@@ -27,7 +27,11 @@ func (s *stateTable) invalidate() {
 func (m *model) stateAction(key string) bool {
 	if m.focus == list && m.view == stateView {
 		switch key {
-		case "p", "a", "e", "d", "m", "forget", "destroy-plan":
+		case "t":
+			key = "taint"
+		case "u":
+			key = "untaint"
+		case "p", "a", "e", "d", "m", "forget", "destroy-plan", "taint", "untaint":
 		default:
 			return false
 		}
@@ -45,6 +49,13 @@ func (m *model) stateAction(key string) bool {
 			j.Addresses = append(j.Addresses, r.name)
 		}
 		switch key {
+		case "taint", "untaint":
+			if issue := targetIssue(key, rows); issue != "" {
+				m.notice(issue)
+				return true
+			}
+			j.Action = tf.Action(key)
+			m.startState(j)
 		case "m", "forget":
 			if len(rows) != 1 {
 				m.notice("Choose one resource instance")
@@ -179,10 +190,15 @@ func (m *model) observeState() {
 	if r.Commit {
 		t := r.Job.Target
 		switch r.Job.Action {
-		case tf.Move, tf.Forget:
+		case tf.Move, tf.Forget, tf.Taint, tf.Untaint:
 			from := r.Job.Addresses[0]
 			receipt := "Forgot " + from
-			if r.Job.Action == tf.Move {
+			switch r.Job.Action {
+			case tf.Taint:
+				receipt = "Marked " + from + " as tainted"
+			case tf.Untaint:
+				receipt = "Cleared taint on " + from
+			case tf.Move:
 				receipt = "Moved " + from + " → " + r.Job.Destination
 				m.cursor[stateView] = r.Job.Destination
 			}
@@ -243,7 +259,7 @@ func (m *model) inspectState(r *core.Run) {
 
 func (m *model) stateConfirmation(r *core.Run, info core.Details) {
 	j := r.Job
-	title := map[tf.Action]string{tf.Move: "Move binding", tf.Forget: "Forget binding", tf.Delete: "Delete empty workspace", tf.Unlock: "Unlock remote state"}[j.Action]
+	title := map[tf.Action]string{tf.Move: "Move binding", tf.Forget: "Forget binding", tf.Delete: "Delete empty workspace", tf.Unlock: "Unlock remote state", tf.Taint: "Taint instance", tf.Untaint: "Untaint instance"}[j.Action]
 	body := m.target(j) + "\n\n" + info.Body
 	m.confirm(title, body, title, true, func(answer string) {
 		if !time.Now().Before(r.Expires) {
@@ -258,13 +274,19 @@ func (m *model) stateConfirmation(r *core.Run, info core.Details) {
 	p.challenge = info.Challenge
 	p.deadline = r.Expires
 	p.pending = r.ID
-	if (j.Action == tf.Move || j.Action == tf.Forget) && len(j.Addresses) == 1 {
+	if len(j.Addresses) == 1 {
 		p.source, p.destination = j.Addresses[0], j.Destination
 	}
 	if j.Action == tf.Unlock {
 		p.ownerCheck = true
 		p.warning = "A live writer can corrupt state"
 		p.button = "Unlock " + m.label(j.Target)
+	}
+	if j.Action == tf.Taint {
+		p.warning = "The next plan may replace this object"
+	}
+	if j.Action == tf.Untaint {
+		p.warning = "Check that this object is healthy first"
 	}
 	if j.Action == tf.Delete {
 		p.warning = "Permanent workspace history loss"
