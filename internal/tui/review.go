@@ -448,6 +448,8 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	target := m.label(t)
 	if chosen.job.Targeted() {
 		target = countLabel(len(chosen.job.Addresses), "target") + "  ·  " + target
+	} else if chosen.job.Action == tf.Replace {
+		target = "Full workspace  ·  " + target
 	}
 	if t.ServerName != "" && t.ServerName != t.Workspace {
 		target += " → " + t.ServerName
@@ -580,6 +582,8 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 		add("State   " + location(t))
 		if item.job.Targeted() {
 			add(fmt.Sprintf("Target addresses (%d)", len(item.job.Addresses)))
+		} else if item.job.Action == tf.Replace {
+			add(fmt.Sprintf("Forced replacements (%d)", len(item.job.Addresses)))
 		}
 		for _, address := range item.job.Addresses {
 			add(address)
@@ -588,7 +592,15 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 	count := len(overview)
 	lines := append(overview, details...)
 	c = c.reviewFrame(len(lines) + 10)
-	c.box(0, 1, c.w, c.h-2, "Confirm apply  /  "+string(p.review.items[0].job.Action), st)
+	action := p.review.items[0].job.Action
+	title := "Confirm apply  /  " + string(action)
+	if action == tf.Replace {
+		title += " · Full workspace"
+		if warning == "" {
+			warning = "Applies all changes in the reviewed plan"
+		}
+	}
+	c.box(0, 1, c.w, c.h-2, title, st)
 	c.put(3, 2, c.w-6, warning, amber.Bold(true))
 	c.put(3, 3, c.w-6, fmt.Sprintf("%d selected   ·   %s", count, planImpact(total)), st.Bold(true))
 	c.rule(3, 4, c.w-6, border)

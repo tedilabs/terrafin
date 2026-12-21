@@ -381,11 +381,15 @@ in the demo or when key access fails. For permanent loss or rotation, see
 | `:forget` | Remove one binding while leaving the object in place. A later plan may recreate it |
 | `p` or `:destroy-plan` | Plan changes or destruction for the selected instances and dependencies |
 | `a` or `d` | Review targeted changes or destruction |
-| `e` | Plan replacement of selected instances |
+| `e` | Force replacement of selected instances in a **full workspace** plan |
 | `t` or `:taint` | Mark one managed instance so a future plan proposes replacement |
 | `u` or `:untaint` | Clear that mark after verifying that the object is healthy |
 
-For a one-time replacement, prefer `e`. [Terraform deprecates manual taint](https://developer.hashicorp.com/terraform/cli/commands/taint).
+For a one-time replacement, prefer `e`. Terraform plans the entire workspace
+with `-replace`. Review **Additional changes** carefully. Applying also
+executes unrelated changes in the saved plan.
+
+[Terraform deprecates manual taint](https://developer.hashicorp.com/terraform/cli/commands/taint).
 Taint and [untaint](https://developer.hashicorp.com/terraform/cli/commands/untaint)
 change state immediately after confirmation. Neither repairs or replaces
 infrastructure. Check the address and workspace, type the displayed phrase,

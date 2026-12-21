@@ -30,6 +30,10 @@ bypass Terraform's dependency choices. Reuse requires the same workspace,
 operation and exact address set. Apply always uses the reviewed file, including
 any additional changes. A change list alone never satisfies inspection.
 
+A forced replacement (`-replace`) plans the full workspace. Show changes
+outside the selected addresses for both operations and distinguish the
+scope at approval.
+
 ## Recovery after restart
 
 Record the plan digest, CLI version and a combined digest binding the job,

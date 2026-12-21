@@ -81,6 +81,23 @@ resource "terraform_data" "unrelated" {}
 	if !prepare(Plan, east, west).Clean || prepare(Plan).Counts.Add != 2 {
 		t.Fatal("target scope leaked")
 	}
+	// Force one replacement while two unrelated creates are still pending.
+	replacement := prepare(Replace, east)
+	v = replacement.Review
+	if v == nil || v.Job.Targeted() || v.Challenge == "" || replacement.Counts != (Counts{Add: 3, Remove: 1}) {
+		t.Fatal("replacement did not produce a full workspace plan", replacement.Counts)
+	}
+	record = v.Record()
+	reopened, err = r.Reopen(ctx, record.Restore(v.work.dir, v.Job, v.Counts, v.Expires), record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{v.Body, reopened.Body} {
+		if !strings.Contains(body, "all changes in this workspace plan") || !strings.Contains(body, "Additional changes (2)") ||
+			!strings.Contains(body, "create  terraform_data.unrelated") || strings.Contains(body, "Run a full plan afterwards") {
+			t.Fatal("missing full workspace replacement scope")
+		}
+	}
 	destroy := prepare(Destroy, east)
 	if destroy.Review == nil || destroy.Review.Challenge == "" || destroy.Counts.Remove != 1 {
 		t.Fatal("expected one reviewed destruction")

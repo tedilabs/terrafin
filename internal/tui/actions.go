@@ -252,6 +252,9 @@ func (m *model) target(j tf.Job) string {
 	if t.Location != "" {
 		s += "\n    " + t.Location
 	}
+	if j.Action == tf.Replace {
+		s += "\nFull workspace · Forced replacements"
+	}
 	if len(j.Addresses) != 0 {
 		s += "\n    " + strings.Join(j.Addresses, ", ")
 	}
@@ -390,7 +393,8 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		note = "Review state updates before applying."
 	case tf.Replace:
 		title = "Plan replacement"
-		note = "A replacement can destroy an existing object."
+		scope = "Full workspace · " + countLabel(len(jobs[0].Addresses), "replacement")
+		note = "Replacement can destroy objects. Apply includes other changes too."
 	}
 	if candidate {
 		note += " Confirm each candidate is a Terraform root module."
