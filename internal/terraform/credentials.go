@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclparse"
+	"github.com/tedilabs/terrafin/internal/project"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -44,12 +44,7 @@ func (r Runner) cliFiles() []string {
 func (r Runner) cliConfig() ([]hcl.Body, error) {
 	var files []hcl.Body
 	for _, path := range r.cliFiles() {
-		parser := hclparse.NewParser()
-		parse := parser.ParseHCLFile
-		if strings.HasSuffix(path, ".json") {
-			parse = parser.ParseJSONFile
-		}
-		f, diags := parse(path)
+		f, diags := project.ParseFile(path)
 		if diags.HasErrors() {
 			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) && r.get("TF_CLI_CONFIG_FILE") == "" {
 				continue

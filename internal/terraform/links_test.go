@@ -73,6 +73,38 @@ func TestWorkspaceGraph(t *testing.T) {
 	}
 }
 
+func TestGraphAndTargetStateLocations(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := project.Config{Kind: "local", Path: "private/default.tfstate", WorkspaceDir: "other"}
+	s3 := project.Config{Kind: "s3", Bucket: "example", Key: "team/state", Prefix: "env:", Lockfile: true}
+	for _, tc := range []struct {
+		config   project.Config
+		ws, want string
+	}{
+		{local, "default", filepath.Join(root, "private/default.tfstate")},
+		{local, "dev", filepath.Join(root, "other/dev/terraform.tfstate")},
+		{s3, "default", "example/team/state"},
+		{s3, "dev", "example/env:/dev/team/state"},
+	} {
+		got := (Runner{}).destination(root, tc.ws, tc.config)
+		target, err := targetFor(root, tc.config, tc.ws)
+		if err != nil || got.location != tc.want || strings.TrimPrefix(target.Location, "s3://") != tc.want {
+			t.Fatalf("%s/%s: graph %q, target %q, want %q: %v", tc.config.Kind, tc.ws, got.location, target.Location, tc.want, err)
+		}
+	}
+	// Read-only references need a location but cannot establish a lock.
+	s3.Lockfile = false
+	if (Runner{}).destination(root, "dev", s3).location == "" {
+		t.Fatal("a read-only S3 reference should resolve without a lock")
+	}
+	if _, err := targetFor(root, s3, "dev"); err == nil {
+		t.Fatal("executable S3 target accepted an unlocked backend")
+	}
+}
+
 func TestWorkspaceRemoteIdentity(t *testing.T) {
 	ctx := t.Context()
 	home, err := filepath.EvalSymlinks(t.TempDir())

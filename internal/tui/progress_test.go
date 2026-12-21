@@ -122,6 +122,11 @@ func TestProgressRunsArePinnedAndReadOnly(t *testing.T) {
 	if v := render(t, m, 100, 24); !strings.Contains(v, "failed") || !strings.Contains(v, "stopped") || !strings.Contains(v, "unconfirmed") || strings.Contains(v, "running 1/2") {
 		t.Fatal(v)
 	}
+	typeText(m, "?")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "unconfirmed apply") {
+		t.Fatal("the ? marker also covers missing apply results", v)
+	}
+	press(m, tcell.KeyEsc)
 	if m.pinnedLog() != 2 || m.archiveQuery().Focus != 2 || sends != 1 {
 		t.Fatal("lost pin or refetched saved metadata")
 	}
@@ -195,7 +200,7 @@ func TestProgressLegacyAndUnavailableHistory(t *testing.T) {
 		}
 	}
 	typeText(m, "v")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "Restart the daemon") || !strings.Contains(v, `test.name["a  b"]`) || strings.Contains(v, "failed.example") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Restart the daemon") || !strings.Contains(v, "new plans") || !strings.Contains(v, `test.name["a  b"]`) || strings.Contains(v, "failed.example") {
 		t.Fatal(v)
 	}
 	m.snap.Runs = slices.Delete(m.snap.Runs, 0, 1)

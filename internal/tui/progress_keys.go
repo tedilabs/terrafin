@@ -7,6 +7,7 @@ import (
 	"github.com/tedilabs/terrafin/internal/core"
 	d "github.com/tedilabs/terrafin/internal/daemon"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
+	"github.com/tedilabs/terrafin/internal/tui/key"
 )
 
 func (m *model) openProgress() {
@@ -96,7 +97,7 @@ func (m *model) syncProgress() {
 		if err != nil {
 			p.notice = "Change details unavailable · events only"
 			if err.Error() == "unknown request" {
-				p.notice = "Restart the daemon for change details · events only"
+				p.notice = "Events only · Restart the daemon to record change details for new plans"
 			}
 		}
 		p.manifest(out.RunGraph)
@@ -106,40 +107,17 @@ func (m *model) syncProgress() {
 func (m *model) progressKey(e *tcell.EventKey) {
 	p := m.runGraph
 	k, ch := e.Key(), e.Rune()
-	if m.paste && (p.edit == nil || k != tcell.KeyRune) {
-		return
-	}
 	if p.edit != nil {
-		switch k {
-		case tcell.KeyEsc, tcell.KeyCtrlC:
-			p.filter, p.cursor = p.edit.previous, p.edit.original
-			p.edit = nil
-		case tcell.KeyEnter:
-			p.edit = nil
-		default:
-			p.edit.caret.edit(&p.filter, e)
-		}
+		p.editFilter(e)
 		p.dirty = true
 		return
 	}
-	quit := k == tcell.KeyCtrlC || ch == 'q'
-	delta := motion(e, p.page)
+	if m.helpKey(e) || p.detailsKey(e) {
+		return
+	}
+	delta := key.Motion(e, p.page)
 	switch {
-	case m.help:
-		if quit || k == tcell.KeyEsc || ch == '?' {
-			m.help = false
-		} else if n := motion(e, m.page); n != 0 {
-			m.move(n)
-		}
-	case ch == '?':
-		m.help, m.helpPos = true, 0
-	case p.info:
-		if quit || k == tcell.KeyEsc || k == tcell.KeyEnter || ch == 'i' || ch == 'h' {
-			p.info = false
-		} else {
-			p.scroll = max(0, min(p.limit, p.scroll+delta))
-		}
-	case quit || ch == 'v':
+	case key.Quit(e) || ch == 'v':
 		m.closeProgress()
 	case k == tcell.KeyEsc || k == tcell.KeyLeft || ch == 'h':
 		if p.filter != "" {
@@ -153,7 +131,7 @@ func (m *model) progressKey(e *tcell.EventKey) {
 			m.timelineKey('t')
 		}
 	case ch == '/':
-		p.edit = &input{previous: p.filter, original: p.cursor}
+		p.startFilter()
 		p.follow = false
 	case ch == 'f':
 		p.follow, p.dirty = !p.follow, true

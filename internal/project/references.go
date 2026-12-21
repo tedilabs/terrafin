@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclparse"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -122,12 +121,7 @@ func readVariables(root, name string, vars map[string]cty.Value) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return invalid
 	}
-	parser := hclparse.NewParser()
-	parse := parser.ParseHCLFile
-	if strings.HasSuffix(file, ".json") {
-		parse = parser.ParseJSONFile
-	}
-	f, d := parse(file)
+	f, d := ParseFile(file)
 	if d.HasErrors() {
 		return invalid
 	}

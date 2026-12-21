@@ -8,6 +8,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/tedilabs/terrafin/internal/core"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
+	"github.com/tedilabs/terrafin/internal/tui/key"
 )
 
 type graphPosition struct {
@@ -16,7 +17,9 @@ type graphPosition struct {
 }
 
 type graphPage struct {
-	graphPosition
+	graphControls
+	center                 string
+	list, wasList          bool
 	title, problem, notice string
 	fallback               string
 	nodes                  map[string]tf.GraphNode
@@ -25,11 +28,6 @@ type graphPage struct {
 	in, out                map[string][]string
 	evidence               map[[2]string][]string
 	trail                  []graphPosition
-	filter                 string
-	edit                   *input
-	wasList                bool
-	info                   bool
-	scroll, limit, page    int
 }
 
 func newGraphPage(data tf.Graph, seed string) *graphPage {
@@ -129,22 +127,8 @@ func (p *graphPage) enter() {
 		p.scroll = 0
 		return
 	}
-	p.trail = append(p.trail, p.graphPosition)
+	p.trail = append(p.trail, graphPosition{p.center, p.cursor, p.list})
 	p.focus(p.cursor)
-}
-
-func (p *graphPage) editFilter(e *tcell.EventKey) {
-	switch e.Key() {
-	case tcell.KeyEsc, tcell.KeyCtrlC:
-		p.filter, p.cursor, p.list = p.edit.previous, p.edit.original, p.wasList
-		p.edit = nil
-	case tcell.KeyEnter:
-		p.edit = nil
-	default:
-		if p.edit.caret.edit(&p.filter, e) {
-			p.selectRow(0)
-		}
-	}
 }
 
 func (m *model) backGraph() {
@@ -176,40 +160,22 @@ func (m *model) graphKey(e *tcell.EventKey) {
 	g := m.graph
 	p := g.page()
 	k, ch := e.Key(), e.Rune()
-	if m.paste && (p.edit == nil || k != tcell.KeyRune) {
-		return
-	}
 	if p.edit != nil {
-		p.editFilter(e)
+		if p.editFilter(e) {
+			p.list = p.wasList
+		} else if p.edit != nil {
+			p.selectRow(0)
+		}
 		return
 	}
 	if k == tcell.KeyCtrlG {
 		m.closeGraph()
 		return
 	}
-	quit := k == tcell.KeyCtrlC || k == tcell.KeyRune && ch == 'q'
-	if m.help {
-		if quit || k == tcell.KeyEsc || ch == '?' {
-			m.help = false
-		} else if delta := motion(e, m.page); delta != 0 {
-			m.move(delta)
-		}
+	if m.helpKey(e) || p.detailsKey(e) {
 		return
 	}
-	if k == tcell.KeyRune && ch == '?' {
-		m.help = true
-		m.helpPos = 0
-		return
-	}
-	if p.info {
-		if quit || k == tcell.KeyEsc || k == tcell.KeyEnter || ch == 'i' || ch == 'h' {
-			p.info = false
-			return
-		}
-		p.scroll = max(0, min(p.limit, p.scroll+motion(e, p.page)))
-		return
-	}
-	if quit {
+	if key.Quit(e) {
 		m.closeGraph()
 		return
 	}
@@ -217,12 +183,12 @@ func (m *model) graphKey(e *tcell.EventKey) {
 		m.backGraph()
 		return
 	}
-	if delta := motion(e, p.page); delta != 0 {
+	if delta := key.Motion(e, p.page); delta != 0 {
 		p.selectRow(delta)
 		return
 	}
 	if k == tcell.KeyRune && ch == '/' && len(p.all) != 0 {
-		p.edit = &input{previous: p.filter, original: p.cursor}
+		p.startFilter()
 		p.wasList, p.list = p.list, true
 		p.selectRow(0)
 		return

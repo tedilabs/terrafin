@@ -6,7 +6,121 @@ type shortcut struct {
 	key, action string
 }
 
+type shortcuts []shortcut
+
+func (g *shortcuts) add(key, action string) {
+	*g = append(*g, shortcut{key, action})
+}
+
+func (g *shortcuts) clearFilter() {
+	g.add("Esc", "Clear the list filter")
+	g.add("/", "Edit the current query")
+}
+
+func (g *shortcuts) sortKeys(view string) {
+	g.add("", "Sort · repeat to reverse")
+	for _, binding := range sortBindings[view] {
+		label := binding.label
+		if len(binding.keys) > 1 {
+			label += " (Shift+" + binding.keys[1:] + ")"
+		}
+		g.add("Shift+"+binding.keys[:1], label)
+	}
+}
+
 func (m *model) keyGuide() (string, []shortcut) {
+	if m.runGraph != nil || m.graph != nil {
+		return m.graphGuide()
+	}
+	title := titles[m.view]
+	var g shortcuts
+	r, hasRow := m.current(m.focus == explorer)
+	browse := m.focus == explorer || m.focus == list && (m.view == projects || m.view == workspaces)
+	blocked := r.project.Problem != "" || m.focus == list && m.view == workspaces && m.blockedRoot()
+	actionable := browse && !blocked && hasRow
+	switch {
+	case m.focus == preview:
+		title = "Details"
+		if m.view == stateView {
+			g.add("Ctrl+L", "Reload state")
+		}
+		if m.view == runs {
+			title = "Run log"
+			g.add("/", "Filter log entries in this run")
+			g.add("2", "Return to Runs and quick filters")
+			g.add("↑ ↓", "Scroll and pause live updates")
+			g.add("End", "Follow new events")
+			g.add("Esc", "Clear the log filter, then return to the list")
+		} else {
+			g.add("↑ ↓", "Scroll through details")
+			g.add("Esc", "Return to the list")
+		}
+		g.add("PgUp PgDn", "Move one page")
+		g.add("g End", "Jump to the start or end")
+	case m.focus == list && m.filter != "" && !hasRow && m.view != runs && (!isDependencyView(m.view) || m.dependencies.choosing):
+		g.clearFilter()
+	case m.focus == explorer:
+		title = "Explorer"
+		g.add("Enter", "Browse this project or workspace")
+		g.add("→ l", "Expand a project or open a workspace")
+		g.add("← h", "Collapse a project or move to its parent")
+		g.add("Esc", "Return to the list")
+		g.add("2", "Restore the previous list selection")
+		g.add("Ctrl+L", "Reload workspaces for this project")
+		if actionable {
+			if r.kind == projects {
+				g.add("", "All workspaces in this project")
+			} else {
+				g.add("", "This workspace only")
+				g.add("s", "Inspect state")
+			}
+		}
+	case m.view != runs && m.snap.Catalog.Root == "":
+		if m.snap.Total == 0 {
+			g.add("q", "Run terrafin -a to scan a repository")
+		} else {
+			g.add(":runs", "Choose a run and use Ctrl+L to load its project")
+		}
+	case isDependencyView(m.view):
+		m.dependencyGuide(&g, hasRow)
+	case m.view == runs:
+		if m.timeline {
+			title = "Runs · Timeline"
+		}
+		m.runGuide(&g, r)
+	case m.view == stateView:
+		m.stateGuide(&g)
+	case browse && !actionable:
+		p, _ := m.snap.Project(m.root)
+		if r.project.MissingConfig() || m.view == workspaces && p.MissingConfig() {
+			g.add("q", "Run terrafin -a to scan a repository")
+		}
+		if blocked {
+			g.add("Ctrl+R", "Rescan after correcting the project")
+		} else if m.view == workspaces {
+			g.add("Ctrl+L", "Reload workspaces")
+			g.add("Ctrl+R", "Rescan projects")
+		} else {
+			g.add("Ctrl+R", "Look for Terraform projects again")
+		}
+	default:
+		if m.view == projects {
+			g.add("Enter", "Browse workspaces")
+			g.add("", "All workspaces in each project")
+		} else {
+			g.add("Enter / s", "Inspect state for one workspace")
+		}
+		g.add("Space", "Toggle a target")
+		g.add("Ctrl+A", "Select all visible rows")
+	}
+	if actionable {
+		m.targetGuide(&g, r)
+	}
+	m.navigationGuide(&g, r, hasRow, actionable)
+	return title, g
+}
+
+func (m *model) graphGuide() (string, []shortcut) {
 	if m.runGraph != nil {
 		return "Run graph", []shortcut{
 			{"↑ ↓  k j", "Select a resource and pause follow"},
@@ -18,311 +132,219 @@ func (m *model) keyGuide() (string, []shortcut) {
 			{"t", "Switch to the timeline"},
 			{"", "Reading the graph"},
 			{"▶  ○  ✓", "Running, waiting and finished"},
-			{"?", "A declared block with no reported instance"},
+			{"?", "No instance reported yet or an unconfirmed apply result"},
 			{"×", "Failed, interrupted or partial work"},
 			{"±", "Replacement needs both creation and deletion"},
 			{"Links", "Configuration references between blocks. Terraform can schedule changes in a different order."},
 			{"Fields", "Changed top-level attributes. Values stay out of history."},
 		}
 	}
-	if m.graph != nil {
-		if m.graph.picker != nil {
-			return "Graph selection", []shortcut{
-				{"↑ ↓  k j", "Move through the choices"},
-				{"/", "Filter by name, path or project"},
-				{"i", "Read the full selection and directory"},
-				{"Enter  l", "Open the selected graph"},
-				{"h  Esc", "Clear filter or go back"},
-				{"Ctrl+G  q", "Close the viewer"},
-			}
-		}
-		return "Graph", []shortcut{
-			{"Tab  ]", "Next graph for the same workspace"},
-			{"Shift+Tab  [", "Previous graph"},
-			{"v", "Switch between direct neighbors and all nodes"},
-			{"/", "Find nodes by a literal substring"},
-			{"↑ ↓  k j", "Select a node"},
-			{"Enter  l", "Focus the selected node or inspect the center"},
-			{"i", "Inspect the full address, neighbors and evidence"},
-			{"h  Esc", "Clear filter, return to the previous focus or go back"},
-			{"w", "Choose a workspace in this project"},
-			{"Ctrl+L", "Reload the current graph"},
-			{"Ctrl+G  q", "Return to the calling view"},
-			{"", "Reading graphs"},
-			{"Links", "State source → consumer in the loaded scope"},
-			{"Resources", "Configuration blocks, including inactive declarations"},
-			{"Modules", "Parent → child call, independent of apply order"},
-			{"Plan", "Changed instances in a pending saved plan. Viewing a graph never approves a plan."},
+	if m.graph.picker != nil {
+		return "Graph selection", []shortcut{
+			{"↑ ↓  k j", "Move through the choices"},
+			{"/", "Filter by name, path or project"},
+			{"i", "Read the full selection and directory"},
+			{"Enter  l", "Open the selected graph"},
+			{"h  Esc", "Clear filter or go back"},
+			{"Ctrl+G  q", "Close the viewer"},
 		}
 	}
-	title := titles[m.view]
-	var items []shortcut
-	add := func(key, action string) { items = append(items, shortcut{key, action}) }
-	r, hasRow := m.current(m.focus == explorer)
-	browse := m.focus == explorer || m.focus == list && (m.view == projects || m.view == workspaces)
-	blocked := r.project.Problem != "" || m.focus == list && m.view == workspaces && m.blockedRoot()
-	switch {
-	case m.focus == preview:
-		title = "Details"
-		if m.view == stateView {
-			add("Ctrl+L", "Reload state")
-		}
-		if m.view == runs {
-			title = "Run log"
-			add("/", "Filter log entries in this run")
-			add("2", "Return to Runs and quick filters")
-			add("↑ ↓", "Scroll and pause live updates")
-			add("End", "Follow new events")
-			add("Esc", "Clear the log filter, then return to the list")
-		} else {
-			add("↑ ↓", "Scroll through details")
-			add("Esc", "Return to the list")
-		}
-		add("PgUp PgDn", "Move one page")
-		add("g End", "Jump to the start or end")
-	case m.focus == list && m.filter != "" && !hasRow && m.view != runs && (!isDependencyView(m.view) || m.dependencies.choosing):
-		add("Esc", "Clear the list filter")
-		add("/", "Edit the current query")
-	case m.focus == explorer:
-		title = "Explorer"
-		add("Enter", "Browse this project or workspace")
-		add("→ l", "Expand a project or open a workspace")
-		add("← h", "Collapse a project or move to its parent")
-		add("Esc", "Return to the list")
-		add("2", "Restore the previous list selection")
-		add("Ctrl+L", "Reload workspaces for this project")
-		if hasRow && !blocked {
-			if r.kind == projects {
-				add("", "All workspaces in this project")
-			} else {
-				add("", "This workspace only")
-				add("s", "Inspect state")
-			}
-		}
-	case m.view != runs && m.snap.Catalog.Root == "":
-		if m.snap.Total == 0 {
-			add("q", "Run terrafin -a to scan a repository")
-		} else {
-			add(":runs", "Choose a run and use Ctrl+L to load its project")
-		}
-	case isDependencyView(m.view):
-		if m.dependencies.choosing {
-			add("Enter", "Choose a project or directory")
-			add("Esc", "Return to "+titles[m.view])
-			break
-		}
-		if hasRow {
-			add("Enter / 3", "Consumers and call paths")
-		} else if m.filter != "" {
-			add("Esc", "Clear the list filter")
-			add("/", "Edit the current query")
-		}
-		add("s", "Choose scope")
-		if m.view == providers {
-			add("m", "Show modules in this scope")
-		} else {
-			add("o", "Show providers in this scope")
-		}
-		if hasRow {
-			add("Ctrl+L", "Reload workspace names")
-		}
-		add("Ctrl+R", "Rescan and refresh versions")
-		if len(m.dependencies.issues) > 0 {
-			add("!", "Inspect scan issues")
-		}
-		if m.filter == "" {
-			add("Esc", "Previous view")
-		}
-		add("", "Sort · repeat to reverse")
-		if m.view == providers {
-			add("Shift+N", "Provider name")
-			add("Shift+V", "Version constraint")
-			add("Shift+K", "Locked version")
-		} else {
-			add("Shift+M", "Module")
-			add("Shift+V", "Version (Shift+D)")
-		}
-		add("Shift+T", "Type")
-		add("Shift+L", "Latest")
-		add("Shift+P", "Projects")
-		add("Shift+W", "Workspaces")
-	case m.view == runs:
-		if m.snap.Catalog.Root == "" && m.snap.Total == 0 {
-			add("q", "Run terrafin -a to scan a repository")
-		}
-		if m.timeline {
-			title = "Runs · Timeline"
-		}
-		if hasRow {
-			add("f", "Next failure in the current group")
-			add("<", "Parent plan or run")
-			add(">", "Latest retry/apply")
-			if r.run.Open() {
-				add("Enter", "Inspect one plan or open its log")
-				add("a", "Compare the original plan group")
-				add("c", "Cancel one run or discard one review")
-				add("r", "Retry a failed or canceled run")
-			}
-		}
-		add("", "Sort · repeat to reverse")
-		add("Shift+I", "Run ID")
-		add("Shift+G", "Group")
-		add("Shift+T", "Target")
-		add("Shift+A", "Action")
-		add("Shift+S", "Status")
-		add("", "Quick filters")
-		add("4 5 6", "All, open or archived runs")
-		if m.quick == allRuns {
-			add("A#12", "Archived run · read-only")
-		}
-		add("7 8 9", "Toggle active jobs, reviews and issues")
-		add("w", "Choose a window by recent activity")
-		add("x", "Toggle plan, apply and destroy, then Enter")
-		add("0", "Reset quick filters and keep text and sort")
-		if !hasRow {
-			if m.timeline {
-				add("t", "Return to the run table")
-				add("*", "Switch between one group and all groups")
-			} else {
-				add("t", "Switch to the timeline")
-			}
-			add("/", "Search within these quick filters")
-			if m.filter != "" {
-				add("Esc", "Clear the list filter")
-			}
-			break
-		}
-		add("/", "Filter by target, action, status, #3 or G1")
-		add("", "Run list")
-		add("v", "Open the resource graph for a plan or apply")
-		if m.timeline {
-			add("t", "Return to the run table")
-			add("[ ]", "Previous or next matching group")
-			add("*", "Switch between one group and all groups")
-		} else {
-			add("t", "Compare parallel runs on a timeline")
-		}
-		add("3", "Open the selected log")
-		add(":parallel N", "Confirm a new limit for all terminals")
-		add("Ctrl+L", "Open this run’s project and reload workspaces")
+	return "Graph", []shortcut{
+		{"Tab  ]", "Next graph for the same workspace"},
+		{"Shift+Tab  [", "Previous graph"},
+		{"v", "Switch between direct neighbors and all nodes"},
+		{"/", "Find nodes by a literal substring"},
+		{"↑ ↓  k j", "Select a node"},
+		{"Enter  l", "Focus the selected node or inspect the center"},
+		{"i", "Inspect the full address, neighbors and evidence"},
+		{"h  Esc", "Clear filter, return to the previous focus or go back"},
+		{"w", "Choose a workspace in this project"},
+		{"Ctrl+L", "Reload the current graph"},
+		{"Ctrl+G  q", "Return to the calling view"},
+		{"", "Reading graphs"},
+		{"Links", "State source → consumer in the loaded scope"},
+		{"Resources", "Configuration blocks, including inactive declarations"},
+		{"Modules", "Parent → child call, independent of apply order"},
+		{"Plan", "Changed instances in a pending saved plan. Viewing a graph never approves a plan."},
+	}
+}
+
+func (m *model) dependencyGuide(g *shortcuts, hasRow bool) {
+	if m.dependencies.choosing {
+		g.add("Enter", "Choose a project or directory")
+		g.add("Esc", "Return to "+titles[m.view])
+		return
+	}
+	if hasRow {
+		g.add("Enter / 3", "Consumers and call paths")
+	} else if m.filter != "" {
+		g.clearFilter()
+	}
+	g.add("s", "Choose scope")
+	key, other := m.otherDependency()
+	g.add(string(key), "Show "+other+" in this scope")
+	if hasRow {
+		g.add("Ctrl+L", "Reload workspace names")
+	}
+	g.add("Ctrl+R", "Rescan and refresh versions")
+	if len(m.dependencies.issues) > 0 {
+		g.add("!", "Inspect scan issues")
+	}
+	if m.filter == "" {
+		g.add("Esc", "Previous view")
+	}
+	g.sortKeys(m.view)
+}
+
+func (m *model) runGuide(g *shortcuts, r row) {
+	if m.snap.Catalog.Root == "" && m.snap.Total == 0 {
+		g.add("q", "Run terrafin -a to scan a repository")
+	}
+	if r.run != nil {
+		g.add("f", "Next failure in the current group")
+		g.add("<", "Parent plan or run")
+		g.add(">", "Latest retry/apply")
 		if r.run.Open() {
-			add("!", "Acknowledge a reconciled write")
-			if r.run.LockID != "" {
-				add(":unlock", "Review the reported S3 lock")
-			}
+			g.add("Enter", "Inspect one plan or open its log")
+			g.add("a", "Compare the original plan group")
+			g.add("c", "Cancel one run or discard one review")
+			g.add("r", "Retry a failed or canceled run")
 		}
-	case m.view == stateView:
-		if len(m.state.resources) > 0 && !m.state.stale {
-			add("Enter", "Inspect instance attributes")
-			add("d", "Destroy targeted objects after review")
-			if len(m.selection()) == 1 {
-				add(":forget", "Forget one binding and keep the object")
-				add("m", "Move one binding to a new address")
-			}
-			add("e", "Replace selected instances after review")
-			add(":destroy-plan", "Destroy plan only for selected instances")
-			add("p", "Plan selected instances and dependencies")
-			add("a", "Review targeted changes")
-			add("Space", "Toggle a target")
-			add("Ctrl+A", "Select all visible instances")
-		}
-		add("s / Ctrl+L", "Reload state")
-		add("Esc", "Clear selection or return to Workspaces")
-	case browse && (blocked || !hasRow):
-		p, _ := m.snap.Project(m.root)
-		if r.project.MissingConfig() || m.view == workspaces && p.MissingConfig() {
-			add("q", "Run terrafin -a to scan a repository")
-		}
-		if blocked {
-			add("Ctrl+R", "Rescan after correcting the project")
-		} else if m.view == workspaces {
-			add("Ctrl+L", "Reload workspaces")
-			add("Ctrl+R", "Rescan projects")
-		} else {
-			add("Ctrl+R", "Look for Terraform projects again")
-		}
-	default:
-		if m.view == projects {
-			add("Enter", "Browse workspaces")
-			add("", "All workspaces in each project")
-		} else {
-			add("Enter / s", "Inspect state for one workspace")
-		}
-		add("Space", "Toggle a target")
-		add("Ctrl+A", "Select all visible rows")
 	}
-	if browse && !blocked && hasRow {
-		add("p", "Plan changes")
-		add("a", "Review plans and apply a selection")
-		add("d", "Review infrastructure destruction")
-		add(":destroy-plan", "Destroy plan only")
-		add("r", "Review a refresh-only plan")
-		if r.kind == workspaces {
-			if rows := m.selection(); len(rows) == 1 {
-				t := rows[0].target
-				if !t.Current && t.Workspace != "default" {
-					add(":delete-workspace", "Delete one empty workspace")
-				}
-				if t.Hosted() || t.Backend == "s3" {
-					add(":unlock", "Inspect a remote state lock")
-				}
-			}
-		}
-		if m.focus == list {
-			add("Ctrl+L", "Reload workspaces")
-			add("Esc", "Clear marks or filter, then go back")
-		}
-		add("Ctrl+R", "Rescan projects")
+	g.sortKeys(runs)
+	g.add("", "Quick filters")
+	g.add("4 5 6", "All, open or archived runs")
+	if m.quick == allRuns {
+		g.add("A#12", "Archived run · read-only")
 	}
-	add("", "Navigation")
+	g.add("7 8 9", "Toggle active jobs, reviews and issues")
+	g.add("w", "Choose a window by recent activity")
+	g.add("x", "Toggle plan, apply and destroy, then Enter")
+	g.add("0", "Reset quick filters and keep text and sort")
+	if r.run == nil {
+		if m.timeline {
+			g.add("t", "Return to the run table")
+			g.add("*", "Switch between one group and all groups")
+		} else {
+			g.add("t", "Switch to the timeline")
+		}
+		g.add("/", "Search within these quick filters")
+		if m.filter != "" {
+			g.add("Esc", "Clear the list filter")
+		}
+		return
+	}
+	g.add("/", "Filter by target, action, status, #3 or G1")
+	g.add("", "Run list")
+	g.add("v", "Open the resource graph for a plan or apply")
+	if m.timeline {
+		g.add("t", "Return to the run table")
+		g.add("[ ]", "Previous or next matching group")
+		g.add("*", "Switch between one group and all groups")
+	} else {
+		g.add("t", "Compare parallel runs on a timeline")
+	}
+	g.add("3", "Open the selected log")
+	g.add(":parallel N", "Confirm a new limit for all terminals")
+	g.add("Ctrl+L", "Open this run’s project and reload workspaces")
+	if r.run.Open() {
+		g.add("!", "Acknowledge a reconciled write")
+		if r.run.LockID != "" {
+			g.add(":unlock", "Review the reported S3 lock")
+		}
+	}
+}
+
+func (m *model) stateGuide(g *shortcuts) {
+	if len(m.state.resources) > 0 && !m.state.stale {
+		g.add("Enter", "Inspect instance attributes")
+		g.add("d", "Destroy targeted objects after review")
+		if m.commandIssue("forget") == "" {
+			g.add(":forget", "Forget one binding and keep the object")
+			g.add("m", "Move one binding to a new address")
+		}
+		g.add("e", "Replace selected instances after review")
+		g.add(":destroy-plan", "Destroy plan only for selected instances")
+		g.add("p", "Plan selected instances and dependencies")
+		g.add("a", "Review targeted changes")
+		g.add("Space", "Toggle a target")
+		g.add("Ctrl+A", "Select all visible instances")
+	}
+	g.add("s / Ctrl+L", "Reload state")
+	g.add("Esc", "Clear selection or return to Workspaces")
+}
+
+func (m *model) targetGuide(g *shortcuts, r row) {
+	g.add("p", "Plan changes")
+	g.add("a", "Review plans and apply a selection")
+	g.add("d", "Review infrastructure destruction")
+	g.add(":destroy-plan", "Destroy plan only")
+	g.add("r", "Review a refresh-only plan")
+	if r.kind == workspaces {
+		rows := m.selection()
+		if targetIssue("delete-workspace", rows) == "" {
+			g.add(":delete-workspace", "Delete one empty workspace")
+		}
+		if targetIssue("unlock", rows) == "" {
+			g.add(":unlock", "Inspect a remote state lock")
+		}
+	}
+	if m.focus == list {
+		g.add("Ctrl+L", "Reload workspaces")
+		g.add("Esc", "Clear marks or filter, then go back")
+	}
+	g.add("Ctrl+R", "Rescan projects")
+}
+
+func (m *model) navigationGuide(g *shortcuts, r row, hasRow, actionable bool) {
+	g.add("", "Navigation")
 	if hasRow && r.kind != providers && (r.kind != modules || r.dependency != nil) {
-		add("Ctrl+G", "Graph of the highlighted target · Tab switches graphs")
+		g.add("Ctrl+G", "Graph of the highlighted target · Tab switches graphs")
 	}
 	if hasRow && m.focus != preview && m.view != runs {
-		add("/", "Filter the list")
+		g.add("/", "Filter the list")
 	}
-	add(":runs", "Follow runs and logs")
-	add(":runs #12", "Go directly to run 12")
-	add(":modules", "Browse module versions and consumers")
-	add(":providers", "Browse provider versions and consumers")
-	add(":projects", "Browse Terraform roots")
-	add(":workspaces", "Open the workspace list")
-	add("Tab ⇧Tab", "Next or previous pane or command match")
-	add("1 2 3", "Explorer, list and details")
-	add("Ctrl+D/U", "Move half a page down or up")
-	add("Esc Ctrl+C", "Dismiss the innermost prompt or overlay")
+	g.add(":runs", "Follow runs and logs")
+	g.add(":runs #12", "Go directly to run 12")
+	g.add(":modules", "Browse module versions and consumers")
+	g.add(":providers", "Browse provider versions and consumers")
+	g.add(":projects", "Browse Terraform roots")
+	g.add(":workspaces", "Open the workspace list")
+	g.add("Tab ⇧Tab", "Next or previous pane or command match")
+	g.add("1 2 3", "Explorer, list and details")
+	g.add("Ctrl+D/U", "Move half a page down or up")
+	g.add("Esc Ctrl+C", "Dismiss the innermost prompt or overlay")
 	if m.focus != preview && hasRow {
-		add("↑ ↓  j k", "Move one row")
-		add("g End", "First or last row")
+		g.add("↑ ↓  j k", "Move one row")
+		g.add("g End", "First or last row")
 	}
-	if browse && !blocked && hasRow {
-		add("m", "Browse modules declared in this project")
-		add("o", "Browse providers used by this project")
-		add("", "Project maintenance")
-		add("i", "Initialize dependencies")
-		add("u", "Upgrade dependencies")
-		add(":fmt", "Format files in place")
-		add("v", "Validate an isolated copy")
+	if actionable {
+		g.add("m", "Browse modules declared in this project")
+		g.add("o", "Browse providers used by this project")
+		g.add("", "Project maintenance")
+		g.add("i", "Initialize dependencies")
+		g.add("u", "Upgrade dependencies")
+		g.add(":fmt", "Format files in place")
+		g.add("v", "Validate an isolated copy")
 	}
-	add("", "While typing")
-	add("← → Home End", "Move within text")
-	add("Ctrl+W", "Delete the previous word")
-	add("Ctrl+U", "Clear the field")
-	add("↑ ↓ Tab", "Cycle command completions")
+	g.add("", "While typing")
+	g.add("← → Home End", "Move within text")
+	g.add("Ctrl+W", "Delete the previous word")
+	g.add("Ctrl+U", "Clear the field")
+	g.add("↑ ↓ Tab", "Cycle command completions")
 	if m.nerdFont || m.w < 80 {
-		add("", "Status bar")
+		g.add("", "Status bar")
 		symbols := "Σ…○×!●"
 		if m.nerdFont {
 			symbols = "\uf03a\uf017\uf06e\uf00d\uf071\uf04b"
 		}
 		icons := []rune(symbols)
 		for i, label := range []string{"Runs", "Queued", "Review", "Failed", "Needs check", "Running/limit"} {
-			add(string(icons[i]), label)
+			g.add(string(icons[i]), label)
 		}
 	}
-	add("", "Detach")
-	add("q Ctrl+C", "Leave the main view · terrafin --resume")
-	return title, items
+	g.add("", "Detach")
+	g.add("q Ctrl+C", "Leave the main view · terrafin --resume")
 }
 
 func (m *model) helpPanel(c canvas) {

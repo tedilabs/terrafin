@@ -97,17 +97,11 @@ func (m *model) graphTabs(c canvas) {
 func (m *model) graphFooter(c canvas) {
 	g, p := m.graph, m.graph.page()
 	y := c.h - 1
-	if p.edit != nil {
-		c.fill(0, y, c.w, base.Background(surface))
-		c.put(1, y, 1, "/", teal.Bold(true).Background(surface))
-		p.edit.caret.draw(c, 2, y, c.w-4, p.filter, true)
+	if p.overlayFooter(c, teal.Bold(true)) {
 		return
 	}
-	c.keys(c.w-7, y, 6, "?", "Help")
 	var hints []string
 	switch {
-	case p.info:
-		hints = []string{"↑↓", "Scroll", "Esc", "Back"}
 	case g.picker != nil:
 		hints = []string{"Enter", "Choose", "/", "Filter", "i", "Details", "Esc", "Back"}
 	default:
