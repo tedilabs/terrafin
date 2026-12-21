@@ -36,7 +36,8 @@ has workspaces `default`, `dev` and `prod`.
 
 Before scanning, offer to [restart an older daemon](tui.md#restart-an-older-daemon).
 Keep the current daemon by default. After a restart, use the original
-invocation's scope, settings and credentials.
+invocation's scope, settings and credentials. Preserve [saved plans](adr/0013-recover-saved-plans.md)
+across compatible restarts and require a fresh inspection before approval.
 
 Live jobs, reviews and unresolved writes take precedence over the usual
 initial view. A resume request cannot include `--all`. During discovery

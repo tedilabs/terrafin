@@ -2,6 +2,8 @@
 
 2026-12-21 · Accepted · [Index](README.md) · [Terminal guide](../tui.md#restart-an-older-daemon)
 
+> [ADR 0013](0013-recover-saved-plans.md) allows a confirmed restart to hand off saved plans.
+
 ## Context
 
 Installing a new executable leaves the previous daemon serving all

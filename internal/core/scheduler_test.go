@@ -284,7 +284,7 @@ func TestSharedQueueAndReconnect(t *testing.T) {
 	}
 	approval := Approval{Request: "go", Confirmed: true, Items: []Choice{{ID: 1}, {ID: 2}}}
 	for i := range approval.Items {
-		detail, err := b.Inspect(i + 1)
+		detail, err := b.Inspect(t.Context(), i+1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -294,7 +294,7 @@ func TestSharedQueueAndReconnect(t *testing.T) {
 		t.Fatal("inherited inspection across terminals")
 	}
 	for _, i := range got[:2] {
-		if _, err := a.Inspect(i); err != nil {
+		if _, err := a.Inspect(t.Context(), i); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -357,7 +357,7 @@ func TestCancellationExclusionAndInvalidRequests(t *testing.T) {
 	z.send(a, "prepare", z.job(0, tf.Unlock))
 	z.next().done <- nil
 	z.wait(a, 3, Pending)
-	if _, err := a.Inspect(3); err != nil {
+	if _, err := a.Inspect(t.Context(), 3); err != nil {
 		t.Fatal(err)
 	}
 	confirm := Approval{Request: "confirm", Confirmed: true, Items: []Choice{{ID: 3, Revision: z.wait(a, 3, Pending).Revision, Challenge: "challenge"}}}
@@ -387,7 +387,7 @@ func TestExpiryAndPrivacy(t *testing.T) {
 	if run := z.wait(a, 1, Succeeded); run.Result != "Read 1 resource" {
 		t.Fatal(run.Result)
 	}
-	d, err := a.Inspect(1)
+	d, err := a.Inspect(t.Context(), 1)
 	if err != nil || len(d.Resources) != 1 {
 		t.Fatal(d, err)
 	}
@@ -397,7 +397,7 @@ func TestExpiryAndPrivacy(t *testing.T) {
 	z.Tick(time.Now().Add(2 * time.Hour))
 	z.wait(a, 2, Expired)
 	a.Close()
-	if !z.Idle() {
+	if !z.CanStop(false) {
 		t.Fatal("idle core should be reclaimable")
 	}
 	if len(a.resources) > 0 {
@@ -512,7 +512,7 @@ func TestUncertainUnlockBlocksOtherTerminals(t *testing.T) {
 	z.send(a, "preview", z.job(0, tf.Unlock))
 	z.next().done <- nil
 	z.wait(a, 1, Pending)
-	if _, err := a.Inspect(1); err != nil {
+	if _, err := a.Inspect(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	item := Choice{ID: 1, Revision: z.wait(a, 1, Pending).Revision, Challenge: "challenge", WriterStopped: true}
@@ -591,7 +591,7 @@ func TestMoveEventsIncludeBothAddresses(t *testing.T) {
 	z.send(a, "preview", j)
 	z.next().done <- nil
 	z.wait(a, 1, Pending)
-	detail, err := a.Inspect(1)
+	detail, err := a.Inspect(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

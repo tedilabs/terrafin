@@ -1,7 +1,9 @@
 package core
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +12,63 @@ import (
 	"github.com/tedilabs/terrafin/internal/config"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
+
+func TestRecoverOnlyIntactUnexpiredPlans(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "history")
+	h, err := openHistory(dir, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	record := &tf.PlanRecord{Version: "test", File: fmt.Sprintf("%x", sha256.Sum256([]byte("plan"))), Binding: "test"}
+	for i, kind := range []string{"intact", "expired", "tamper", "legacy", "state", "missing"} {
+		job := tf.Job{Target: targets("root")[0], Action: tf.Plan, SourceHash: "source"}
+		r := Run{ID: i + 1, Group: 1, Job: job, Action: tf.Plan, Status: Pending, Ended: now, Expires: now.Add(time.Hour), plan: record}
+		path := filepath.Join(dir, "work", r.slot())
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		body := "plan"
+		switch kind {
+		case "expired":
+			r.Expires = now.Add(-time.Minute)
+		case "tamper":
+			body = "edited"
+		case "legacy":
+			r.plan = nil
+		case "state":
+			r.Action, r.Job.Action = tf.Unlock, tf.Unlock
+		}
+		if kind != "missing" {
+			if err := os.WriteFile(filepath.Join(path, "plan.tfplan"), []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := h.save([]Run{r}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Open(dir, config.Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if c.CanStop(false) || !c.CanStop(true) || len(c.reviews) != 1 || c.run(1).Status != Pending {
+		t.Fatal("only a confirmed restart should hand off the intact plan")
+	}
+	for _, r := range c.runs[1:] {
+		if _, err := os.Stat(filepath.Join(dir, "work", r.slot())); !errors.Is(err, os.ErrNotExist) || r.Status != Expired || r.plan != nil {
+			t.Fatalf("invalid plan #%d survived", r.ID)
+		}
+	}
+	c.Tick(now.Add(time.Hour))
+	if !c.CanStop(false) || c.run(1).Status != Expired || c.run(1).plan != nil {
+		t.Fatal("restart renewed the review deadline")
+	}
+}
 
 func TestRecoverInterruptedWork(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "history")
@@ -48,7 +107,7 @@ func TestRecoverInterruptedWork(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if !c.Idle() {
+	if !c.CanStop(false) {
 		t.Fatal("replayed interrupted work")
 	}
 	c.Tick(time.Now().Add(365 * 24 * time.Hour))
@@ -134,7 +193,7 @@ func TestJournalLossDrainsQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Close()
-	if !z.Idle() {
+	if !z.CanStop(false) {
 		t.Error("core cannot exit")
 	}
 }

@@ -65,9 +65,10 @@ nor add entries to the run journal or periodic snapshots.
 5. After 30 idle seconds with no clients, jobs or pending reviews, the
    daemon exits. The next invocation reopens history, reconciles interrupted
    work and applies overdue archive transitions before the first snapshot.
-   A [confirmed upgrade](adr/0012-daemon-upgrades.md) can skip those 30
-   seconds once the same idle conditions hold. Keep the ownership lock
-   through the final inventory and history writes.
+   A [confirmed upgrade](adr/0012-daemon-upgrades.md) skips those 30
+   seconds and can hand off [saved plans](adr/0013-recover-saved-plans.md).
+   Other clients, active tasks and in-memory previews still delay the exit.
+   Keep the ownership lock through the final inventory and history writes.
 
 Under the scheduler lock, retry submission checks for an active attempt,
 pending review or unresolved write descended from the requested run. A
@@ -167,6 +168,14 @@ These checks do not pin executable contents or guarantee that external
 resources remain unchanged. Terraform can reject a stale plan. Terrafin
 never substitutes a new plan during apply.
 
+Store the file digest, CLI version and a combined verification digest in
+the private pending run record. Omit these fields from RPC snapshots. On
+restart, check the private run directory, file digest and original deadline.
+The first inspection rebuilds the staged path from the source layout and
+checks the checkout, terminal, credentials, version and target before
+rendering the same file. Run these checks outside the scheduler lock.
+Recheck the review identity and deadline before granting inspection rights.
+
 ## Cancellation and interrupted work
 
 ```text
@@ -199,7 +208,8 @@ A review can instead end as `stale`, `expired` or `canceled`.
   preserving work directories and timestamps. A backup, an unexpected
   recovery path, an unreadable tree or a staged `errored.tfstate` keeps
   the block in place. Queued work loses its environment and is canceled.
-  Pending reviews expire.
+  Unused, intact saved plans stay in review until their original deadline.
+  State previews and plans without verification records expire.
 
 ## State and recovery
 

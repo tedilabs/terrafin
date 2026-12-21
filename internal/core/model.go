@@ -59,6 +59,7 @@ type Run struct {
 	Unresolved, Commit                 bool
 	ReloadInputs                       bool   `json:",omitempty"`
 	LockID                             string `json:",omitempty"`
+	plan                               *tf.PlanRecord
 }
 
 // Origin preserves the identifiers used in pre-upgrade logs and work paths.
@@ -81,6 +82,9 @@ func (r *Run) actionable(now time.Time) bool {
 func (r Run) NeedsAttention() bool { return r.Status.Active() || r.Status == Pending || r.Unresolved }
 
 func (r *Run) settle(now time.Time) {
+	if r.Status != Pending {
+		r.plan = nil
+	}
 	if r.NeedsAttention() || !r.Settled.IsZero() {
 		return
 	}

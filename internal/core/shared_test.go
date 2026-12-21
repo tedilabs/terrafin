@@ -43,7 +43,7 @@ func TestSharedHistoryDifferentScopes(t *testing.T) {
 	}
 	next.done <- nil
 	plan := z.wait(b, 1, Pending)
-	detail, err := b.Inspect(1)
+	detail, err := b.Inspect(t.Context(), 1)
 	if err != nil || detail.Revision != plan.Revision {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestSharedApprovalRace(t *testing.T) {
 	r := z.wait(a, 1, Pending)
 	results := make(chan error, 2)
 	for _, client := range []*Client{a, b} {
-		if _, err := client.Inspect(1); err != nil {
+		if _, err := client.Inspect(t.Context(), 1); err != nil {
 			t.Fatal(err)
 		}
 		if err := client.Cancel(1, Pending, r.Revision-1); err == nil {
@@ -302,10 +302,10 @@ func TestStateDetailsStayWithReaderAndRetryBindsJob(t *testing.T) {
 	z.send(a, "read", z.job(0, tf.State))
 	z.next().done <- nil
 	z.wait(a, 1, Succeeded)
-	if got, err := a.Inspect(1); err != nil || len(got.Resources) == 0 {
+	if got, err := a.Inspect(t.Context(), 1); err != nil || len(got.Resources) == 0 {
 		t.Fatal(err)
 	}
-	if _, err := b.Inspect(1); err == nil {
+	if _, err := b.Inspect(t.Context(), 1); err == nil {
 		t.Fatal("exposed another terminal's state details")
 	}
 	if s, _ := b.Snapshot(); len(s.StateReads) > 0 || s.Run(1) == nil {

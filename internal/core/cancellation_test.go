@@ -42,7 +42,7 @@ resource "terraform_data" "fixture" {
 	j := tf.Job{Action: tf.Plan, Target: snap.Workspaces[z.root][0]}
 	z.send(a, "plan", j)
 	z.wait(a, 1, Pending)
-	if _, err = a.Inspect(1); err != nil {
+	if _, err = a.Inspect(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = a.Approve(t.Context(), Approval{Request: "apply", Items: []Choice{{ID: 1, Revision: z.wait(a, 1, Pending).Revision}}, Confirmed: true}); err != nil {

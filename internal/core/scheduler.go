@@ -171,6 +171,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		} else {
 			r.Status = Pending
 			r.Expires = out.Review.Expires
+			r.plan = out.Review.Record()
 			c.reviews[t.run] = out.Review
 			r.Result = "Ready for review"
 		}

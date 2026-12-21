@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	tf "github.com/tedilabs/terrafin/internal/terraform"
 	_ "modernc.org/sqlite"
 )
 
@@ -111,8 +112,14 @@ func openHistory(dir string, delay time.Duration) (*history, error) {
 	return h, nil
 }
 
+// Keep the verification record out of terminal snapshots and RPC replies.
+type storedRun struct {
+	Run
+	Plan *tf.PlanRecord `json:",omitempty"`
+}
+
 func saveRun(tx *sql.Tx, run Run) error {
-	b, err := json.Marshal(run)
+	b, err := json.Marshal(storedRun{run, run.plan})
 	if err != nil {
 		return err
 	}
@@ -190,11 +197,12 @@ func (h *history) load() ([]Run, int, error) {
 		if err = rows.Scan(&n, &b); err != nil {
 			return nil, 0, err
 		}
-		var r Run
+		var r storedRun
 		if n < 1 || n > last || json.Unmarshal(b, &r) != nil || r.ID != n {
 			return nil, 0, errors.New("invalid run history")
 		}
-		out = append(out, r)
+		r.plan = r.Plan
+		out = append(out, r.Run)
 	}
 	return out, last, rows.Err()
 }

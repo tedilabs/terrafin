@@ -16,7 +16,7 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-func TestUpgradeWaitsForAllTerminalsAndReviews(t *testing.T) {
+func TestUpgradeWaitsForTerminalsAndRestoresSavedPlans(t *testing.T) {
 	bin, err := exec.LookPath("terraform")
 	if err != nil {
 		t.Skip("Terraform CLI not installed")
@@ -65,11 +65,10 @@ func TestUpgradeWaitsForAllTerminalsAndReviews(t *testing.T) {
 		s = call(t, a, Request{Op: Snapshot}).Snapshot
 		return s.Run(1).Status == core.Pending
 	})
-	_ = a.Close()
-	// Leave only the pending review through a full idle check.
+	// An attached terminal still blocks handoff, even with no active tasks.
 	select {
 	case err := <-waiting:
-		t.Fatalf("exited during review: %v", err)
+		t.Fatalf("exited with another terminal attached: %v", err)
 	case <-time.After(1200 * time.Millisecond):
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -77,15 +76,9 @@ func TestUpgradeWaitsForAllTerminalsAndReviews(t *testing.T) {
 	if err := dial().Shutdown(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cannot leave restart wait: %v", err)
 	}
-	b := dial()
-	call(t, b, Request{Op: Start, Settings: config.Defaults()})
-	details := call(t, b, Request{Op: Inspect, Run: 1}).Details
-	if !strings.Contains(details.Body, "terraform_data.demo") {
-		t.Fatal("lost saved plan")
-	}
-	call(t, b, Request{Op: Cancel, Run: 1, ExpectedStatus: core.Pending, RunRevision: details.Revision})
-	before := call(t, b, Request{Op: Events, Run: 1}).Events
-	_ = b.Close()
+	details := call(t, a, Request{Op: Inspect, Run: 1}).Details
+	before := call(t, a, Request{Op: Events, Run: 1}).Events
+	_ = a.Close()
 	select {
 	case err := <-waiting:
 		if err != nil {
@@ -98,11 +91,30 @@ func TestUpgradeWaitsForAllTerminalsAndReviews(t *testing.T) {
 		t.Fatal("unclean daemon exit", err)
 	}
 	c := dial()
-	call(t, c, Request{Op: Start, Settings: config.Defaults()})
-	s = call(t, c, Request{Op: Snapshot}).Snapshot
+	call(t, c, Request{Op: Start, Root: root, Settings: config.Defaults()})
+	call(t, c, Request{Op: Load, Root: root})
+	resumed := call(t, c, Request{Op: Snapshot}).Snapshot
 	after := call(t, c, Request{Op: Events, Run: 1}).Events
-	if len(s.Runs) != 1 || s.Run(1).Status != core.Canceled || len(before) == 0 || len(before) != len(after) {
-		t.Fatal("run or log lost on restart")
+	if len(resumed.Runs) != 1 || resumed.Run(1).Status != core.Pending || !resumed.Run(1).Expires.Equal(s.Run(1).Expires) ||
+		len(before) == 0 || len(before) != len(after) {
+		t.Fatal("lost plan, deadline or logs on restart")
+	}
+	approve := Request{Op: Approve, Approval: core.Approval{Request: "apply", Confirmed: true, Items: []core.Choice{{ID: 1, Revision: details.Revision}}}}
+	if _, err = c.Call(approve); err == nil || !strings.Contains(err.Error(), "inspect") {
+		t.Fatalf("previous inspection crossed a restart: %v", err)
+	}
+	review := call(t, c, Request{Op: Inspect, Run: 1}).Details
+	if !strings.Contains(review.Body, "terraform_data.demo") || review.Body != details.Body {
+		t.Fatal("lost saved plan")
+	}
+	call(t, c, approve)
+	until(t, func() bool {
+		snap := call(t, c, Request{Op: Snapshot}).Snapshot
+		return snap.Run(1).Status == core.Used && snap.Run(2).Status == core.Succeeded
+	})
+	approve.Approval.Request = "apply-again"
+	if _, err = c.Call(approve); err == nil {
+		t.Fatal("approved a restored plan twice")
 	}
 	if err := c.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)
@@ -238,7 +250,7 @@ echo done > "$HOME/finished"
 	call(t, b, Request{Op: Start, Root: root, Settings: config.Defaults()})
 	call(t, b, Request{Op: Load, Root: root})
 	resumed := call(t, b, Request{Op: Snapshot}).Snapshot
-	for i, status := range []core.Status{core.Used, core.Used, core.Expired, core.Interrupted, core.Canceled} {
+	for i, status := range []core.Status{core.Used, core.Used, core.Pending, core.Interrupted, core.Canceled} {
 		if run := resumed.Run(i + 1); run == nil || run.Status != status || run.Unresolved != (status == core.Interrupted) {
 			t.Fatalf("run #%d: %+v", i+1, run)
 		}
@@ -246,10 +258,12 @@ echo done > "$HOME/finished"
 	for id := 1; id <= 3; id++ {
 		p := filepath.Join(Dir(home), "work", fmt.Sprintf("run-%d", id))
 		_, e := os.Stat(filepath.Join(p, "plan.tfplan"))
-		if id == 1 && (e != nil || p != resumed.Run(4).Recovery) || id != 1 && !os.IsNotExist(e) {
+		if id == 1 && (e != nil || p != resumed.Run(4).Recovery) || id == 2 && !os.IsNotExist(e) || id == 3 && e != nil {
 			t.Fatalf("unexpected retained plan %d: %v", id, e)
 		}
 	}
+	details := call(t, b, Request{Op: Inspect, Run: 3}).Details
+	call(t, b, Request{Op: Cancel, Run: 3, ExpectedStatus: core.Pending, RunRevision: details.Revision})
 	lines := call(t, b, Request{Op: Events, Run: 4}).Events
 	if len(lines) < 3 || !strings.Contains(lines[len(lines)-1].Line, "Daemon stopped") {
 		t.Fatalf("incomplete interrupted history: %v", lines)
