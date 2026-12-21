@@ -411,3 +411,72 @@ func TestTaintConfirmationPinsAddressAndReview(t *testing.T) {
 		t.Fatal("confirmation failed")
 	}
 }
+
+func TestStateHintsFollowSelectionAndStatus(t *testing.T) {
+	for _, custom := range []bool{false, true} {
+		m := stateSample()
+		m.state.resources[0].Mode = "managed"
+		m.state.resources[1].Mode = "managed"
+		m.state.resources[1].Tainted = true
+		mark, all, plan, apply, targets, taint, untaint := "Space", "Ctrl+A", "p", "a", "b", "t", "u"
+		if custom {
+			m.keybindings = customBindings(t)
+			mark, all, plan, apply, targets, taint = "=", "F7", "Ctrl+P", "y", "F5", "z"
+		}
+		check := func(want, avoid []string) {
+			t.Helper()
+			for _, size := range []int{80, 146} {
+				v := render(t, m, size, 32)
+				for _, s := range want {
+					if !strings.Contains(v, s) {
+						t.Errorf("missing %q at %d: %s", s, size, v)
+					}
+				}
+				for _, s := range avoid {
+					if strings.Contains(v, s) {
+						t.Errorf("unexpected %q at %d: %s", s, size, v)
+					}
+				}
+			}
+		}
+		check([]string{mark + " Mark", plan + " Plan", apply + " Review", targets + " Targets", taint + " Taint"}, []string{untaint + " Untaint"})
+		typeText(m, "?")
+		check([]string{":taint", ":forget", all}, []string{":untaint"})
+		press(m, tcell.KeyEsc)
+		if custom {
+			typeText(m, "=")
+		} else {
+			typeText(m, " ")
+		}
+		typeText(m, "j")
+		check([]string{taint + " Taint", "outside selection"}, []string{untaint + " Untaint"})
+		if custom {
+			press(m, tcell.KeyF7)
+		} else {
+			press(m, tcell.KeyCtrlA)
+		}
+		invalid := []string{":forget", "m Move", "t Taint", "u Untaint", "z Taint", ":taint", ":untaint"}
+		check([]string{plan + " Plan", apply + " Review", targets + " Targets", mark + " Toggle", "Esc Clear"}, invalid)
+		typeText(m, "?")
+		check([]string{"Plan selected", "Review targeted"}, invalid)
+		press(m, tcell.KeyEsc)
+		press(m, tcell.KeyEsc)
+		typeText(m, "?")
+		check([]string{":untaint"}, []string{":taint"})
+	}
+}
+
+func TestDataSourceDoesNotOfferReplacement(t *testing.T) {
+	m := stateSample()
+	m.state.resources[0].Mode = "data"
+	typeText(m, "?")
+	v := render(t, m, 132, 40)
+	if strings.Contains(v, "Replace selected") || strings.Contains(v, ":taint") || strings.Contains(v, ":untaint") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, "e")
+	if m.dialog != nil || !strings.Contains(m.banner, "managed") {
+		t.Fatal("offered replacement for a data source")
+	}
+}

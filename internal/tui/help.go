@@ -284,17 +284,24 @@ func (m *model) runGuide(g *shortcuts, r row) {
 }
 
 func (m *model) stateGuide(g *shortcuts) {
-	if len(m.state.resources) > 0 && !m.state.stale {
+	rows := m.selection()
+	if len(rows) > 0 && !m.state.stale {
 		g.add("Enter", "Inspect instance attributes")
 		g.add("d", "Destroy targeted objects after review")
-		if m.commandIssue("forget") == "" {
+		if targetIssue("forget", rows) == "" {
 			g.add(":forget", "Forget one binding and keep the object")
 			g.add("m", "Move one binding to a new address")
 		}
 		g.add("b", "Choose targets across multiple filters")
-		g.add("t  :taint", "Mark one managed instance for future replacement")
-		g.add("u  :untaint", "Clear its taint after verifying the object")
-		g.add("e", "Replace selected instances after review")
+		if targetIssue("taint", rows) == "" {
+			g.add("t  :taint", "Mark one managed instance for future replacement")
+		}
+		if targetIssue("untaint", rows) == "" {
+			g.add("u  :untaint", "Clear its taint after verifying the object")
+		}
+		if targetIssue("replace", rows) == "" {
+			g.add("e", "Replace selected instances after review")
+		}
 		g.add(":destroy-plan", "Destroy plan only for selected instances")
 		g.add("p", "Plan selected instances and dependencies")
 		g.add("a", "Review targeted changes")

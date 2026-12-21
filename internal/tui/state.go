@@ -51,6 +51,12 @@ func (m *model) stateAction(key string) bool {
 			m.notice("Select an instance first")
 			return true
 		}
+		if key == "e" {
+			if issue := targetIssue("replace", rows); issue != "" {
+				m.notice(issue)
+				return true
+			}
+		}
 		j := tf.Job{Target: m.state.target}
 		for _, r := range rows {
 			j.Addresses = append(j.Addresses, r.name)

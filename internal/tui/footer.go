@@ -12,7 +12,7 @@ func (c canvas) footerKeys(pairs ...string) {
 	c.keys(1, c.h-1, c.w-2, pairs...)
 }
 
-func (m *model) footer(c canvas, r row, changed bool) {
+func (m *model) footer(c canvas, r row, selected []row) {
 	y := c.h - 1
 	if m.picker != nil {
 		hints := []string{"Enter", "Set", "Esc", "Back"}
@@ -72,29 +72,44 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		m.runFooter(c, r)
 	case r.kind == "" && m.filter != "":
 		c.footerKeys("Esc", "Clear filter", "/", "Edit filter")
-	case changed:
+	case len(m.marked) != len(selected):
 		c.footerKeys("Esc", "Clear changed selection", "Ctrl+A", "Select visible again")
 	case m.view == stateView:
-		if r.kind == "" {
-			c.footerKeys("Esc", "Workspaces", "s", "Reload")
-		} else {
-			hints := []string{"Enter", "Inspect"}
-			rows := []row{r}
-			if len(m.marked) != 0 {
-				rows = m.selection()
-			}
-			if targetIssue("taint", rows) == "" {
-				hints = append(hints, "t", "Taint")
-			} else if targetIssue("untaint", rows) == "" {
-				hints = append(hints, "u", "Untaint")
-			}
-			c.footerKeys(append(hints, "b", "Targets", "Ctrl+G", "Graph", "m", "Move", ":forget", "Unbind", "d", "Destroy", "p", "Target", "e", "Replace", "Esc", "Back", "s", "Reload")...)
-		}
+		stateFooter(c, r, selected)
 	case m.view == projects || m.view == workspaces:
 		m.targetFooter(c, r)
 	default:
 		c.footerKeys(":", "Views", "/", "Filter", "Enter", "Open", "1", "Explorer", "Tab", "Focus")
 	}
+}
+
+func stateFooter(c canvas, cursor row, selected []row) {
+	if cursor.kind == "" {
+		c.footerKeys("Esc", "Workspaces", "s", "Reload")
+		return
+	}
+	mark, back := "Toggle", "Clear"
+	if len(selected) == 0 {
+		selected = []row{cursor}
+		mark, back = "Mark", "Back"
+	}
+	hints := []string{"Space", mark, "p", "Plan", "a", "Review", "b", "Targets"}
+	if targetIssue("taint", selected) == "" {
+		hints = append(hints, "t", "Taint")
+	} else if targetIssue("untaint", selected) == "" {
+		hints = append(hints, "u", "Untaint")
+	}
+	if len(selected) == 1 {
+		hints = append(hints, "Enter", "Inspect")
+	}
+	hints = append(hints, "Esc", back, "d", "Destroy")
+	if targetIssue("replace", selected) == "" {
+		hints = append(hints, "e", "Replace")
+	}
+	if len(selected) == 1 {
+		hints = append(hints, "m", "Move", ":forget", "Unbind")
+	}
+	c.footerKeys(append(hints, "Ctrl+G", "Graph", "s", "Reload")...)
 }
 
 func (m *model) previewFooter(c canvas) {
