@@ -216,3 +216,46 @@ func TestTargetFilterEscapePreservesHiddenMarks(t *testing.T) {
 		t.Fatal("did not return to state")
 	}
 }
+
+func TestMovedTargetsIncludeBothExactAddresses(t *testing.T) {
+	const previous = `terraform_data.replica["older.name"]`
+	for _, action := range []string{"move", "update"} {
+		for _, op := range []string{"p", "a", "d"} {
+			m := targetRunSample(t)
+			var sent tf.Job
+			m.send = func(req d.Request, reply func(d.Response, error)) {
+				switch req.Op {
+				case d.RunGraph:
+					reply(d.Response{RunGraph: tf.RunGraph{Changes: []tf.ResourceChange{
+						{Address: west, PreviousAddress: previous, Action: action},
+						{Address: east, Action: "create"},
+					}}}, nil)
+				case d.Submit:
+					sent = req.Batch.Jobs[0]
+				default:
+					t.Fatal(req.Op)
+				}
+			}
+			typeText(m, "b/older.name")
+			press(m, tcell.KeyEnter)
+			if v := render(t, m, 80, 24); !strings.Contains(v, previous) || !strings.Contains(v, west) || strings.Contains(v, east) {
+				t.Fatal(v)
+			}
+			press(m, tcell.KeyEnter)
+			if v := render(t, m, 80, 24); !strings.Contains(v, previous) || !strings.Contains(v, west) {
+				t.Fatal(v)
+			}
+			press(m, tcell.KeyEsc)
+			press(m, tcell.KeyCtrlA)
+			typeText(m, op)
+			if !strings.Contains(m.dialog.scope, "2 targets") || !strings.Contains(m.dialog.body, "both addresses") || !strings.Contains(m.dialog.body, previous) || !strings.Contains(m.dialog.body, west) {
+				t.Fatal("missing move scope")
+			}
+			press(m, tcell.KeyTab)
+			press(m, tcell.KeyEnter)
+			if sent.Action != actions[op] || !slices.Equal(sent.Addresses, []string{previous, west}) {
+				t.Fatal("unexpected selection", sent)
+			}
+		}
+	}
+}

@@ -91,3 +91,78 @@ resource "terraform_data" "unrelated" {}
 	apply(destroy.Review)
 	assertState("terraform_data.first", west)
 }
+
+func TestMovedInstanceTargets(t *testing.T) {
+	r, root := cli(t)
+	ctx := t.Context()
+	targets, err := r.List(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := targets[1]
+	const old = `terraform_data.replica["west"]`
+	const next = `terraform_data.replica["west.renamed"]`
+	const unchanged = `terraform_data.replica["east"]`
+	write(t, root, "replicas.tf", `
+resource "terraform_data" "replica" {
+  for_each = toset(["west", "east"])
+  input = each.key
+}
+`)
+	log := func(string) {}
+	prepare := func(a Action, addrs ...string) Outcome {
+		t.Helper()
+		out, err := r.Prepare(ctx, Job{Action: a, Target: target, Addresses: addrs}, log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Review != nil {
+			t.Cleanup(func() { _ = out.Review.Discard() })
+		}
+		return out
+	}
+	if _, err := r.Commit(ctx, prepare(Plan).Review, "", log); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "replicas.tf", `
+resource "terraform_data" "replica" {
+  for_each = toset(["west.renamed", "east", "south"])
+  input = each.key
+}
+moved {
+  from = terraform_data.replica["west"]
+  to   = terraform_data.replica["west.renamed"]
+}
+`)
+	full := prepare(Plan)
+	if full.RunGraph == nil || len(full.RunGraph.Changes) != 2 {
+		t.Fatal("missing moved instance and create")
+	}
+	if !slices.ContainsFunc(full.RunGraph.Changes, func(c ResourceChange) bool {
+		return c.Address == next && c.PreviousAddress == old && c.Action == "update"
+	}) {
+		t.Fatal("missing source of moved update")
+	}
+	if _, err := r.Prepare(ctx, Job{Target: target, Action: Plan, Addresses: []string{next}}, log); err == nil || !strings.Contains(err.Error(), "full plan") {
+		t.Fatal("missing move guidance", err)
+	}
+	destroy := prepare(Destroy, old, next)
+	if destroy.Review == nil || destroy.Counts.Remove != 1 || destroy.Review.Challenge == "" {
+		t.Fatal("expected an isolated destructive review", destroy.Counts)
+	}
+	pair := prepare(Plan, old, next)
+	if pair.Review == nil || pair.Counts != (Counts{Change: 1}) {
+		t.Fatal("expected only the moved instance update", pair.Counts)
+	}
+	if _, err := r.Commit(ctx, pair.Review, "", log); err != nil {
+		t.Fatal(err)
+	}
+	var addresses []string
+	for _, resource := range prepare(State).Resources {
+		addresses = append(addresses, resource.Address)
+	}
+	slices.Sort(addresses)
+	if !slices.Equal(addresses, []string{"terraform_data.first", unchanged, next}) || prepare(Plan).Counts.Add != 1 {
+		t.Fatal("move scope leaked", addresses)
+	}
+}

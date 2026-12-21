@@ -338,7 +338,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		m.drawApproval(c, p, st, total)
 		return
 	}
-	title := fmt.Sprintf("%s  ·  %s  ·  %d included", p.title, countLabel(len(state.items), "target"), len(choices))
+	title := fmt.Sprintf("%s  ·  %s  ·  %d included", p.title, countLabel(len(state.items), "workspace"), len(choices))
 	if len(choices) > 0 && !stale {
 		title += "  ·  " + planImpact(total)
 	}
@@ -579,7 +579,7 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 		}
 		add("State   " + location(t))
 		if item.job.Targeted() {
-			add("Targets  " + countLabel(len(item.job.Addresses), "instance"))
+			add(fmt.Sprintf("Target addresses (%d)", len(item.job.Addresses)))
 		}
 		for _, address := range item.job.Addresses {
 			add(address)

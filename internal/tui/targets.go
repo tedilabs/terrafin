@@ -25,6 +25,7 @@ type targetPicker struct {
 	revision         uint64
 	choices, visible []targetChoice
 	marked           map[string]bool
+	previous         map[string]string
 }
 
 func (m *model) stateTargets() {
@@ -77,9 +78,13 @@ func (m *model) planTargets(r *core.Run) {
 			return
 		}
 		seen := map[string]bool{}
+		p.previous = map[string]string{}
 		for _, change := range out.RunGraph.Changes {
 			if change.Address != "" && !seen[change.Address] {
 				seen[change.Address] = true
+				if change.PreviousAddress != "" && change.PreviousAddress != change.Address {
+					p.previous[change.Address] = change.PreviousAddress
+				}
 				p.choices = append(p.choices, targetChoice{change.Address, change.Action})
 			}
 		}
@@ -111,7 +116,9 @@ func (p *targetPicker) refilter() {
 	p.visible = p.visible[:0]
 	query := strings.ToLower(p.filter)
 	for _, choice := range p.choices {
-		if query == "" || strings.Contains(strings.ToLower(choice.address), query) || strings.Contains(changeLabel(choice.status), query) {
+		previous := p.previous[choice.address]
+		if query == "" || strings.Contains(strings.ToLower(choice.address), query) || strings.Contains(changeLabel(choice.status), query) ||
+			previous != "" && strings.Contains("move from "+strings.ToLower(previous), query) {
 			p.visible = append(p.visible, choice)
 		}
 	}
@@ -175,7 +182,11 @@ func (m *model) targetKey(e *tcell.EventKey) {
 	case m.w < 48 || m.h-1 < panel.minHeight(m.w):
 		return
 	case k == tcell.KeyEnter && p.cursor != "":
-		m.message("Resource address", p.cursor)
+		if old := p.previous[p.cursor]; old != "" {
+			m.message("Moved instance", "From  "+old+"\nTo    "+p.cursor+"\n\nTerraform needs both addresses for a targeted plan.")
+		} else {
+			m.message("Resource address", p.cursor)
+		}
 	case k == tcell.KeyRune && ch == '/':
 		p.startFilter()
 	case k == tcell.KeyRune && ch == '0':
@@ -202,8 +213,12 @@ func (m *model) targetKey(e *tcell.EventKey) {
 		job := tf.Job{Target: p.target, Action: actions[string(ch)]}
 		for addr := range p.marked {
 			job.Addresses = append(job.Addresses, addr)
+			if old := p.previous[addr]; old != "" {
+				job.Addresses = append(job.Addresses, old)
+			}
 		}
 		slices.Sort(job.Addresses)
+		job.Addresses = slices.Compact(job.Addresses)
 		m.plan([]tf.Job{job}, ch != 'p', false)
 	default:
 		p.move(key.Motion(e, p.page))
@@ -248,7 +263,11 @@ func (m *model) drawTargets(c canvas, panel *dialog) {
 			marker, style = "[x]", teal.Bold(true)
 		}
 		c.put(4, y, 3, marker, style.Background(bg))
-		c.put(8, y, column-9, tail(v.address, column-9), bright.Background(bg))
+		x := 8
+		if p.previous[v.address] != "" {
+			x = c.put(x, y, 2, "→ ", sky.Background(bg))
+		}
+		c.put(x, y, column-x-1, tail(v.address, column-x-1), bright.Background(bg))
 		text, style := v.status, color(v.status)
 		if p.plan != 0 {
 			text, style = changeLabel(v.status), graphStyle(v.status)
@@ -256,13 +275,17 @@ func (m *model) drawTargets(c canvas, panel *dialog) {
 		c.put(column, y, 11, text, style.Background(bg))
 	}
 	c.rule(2, c.h-5, c.w-4, border)
-	if width(p.cursor) > column-9 {
+	if old := p.previous[p.cursor]; old != "" {
+		c.put(3, c.h-4, c.w-6, "Move from  "+tail(old, c.w-17), sky)
+	} else if width(p.cursor) > column-9 {
 		c.put(3, c.h-4, c.w-6, tail(p.cursor, c.w-6), bright)
 	} else {
 		c.keys(3, c.h-4, c.w-6, "Ctrl+A", "Add visible", "0", "Clear all", "Enter", "Show address")
 	}
 	hint := "Terraform may add dependencies. Review the entire plan."
-	if p.plan != 0 {
+	if p.previous[p.cursor] != "" {
+		hint = "Enter shows both addresses. Both will be targeted."
+	} else if p.plan != 0 {
 		hint = "Plans use current inputs. The original stays in Runs."
 	}
 	issue := panel.error

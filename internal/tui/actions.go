@@ -398,6 +398,9 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	if jobs[0].Targeted() {
 		scope = countLabel(len(jobs[0].Addresses), "target")
 		if source != nil {
+			if len(jobs[0].Addresses) > len(source.marked) {
+				note += "\nMoves require both addresses. Verify each source and destination."
+			}
 			if hidden := source.hidden(); hidden > 0 {
 				scope += fmt.Sprintf(" · %d hidden", hidden)
 			}
