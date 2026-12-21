@@ -7,6 +7,36 @@ type shortcut struct {
 }
 
 func (m *model) keyGuide() (string, []shortcut) {
+	if m.graph != nil {
+		if m.graph.picker != nil {
+			return "Graph selection", []shortcut{
+				{"↑ ↓  k j", "Move through the choices"},
+				{"/", "Filter by name, path or project"},
+				{"i", "Read the full selection and directory"},
+				{"Enter  l", "Open the selected graph"},
+				{"h  Esc", "Clear filter or go back"},
+				{"Ctrl+G  q", "Close the viewer"},
+			}
+		}
+		return "Graph", []shortcut{
+			{"Tab  ]", "Next graph for the same workspace"},
+			{"Shift+Tab  [", "Previous graph"},
+			{"v", "Switch between direct neighbors and all nodes"},
+			{"/", "Find nodes by a literal substring"},
+			{"↑ ↓  k j", "Select a node"},
+			{"Enter  l", "Focus the selected node or inspect the center"},
+			{"i", "Inspect the full address, neighbors and evidence"},
+			{"h  Esc", "Clear filter, return to the previous focus or go back"},
+			{"w", "Choose a workspace in this project"},
+			{"Ctrl+L", "Reload the current graph"},
+			{"Ctrl+G  q", "Return to the calling view"},
+			{"", "Reading graphs"},
+			{"Links", "State source → consumer in the loaded scope"},
+			{"Resources", "Configuration blocks, including inactive declarations"},
+			{"Modules", "Parent → child call, independent of apply order"},
+			{"Plan", "Changed instances in a pending saved plan. Viewing a graph never approves a plan."},
+		}
+	}
 	title := titles[m.view]
 	var items []shortcut
 	add := func(key, action string) { items = append(items, shortcut{key, action}) }
@@ -226,6 +256,9 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("Ctrl+R", "Rescan projects")
 	}
 	add("", "Navigation")
+	if hasRow && r.kind != providers && (r.kind != modules || r.dependency != nil) {
+		add("Ctrl+G", "Graph of the highlighted target · Tab switches graphs")
+	}
 	if hasRow && m.focus != preview && m.view != runs {
 		add("/", "Filter the list")
 	}

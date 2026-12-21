@@ -21,6 +21,7 @@
 | [0015](0015-explorer-actions.md) | Target the highlighted explorer node independently of list selections | Accepted |
 | [0016](0016-provider-inventory.md) | Group provider requirements and compare per-project lock selections | Partly superseded by [0017](0017-transitive-dependencies.md) |
 | [0017](0017-transitive-dependencies.md) | Trace modules and providers through local and installed child modules | Accepted |
+| [0018](0018-dependency-graphs.md) | Explore four target-specific graphs with a read-only keyboard viewer | Accepted |
 
 Accepted records define agreed constraints. Proposed records describe choices
 to validate during development. Implementation status belongs in the release

@@ -282,11 +282,16 @@ func (m *model) drawDialog(c canvas) {
 			pairs = append(pairs, "↑↓", "Scroll", "PgDn", "More")
 		}
 		c.keys(1, y, c.w-2, pairs...)
-	case p.inspect != nil:
-		c.keys(1, y, c.w-2, "Space", p.button, "Esc", "Compare", "↑↓", "Scroll", "PgDn", "More")
 	case p.waiting:
 		c.keys(1, y, c.w-2, "Esc", "Dismiss")
 	default:
-		c.keys(1, y, c.w-2, "Esc", "Back", "↑↓", "Scroll", "PgDn", "More")
+		pairs := []string{"Esc", "Back"}
+		if p.inspect != nil {
+			pairs = []string{"Space", p.button, "Esc", "Compare"}
+		}
+		if m.reviewGraphRun() != nil {
+			pairs = append(pairs, "Ctrl+G", "Graph")
+		}
+		c.keys(1, y, c.w-2, append(pairs, "↑↓", "Scroll", "PgDn", "More")...)
 	}
 }

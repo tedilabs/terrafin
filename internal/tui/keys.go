@@ -556,7 +556,17 @@ func (m *model) key(e *tcell.EventKey) {
 		}
 		return
 	}
+	if m.graph != nil {
+		m.graphKey(e)
+		return
+	}
 	if m.dialog != nil {
+		if !m.paste && k == tcell.KeyCtrlG {
+			if r := m.reviewGraphRun(); r != nil {
+				m.openRunGraph(r)
+			}
+			return
+		}
 		if !m.paste || k == tcell.KeyRune && m.dialog.typing() {
 			m.dialogKey(e)
 		}
@@ -601,6 +611,10 @@ func (m *model) key(e *tcell.EventKey) {
 		return
 	}
 	if m.help {
+		return
+	}
+	if k == tcell.KeyCtrlG {
+		m.openGraph()
 		return
 	}
 	if k == tcell.KeyRune && m.view == runs && m.focus == list && (e.Modifiers() == 0 || e.Modifiers() == tcell.ModShift && unicode.IsUpper(ch)) && m.runKey(ch) {

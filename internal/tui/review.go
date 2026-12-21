@@ -518,6 +518,9 @@ func (m *model) drawReview(c canvas, p *dialog) {
 		keys = append(keys, "Tab", label)
 	}
 	keys = append(keys, "Esc", "Close")
+	if ready && !chosen.job.Action.IsState() {
+		keys = append(keys, "Ctrl+G", "Graph")
+	}
 	for i := range state.items {
 		if i != state.cursor && m.ready(&state.items[i]) {
 			keys = append(keys, "[ ]", "Pending")
