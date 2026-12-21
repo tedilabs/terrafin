@@ -73,3 +73,38 @@ func BenchmarkSharedTimeline(b *testing.B) {
 		m.draw(s)
 	}
 }
+
+func BenchmarkLargeState(b *testing.B) {
+	for _, mode := range []string{"unmarked", "filtered", "marked"} {
+		b.Run(mode, func(b *testing.B) {
+			m := stateSample()
+			regions := []string{"north", "south", "east", "west"}
+			m.state.resources = make([]tf.Resource, 4000)
+			for i := range m.state.resources {
+				address := fmt.Sprintf(`module.cluster[%q].aws_instance.worker["db-%04d"]`, regions[i%len(regions)], i)
+				m.state.resources[i] = tf.Resource{Address: address, Mode: "managed", Tainted: i%257 == 0, Details: "id: local only"}
+			}
+			m.cursor[stateView] = m.state.resources[len(m.state.resources)/2-1].Address
+			switch mode {
+			case "filtered":
+				m.filter = "west"
+			case "marked":
+				press(m, tcell.KeyCtrlA)
+			}
+			s := tcell.NewSimulationScreen("UTF-8")
+			if err := s.Init(); err != nil {
+				b.Fatal(err)
+			}
+			defer s.Fini()
+			s.SetSize(118, 29)
+			m.draw(s)
+			b.ReportAllocs()
+			i := 0
+			for b.Loop() {
+				typeText(m, []string{"j", "k"}[i%2])
+				m.draw(s)
+				i++
+			}
+		})
+	}
+}

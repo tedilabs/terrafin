@@ -29,25 +29,24 @@ func (s marks) contains(r row) bool {
 	return ok && target == r.target
 }
 
-func (s marks) targets(rows []row) []row {
-	if len(s) == 0 {
-		return nil
-	}
-	selected := make([]row, 0, len(s))
-	for _, r := range rows {
-		if s.contains(r) {
+func (m *model) markedRows(rows rowList, selected []row) []row {
+	selected = slices.Grow(selected, len(m.marked))
+	for i := range rows.len() {
+		r := m.rowAt(rows, i)
+		if m.marked.contains(r) {
 			selected = append(selected, r)
 		}
 	}
-	if len(selected) != len(s) {
-		return nil
+	if len(selected) != len(m.marked) {
+		clear(selected)
+		return selected[:0]
 	}
 	return selected
 }
 
 func (m *model) selection() []row {
 	if m.focus == list && len(m.marked) != 0 {
-		return m.marked.targets(m.rows(false))
+		return m.markedRows(m.listRows(false), nil)
 	}
 	if r, ok := m.current(m.focus == explorer); ok {
 		return []row{r}
@@ -82,7 +81,9 @@ func (m *model) action(e *tcell.EventKey) bool {
 		}
 		if k == tcell.KeyCtrlA {
 			clear(m.marked)
-			for _, r := range m.rows(false) {
+			rows := m.listRows(false)
+			for i := range rows.len() {
+				r := m.rowAt(rows, i)
 				m.marked[r.id] = r.target
 			}
 		} else if r, ok := m.current(false); ok {

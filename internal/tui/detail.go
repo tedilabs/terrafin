@@ -147,17 +147,37 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 	return "Details", m.empty()
 }
 
-func (m *model) selectionDetails(cursor row, selected []row) (string, string) {
+func (m *model) selectionDetails(cursor row, selected []row, w, end int) (string, string, int) {
 	if len(selected) == 0 {
-		return "Selection changed", "A marked target changed or disappeared. Press Esc to clear and select again."
+		return "Selection changed", "A marked target changed or disappeared. Press Esc to clear and select again.", 0
 	}
+	title := "Selection  /  " + countLabel(len(selected), "target")
 	browsing := cursor.name + " · outside selection"
 	if m.marked.contains(cursor) {
 		browsing = cursor.name + " · selected"
 	}
+	// Each target takes at least one line. Count the rest for the scroll
+	// indicator without wrapping thousands of addresses on every move.
+	const indent = "             "
+	hidden := 0
+	if cursor.kind == stateView && len(selected) > end {
+		s := &m.state
+		if s.lineWidth != w {
+			s.lineWidth = w
+			s.heights = make([]int, len(s.resources))
+		}
+		for i := end; i < len(selected); i++ {
+			r := &selected[i]
+			if s.heights[r.resourceIndex] == 0 {
+				s.heights[r.resourceIndex] = len(wrap(indent+r.name, w))
+			}
+			hidden += s.heights[r.resourceIndex]
+		}
+		selected = selected[:end]
+	}
 	lines := []string{"Browsing     " + browsing}
 	for i, r := range selected {
-		label := "             "
+		label := indent
 		if i == 0 {
 			label = "Targets      "
 		}
@@ -169,12 +189,13 @@ func (m *model) selectionDetails(cursor row, selected []row) (string, string) {
 		}
 		lines = append(lines, label+target)
 	}
-	return "Selection  /  " + countLabel(len(selected), "target"), strings.Join(lines, "\n")
+	return title, strings.Join(lines, "\n"), hidden
 }
 
 func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 	var title string
 	var lines, info []string
+	hidden := 0
 	stacked := m.focus == explorer && w-6 < 55
 	if r.kind == runs {
 		title, lines = m.logPreview(r, w-6)
@@ -196,7 +217,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 	} else {
 		var content string
 		if m.focus == list && len(m.marked) != 0 {
-			title, content = m.selectionDetails(r, selected)
+			title, content, hidden = m.selectionDetails(r, selected, w-6, m.scroll+h-2)
 		} else {
 			title, content = m.body(r, w-6, stacked)
 		}
@@ -211,7 +232,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 	if m.focus == preview {
 		m.page = h - 2
 	}
-	m.limit = max(0, len(lines)-(h-2))
+	m.limit = max(0, len(lines)+hidden-(h-2))
 	if r.kind == runs && m.follow {
 		m.scroll = m.limit
 	}

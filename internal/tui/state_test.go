@@ -220,6 +220,84 @@ func stateSample() *model {
 	return m
 }
 
+func TestStateRowsFollowFilterAndRead(t *testing.T) {
+	m := stateSample()
+	m.state.resources[0].Mode = "managed"
+	m.state.resources[1].Tainted = true
+	typeText(m, " j/TAINTED")
+	check := func(address string, count int) {
+		t.Helper()
+		render(t, m, 118, 29)
+		rows := m.listRows(false)
+		current, ok := m.current(false)
+		if rows.len() != count || ok != (count > 0) || current.id != address {
+			t.Fatalf("filter %q: %d rows, current %q", m.filter, rows.len(), current.id)
+		}
+	}
+	check(west, 1)
+	press(m, tcell.KeyCtrlU)
+	check(west, 2)
+	typeText(m, "east")
+	check(east, 1)
+	press(m, tcell.KeyEsc)
+	check(west, 2)
+	if rows := m.selection(); len(rows) != 1 || rows[0].id != east {
+		t.Fatal("canceling the filter lost the marked instance")
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, `/"] tainted`)
+	press(m, tcell.KeyEnter)
+	check(west, 1)
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op != d.Inspect {
+			t.Fatal(req.Op)
+		}
+		reply(d.Response{Details: core.Details{Resources: []tf.Resource{{Address: east, Tainted: true, Details: "new read"}}}}, nil)
+	}
+	m.inspectState(&core.Run{ID: 5, Job: tf.Job{Target: m.state.target, Action: tf.State}}, false)
+	check(east, 1)
+	if current, _ := m.current(false); current.details != "new read" {
+		t.Fatal("kept previous details across a read")
+	}
+	m.observeState()
+	check("", 0)
+}
+
+func TestMarkedStateWrapsAllAddresses(t *testing.T) {
+	m := stateSample()
+	for _, zone := range []string{"west", "north", "south", "central", "東京", "서울", "e\u0301e\u0301", "👩‍💻", "last"} {
+		address := `module.cluster["` + zone + `"].terraform_data.replica["` + zone + `"]`
+		m.state.resources = append(m.state.resources, tf.Resource{Address: address})
+	}
+	press(m, tcell.KeyCtrlA)
+	lines := []string{"Browsing     " + east + " · selected", "Targets      " + east}
+	for _, r := range m.state.resources[1:] {
+		lines = append(lines, "             "+r.Address)
+	}
+	for _, cols := range []int{80, 38, 80} {
+		wrapped := wrap(strings.Join(lines, "\n"), cols-6)
+		m.scroll = 0
+		render(t, m, cols, 24)
+		height := 23 - m.listHeight(23, len(m.state.resources), false) - 5
+		if m.limit != len(wrapped)-height {
+			t.Fatalf("%d columns: got %d scroll steps for %d lines in %d rows", cols, m.limit, len(wrapped), height)
+		}
+		m.scroll = m.limit
+		if view := render(t, m, cols, 24); !strings.Contains(view, wrapped[len(wrapped)-1]) {
+			t.Fatalf("missing final wrapped address at %d columns: %s", cols, view)
+		}
+	}
+	m.filter = "east"
+	if view := render(t, m, 80, 24); !strings.Contains(view, "Selection changed") || len(m.selection()) != 0 {
+		t.Fatal("accepted a partial selection", view)
+	}
+	for _, r := range m.rowScratch[:cap(m.rowScratch)] {
+		if r.id != "" || r.details != "" || r.target.Root != "" {
+			t.Fatal("render buffer retained resource details")
+		}
+	}
+}
+
 func TestStateReloadProtectsMarkedInstances(t *testing.T) {
 	for _, scenario := range []string{"same", "filtered", "changed", "stale", "new revision"} {
 		t.Run(scenario, func(t *testing.T) {
