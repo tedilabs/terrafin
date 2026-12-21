@@ -145,23 +145,34 @@ func projectLabels(s *core.Snapshot) map[string]string {
 	return labels
 }
 
-func (m *model) rows(tree bool) []row {
+// Reuse only the storage. Release snapshot references after drawing a pane.
+func (m *model) releaseRows(rows []row) {
+	clear(rows)
+	m.rowScratch = rows[:0]
+}
+
+func (m *model) treeRows(rows []row) []row {
 	s := &m.snap
-	var rows []row
-	if tree {
-		rows = make([]row, 0, len(s.Catalog.Projects))
-		for _, p := range s.Catalog.Projects {
-			rows = append(rows, m.projectRow(p))
-			if m.expanded[p.Path] {
-				for _, t := range s.Workspaces[p.Path] {
-					r := m.workspaceRow(p, t)
-					r.id = p.Path + "\x00" + r.id
-					rows = append(rows, r)
-				}
+	rows = slices.Grow(rows, len(s.Catalog.Projects))
+	for _, p := range s.Catalog.Projects {
+		rows = append(rows, m.projectRow(p))
+		if m.expanded[p.Path] {
+			for _, t := range s.Workspaces[p.Path] {
+				r := m.workspaceRow(p, t)
+				r.id = p.Path + "\x00" + r.id
+				rows = append(rows, r)
 			}
 		}
-		return rows
 	}
+	return rows
+}
+
+func (m *model) rows(tree bool) []row {
+	if tree {
+		return m.treeRows(nil)
+	}
+	s := &m.snap
+	var rows []row
 	switch m.view {
 	case projects:
 		for _, p := range s.Catalog.Projects {
@@ -179,8 +190,6 @@ func (m *model) rows(tree bool) []row {
 		}
 	case modules, providers:
 		return m.dependencyRows()
-	case runs:
-		return m.runRows()
 	}
 	if m.filter != "" {
 		query := strings.ToLower(m.filter)
@@ -213,31 +222,28 @@ type runList struct {
 	view       runView
 	nextChange time.Time
 	peak       int
-	rows       []row
+	rows       []*core.Run
 }
 
-func (m *model) runRows() []row {
+func (m *model) runRows() []*core.Run {
 	view := runView{m.quick, m.filters, m.sortColumn, m.descending, m.filter, m.timeline, m.runGroup}
 	if m.runList.rows != nil && view == m.runList.view && (m.runList.nextChange.IsZero() || m.now.Before(m.runList.nextChange)) {
 		return m.runList.rows
 	}
 	s := &m.snap
 	var nextChange time.Time
-	rows := make([]row, 0, len(s.Runs))
+	matches := core.RunMatcher(m.filter)
+	rows := make([]*core.Run, 0, len(s.Runs))
 	for i := len(s.Runs) - 1; i >= 0; i-- {
 		r := &s.Runs[i]
-		if !m.quick.matches(r) || !m.filters.Matches(r, m.now) || !r.Matches(m.filter) || m.timeline && m.runGroup != 0 && r.Group != m.runGroup {
+		if m.timeline && m.runGroup != 0 && r.Group != m.runGroup || !m.quick.matches(r) || !m.filters.Matches(r, m.now) || !matches(r) {
 			continue
 		}
 		nextChange = m.filters.NextChange(r, nextChange)
-		t := r.Job.Target
-		label := m.label(t)
-		status := r.DisplayStatus()
-		id := strconv.Itoa(r.ID)
-		rows = append(rows, row{id: id, kind: runs, name: label, status: status, run: r, target: t})
+		rows = append(rows, r)
 	}
 	if m.sortColumn != 0 {
-		slices.SortFunc(rows, func(a, b row) int { return core.CompareRuns(a.run, b.run, m.sortColumn, m.descending) })
+		slices.SortFunc(rows, func(a, b *core.Run) int { return core.CompareRuns(a, b, m.sortColumn, m.descending) })
 	} else if m.timeline {
 		slices.Reverse(rows)
 	}
@@ -248,18 +254,57 @@ func (m *model) runRows() []row {
 	return rows
 }
 
+func (m *model) runRow(r *core.Run) row {
+	return row{id: strconv.Itoa(r.ID), kind: runs, run: r, name: m.label(r.Job.Target), target: r.Job.Target, status: r.DisplayStatus()}
+}
+
+func (m *model) runIndex(rows []*core.Run) int {
+	id, _ := strconv.Atoi(m.cursor[runs])
+	for i, r := range rows {
+		if r.ID == id {
+			return i
+		}
+	}
+	return 0
+}
+
 func (m *model) nextFailure() (row, bool) {
 	rows := m.runRows()
 	if len(rows) > 1 {
-		idx := m.index(rows, false)
+		idx := m.runIndex(rows)
 		for step := 1; step < len(rows); step++ {
 			r := rows[(idx+step)%len(rows)]
-			if r.run.Group == rows[idx].run.Group && (r.run.Status == core.Failed || r.run.Unresolved) {
-				return r, true
+			if r.Group == rows[idx].Group && (r.Status == core.Failed || r.Unresolved) {
+				return m.runRow(r), true
 			}
 		}
 	}
 	return row{}, false
+}
+
+// Only the visible and selected runs need full rows with formatted labels.
+type rowList struct {
+	items []row
+	runs  []*core.Run
+	index int
+}
+
+func (m *model) listRows(tree bool) rowList {
+	if !tree && m.view == runs {
+		rows := m.runRows()
+		return rowList{runs: rows, index: m.runIndex(rows)}
+	}
+	rows := m.rows(tree)
+	return rowList{items: rows, index: m.index(rows, tree)}
+}
+
+func (l rowList) len() int { return len(l.items) + len(l.runs) }
+
+func (m *model) rowAt(l rowList, i int) row {
+	if l.runs != nil {
+		return m.runRow(l.runs[i])
+	}
+	return l.items[i]
 }
 
 func (m *model) cursorKey(tree bool) string {
@@ -270,7 +315,8 @@ func (m *model) cursorKey(tree bool) string {
 }
 func (m *model) index(rows []row, tree bool) int {
 	id := m.cursor[m.cursorKey(tree)]
-	for i, r := range rows {
+	for i := range rows {
+		r := &rows[i]
 		if r.id == id || id == "" && !tree && r.kind == workspaces && r.target.Current {
 			return i
 		}
@@ -303,14 +349,14 @@ func (m *model) current(tree bool) (row, bool) {
 			if r == nil {
 				return row{}, false
 			}
-			return row{id: strconv.Itoa(id), kind: runs, run: r, name: m.label(r.Job.Target), target: r.Job.Target, status: r.DisplayStatus()}, true
+			return m.runRow(r), true
 		}
 	}
-	rows := m.rows(tree)
-	if len(rows) == 0 {
+	rows := m.listRows(tree)
+	if rows.len() == 0 {
 		return row{}, false
 	}
-	return rows[m.index(rows, tree)], true
+	return m.rowAt(rows, rows.index), true
 }
 
 func (m *model) move(delta int) {
@@ -323,16 +369,16 @@ func (m *model) move(delta int) {
 		return
 	}
 	tree := m.focus == explorer
-	rows := m.rows(tree)
-	if len(rows) == 0 {
+	rows := m.listRows(tree)
+	if rows.len() == 0 {
 		return
 	}
-	idx := max(0, min(len(rows)-1, m.index(rows, tree)+delta))
-	m.cursor[m.cursorKey(tree)] = rows[idx].id
+	idx := max(0, min(rows.len()-1, rows.index+delta))
+	m.cursor[m.cursorKey(tree)] = m.rowAt(rows, idx).id
 	m.scroll = 0
 	m.follow = true
 	if !tree && m.view == runs {
-		if m.snap.MoreArchives && m.quick.includesArchive() && (idx >= len(rows)-1 || m.timeline && m.sortColumn == 0 && idx == 0) {
+		if m.snap.MoreArchives && m.quick.includesArchive() && (idx >= rows.len()-1 || m.timeline && m.sortColumn == 0 && idx == 0) {
 			m.archiveLimit = max(m.archiveLimit, archivePage) + archivePage
 			m.refresh()
 		}

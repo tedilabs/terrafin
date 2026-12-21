@@ -2,11 +2,27 @@ package core
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
+
+func TestRunSearchMatchesLiteralDisplayText(t *testing.T) {
+	r := Run{ID: 128, Group: 42, Status: Interrupted, Unresolved: true, Action: tf.Apply}
+	r.Job.Target = tf.Target{Root: "/Équipe/서울 west", Workspace: "PrÖd"}
+	const text = "/équipe/서울 west/pröd check apply #128 g42"
+	for _, query := range []string{"", "ÉQUIPE", "서울 W", "st/prÖd", "PRÖD CHECK", "check apply", "apply #12", "28 G4", "#128", "G42", "8", " ", "  ", "west check", "interrupted", "g128", " #42"} {
+		if r.Matches(query) != strings.Contains(text, strings.ToLower(query)) {
+			t.Errorf("unexpected match for %q in %q", query, text)
+		}
+	}
+	r.Job.Target.Workspace = ""
+	if !r.Matches("west check") || r.Matches("west/") {
+		t.Error("project run acquired a workspace separator")
+	}
+}
 
 func TestRunFilterActivityAndDimensions(t *testing.T) {
 	now := time.Now().UTC()

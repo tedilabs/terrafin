@@ -173,19 +173,27 @@ func (c canvas) pane(x, y, w, h int, title string, focused bool) {
 	if focused {
 		st = teal
 	}
-	c.box(x, y, w, h, title, st)
+	c.frame(x, y, w, h, title, st)
 	if c.plain && focused {
 		c.put(x+1, y, 1, "▶", bright)
 	}
 }
 
+// Panes start on a cleared screen. Only overlays need to erase content
+// inside their frame, such as the table behind command suggestions.
 func (c canvas) box(x, y, w, h int, title string, st tcell.Style) {
+	for row := 1; row < h-1; row++ {
+		c.fill(x+1, y+row, w-2, base)
+	}
+	c.frame(x, y, w, h, title, st)
+}
+
+func (c canvas) frame(x, y, w, h int, title string, st tcell.Style) {
 	if w < 3 || h < 2 {
 		return
 	}
 	for row := 1; row < h-1; row++ {
 		c.put(x, y+row, 1, "│", st)
-		c.fill(x+1, y+row, w-2, base)
 		c.put(x+w-1, y+row, 1, "│", st)
 	}
 	for _, row := range []int{0, h - 1} {

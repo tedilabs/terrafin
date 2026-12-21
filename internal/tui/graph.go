@@ -172,17 +172,17 @@ func (m *model) chooseGraphWorkspace() {
 	g := m.graph
 	root := g.target.Root
 	pick := func() {
-		var options []graphChoice
+		workspaces := m.snap.Workspaces[root]
+		options := make([]graphChoice, len(workspaces))
 		var current string
-		for i, t := range m.snap.Workspaces[root] {
-			opt := graphChoice{target: t}
+		for i, t := range workspaces {
+			options[i].target = t
 			if g.kind != core.GraphLinks {
-				opt.call = g.call
+				options[i].call = g.call
 			}
 			if sameWorkspace(t, g.target) {
 				current = fmt.Sprint(i)
 			}
-			options = append(options, opt)
 		}
 		m.graphChoices("Choose a workspace", options)
 		if current != "" {

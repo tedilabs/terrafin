@@ -423,9 +423,9 @@ func (m *model) maintenance(jobs []tf.Job) {
 		tf.Format:   "Format Terraform files in place in these directories.",
 		tf.Validate: "Validate an isolated copy of each root.",
 	}
-	var paths []string
-	for _, j := range jobs {
-		paths = append(paths, j.Target.Root)
+	paths := make([]string, len(jobs))
+	for i, j := range jobs {
+		paths[i] = j.Target.Root
 	}
 	m.confirm("Project · "+string(a), intro[a]+"\n\n"+strings.Join(paths, "\n"), string(a), a != tf.Validate, func(string) { m.submit(core.Batch{Jobs: jobs, Confirmed: true}, nil) })
 }

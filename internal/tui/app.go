@@ -88,6 +88,7 @@ type model struct {
 	runGroup, groupSource int
 	projectNames          map[string]string
 	runList               runList
+	rowScratch            []row
 	workspaceRuns         map[string]*core.Run
 	logID, logFilter      string
 	events                []core.Event

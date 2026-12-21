@@ -343,7 +343,7 @@ func TestRunListFollowsTheLatestSnapshot(t *testing.T) {
 	m.view = runs
 	addPlans(m, tf.Plan, 3)
 	m.filter = "review"
-	first := m.rows(false)
+	first := m.runRows()
 	if len(first) != 3 {
 		t.Fatal(first)
 	}
@@ -359,10 +359,81 @@ func TestRunListFollowsTheLatestSnapshot(t *testing.T) {
 		t.Fatal("run row holds a stale target")
 	}
 	m.filter = "g1"
-	if len(m.rows(false)) != 3 {
+	if len(m.runRows()) != 3 {
 		t.Fatal("group filter no longer matches")
 	}
 }
+
+func TestRunRowsResolveOnlyDisplayedTargets(t *testing.T) {
+	m := parallelSample()
+	m.sortColumn, m.descending = 'G', true
+	m.filter = "NETWORK/"
+	rows := m.listRows(false)
+	if m.projectNames != nil || rows.len() != 5 || rows.index != 3 {
+		t.Fatal("filtering and sorting should select #2 without building project labels")
+	}
+	first := m.rowAt(rows, rows.index)
+	if first.run != m.snap.Run(2) || first.name != "network/dev" || first.status != "running" {
+		t.Fatal("wrong sorted run", first)
+	}
+	next := m.snap
+	next.Runs = slices.Clone(next.Runs)
+	next.Run(2).Job.Target.Workspace = "release"
+	next.Run(2).Status = core.Failed
+	m.setSnapshot(next)
+	if current, ok := m.current(false); !ok || current.run != next.Run(2) || current.name != "network/release" || current.status != "failed" {
+		t.Fatal("old target or status after snapshot replacement", current)
+	}
+	if first.run == next.Run(2) || first.run.Status != core.Running || first.target.Workspace != "dev" {
+		t.Fatal("snapshot replacement changed an earlier selection")
+	}
+}
+
+func TestPaneAndOverlayBackground(t *testing.T) {
+	for _, noColor := range []string{"", "1"} {
+		t.Setenv("NO_COLOR", noColor)
+		s := tcell.NewSimulationScreen("UTF-8")
+		if err := s.Init(); err != nil {
+			t.Fatal(err)
+		}
+		defer s.Fini()
+		s.SetSize(40, 5)
+		c := surfaceFor(s)
+		c.SetStyle(c.style(base))
+		c.put(2, 2, 10, "previous", red)
+		c.Clear()
+		c.pane(0, 0, 20, 5, "Runs", true)
+		c.put(22, 2, 10, "previous", red)
+		c.box(20, 0, 20, 5, "Overlay", teal)
+		c.Show()
+		cells, w, _ := s.GetContents()
+		for i := 2*w + 2; i < 2*w+10; i++ {
+			if string(cells[i].Runes) != " " || string(cells[i+20].Runes) != " " || cells[i].Style != cells[i+20].Style {
+				t.Fatalf("mismatched background with NO_COLOR=%q at %d: %v, %v", noColor, i, cells[i], cells[i+20])
+			}
+		}
+	}
+}
+
+func TestExplorerRedrawReleasesPreviousRows(t *testing.T) {
+	m := parallelSample()
+	selected := m.rows(true)[1]
+	render(t, m, 118, 29)
+	m.expanded[m.root] = false
+	m.loading[m.root] = true
+	if screen := render(t, m, 118, 29); !strings.Contains(screen, "… network") {
+		t.Fatal("stale project after collapsing the tree", screen)
+	}
+	if selected.target.Workspace != "default" || selected.run != m.snap.Run(5) {
+		t.Fatal("drawing the tree changed a previous selection")
+	}
+	for _, r := range m.rowScratch[:cap(m.rowScratch)] {
+		if r.run != nil || r.project.Path != "" || r.target.Root != "" {
+			t.Fatal("render buffer retained a snapshot")
+		}
+	}
+}
+
 func TestConditionalPollKeepsStreamingActiveRuns(t *testing.T) {
 	m := sample()
 	m.view = runs

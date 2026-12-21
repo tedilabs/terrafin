@@ -262,9 +262,9 @@ func (m readerModule) references(root, ws, defaultHost string, inputs map[string
 		}
 		refs[addr] = ref
 	}
-	var list []StateReference
-	for _, addr := range slices.Sorted(maps.Keys(refs)) {
-		list = append(list, refs[addr])
+	list := make([]StateReference, len(refs))
+	for i, addr := range slices.Sorted(maps.Keys(refs)) {
+		list[i] = refs[addr]
 	}
 	return list
 }

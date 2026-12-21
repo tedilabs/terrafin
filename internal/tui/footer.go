@@ -262,7 +262,7 @@ func (m *model) openRunHints(r row, w int, pairs []string) []string {
 	if !r.run.Status.Active() && r.run.Status != core.Pending && m.filter == "" && m.filters == (core.RunFilter{}) {
 		n := 0
 		for _, visible := range m.runRows() {
-			if visible.run.Status == core.Pending {
+			if visible.Status == core.Pending {
 				n++
 			}
 		}

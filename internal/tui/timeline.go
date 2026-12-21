@@ -46,7 +46,7 @@ func (m *model) timelineKey(ch rune) bool {
 			}
 		}
 		for _, r := range m.runRows() {
-			consider(r.run.Group)
+			consider(r.Group)
 		}
 		if m.quick.includesArchive() && m.snap.Revision.Archive.Search == m.filter && m.snap.Revision.Archive.Filters == m.filters {
 			for _, group := range m.snap.ArchiveGroups {
@@ -79,39 +79,41 @@ func (m *model) timelineKey(ch rune) bool {
 func (m *model) selectWorkspace(from *core.Run) {
 	t := from.Job.Target
 	for _, r := range m.runRows() {
-		if r.target.Root == t.Root && r.target.Workspace == t.Workspace {
-			m.cursor[runs] = r.id
+		if r.Job.Target.Root == t.Root && r.Job.Target.Workspace == t.Workspace {
+			m.cursor[runs] = strconv.Itoa(r.ID)
 			break
 		}
 	}
 }
 
-func sharedLabels(rows []row) (project, action string) {
+func (m *model) sharedLabels(rows []*core.Run) (project, action string) {
 	if len(rows) == 0 {
 		return "", ""
 	}
 	first := rows[0]
-	if first.target.Workspace != "" {
-		project = strings.TrimSuffix(first.name, "/"+first.target.Workspace)
+	if first.Job.Target.Workspace != "" {
+		project = m.projectName(first.Job.Target.Root)
 	}
-	action = string(first.run.Action)
+	action = string(first.Action)
 	for _, r := range rows[1:] {
-		if r.target.Root != first.target.Root || r.target.Workspace == "" {
+		if r.Job.Target.Root != first.Job.Target.Root || r.Job.Target.Workspace == "" {
 			project = ""
 		}
-		if r.run.Action != first.run.Action {
+		if r.Action != first.Action {
 			action = ""
+		}
+		if project == "" && action == "" {
+			break
 		}
 	}
 	return project, action
 }
 
-func (m *model) timelineTitle(rows []row) string {
+func (m *model) timelineTitle(project, action string) string {
 	scope := "All groups"
 	if m.runGroup != 0 {
 		scope = "G" + strconv.Itoa(m.runGroup)
 	}
-	project, action := sharedLabels(rows)
 	title := "Timeline · " + scope
 	if project != "" {
 		title += " · " + tail(project, max(10, m.w/3))
@@ -122,10 +124,10 @@ func (m *model) timelineTitle(rows []row) string {
 	return title
 }
 
-func (c canvas) timelineCounts(rows []row, end int) {
+func (c canvas) timelineCounts(rows []*core.Run, end int) {
 	counts := map[string]int{}
 	for _, r := range rows {
-		counts[r.status]++
+		counts[r.DisplayStatus()]++
 	}
 	x := 3
 	for _, status := range []string{"check", "failed", "running", "queued", "canceling", "review", "succeeded", "clean", "canceled", "used", "expired", "stale", "interrupted"} {
@@ -173,10 +175,10 @@ func interval(r *core.Run, now time.Time) (time.Time, time.Time) {
 	return begin, end
 }
 
-func timeAxis(rows []row, now time.Time) axis {
+func timeAxis(rows []*core.Run, now time.Time) axis {
 	var first, last time.Time
 	for _, row := range rows {
-		start, end := interval(row.run, now)
+		start, end := interval(row, now)
 		if first.IsZero() || start.Before(first) {
 			first = start
 		}
@@ -220,7 +222,7 @@ func timelineTime(d time.Duration) string {
 	}
 }
 
-func peakRuns(rows []row, now time.Time) int {
+func peakRuns(rows []*core.Run, now time.Time) int {
 	type event struct {
 		at    time.Time
 		delta int
@@ -228,13 +230,13 @@ func peakRuns(rows []row, now time.Time) int {
 	events := make([]event, 0, len(rows)*2)
 	peak := 0
 	for _, r := range rows {
-		if r.run.Started.IsZero() {
+		if r.Started.IsZero() {
 			continue
 		}
 		peak = 1
-		_, end := interval(r.run, now)
-		if end.After(r.run.Started) {
-			events = append(events, event{r.run.Started, 1}, event{end, -1})
+		_, end := interval(r, now)
+		if end.After(r.Started) {
+			events = append(events, event{r.Started, 1}, event{end, -1})
 		}
 	}
 	slices.SortFunc(events, func(a, b event) int {
@@ -258,9 +260,11 @@ func laneLabels(rows []row, n int, shared bool) func(row) string {
 	common := make(map[string]string, len(rows))
 	for _, r := range rows {
 		ws := r.target.Workspace
-		label := runTarget(r, n)
+		var label string
 		if shared {
 			label = tail(ws, n)
+		} else {
+			label = runTarget(r, n)
 		}
 		labels[r.run.ID] = label
 		prefix, seen := common[label]
@@ -291,7 +295,7 @@ func laneIdentity(run *core.Run) string {
 	return fmt.Sprintf("#%d G%d %s", run.ID, run.Group, run.Action)
 }
 
-func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
+func (m *model) drawTimeline(c canvas, mid int, rows []*core.Run, idx int, project, action string) {
 	axis := timeAxis(rows, m.now)
 	w := c.w - 2
 	height := mid - 4
@@ -300,7 +304,6 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 	}
 	start := window(idx, len(rows), height)
 	stop := min(start+height, len(rows))
-	project, action := sharedLabels(rows)
 	if mid >= 8 || mid == c.h-2 {
 		y := mid - 1
 		if mid < 8 {
@@ -314,7 +317,7 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 		}
 		caption := "· wait   ━ execute"
 		if (w < 46 || w < 71 && (m.runGroup == 0 || action == "")) && idx >= 0 {
-			caption = laneIdentity(rows[idx].run)
+			caption = laneIdentity(rows[idx])
 		} else if space >= 47 {
 			caption = "Started " + axis.origin.Local().Format("15:04:05") + "    " + caption
 		}
@@ -332,12 +335,17 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 	if project != "" {
 		longest := 10
 		for _, r := range rows {
-			longest = max(longest, width(r.target.Workspace))
+			longest = max(longest, width(r.Job.Target.Workspace))
 		}
 		target = min(target, longest+2)
 		header = "WORKSPACE"
 	}
-	cols = append(cols, column{header, target, laneLabels(rows[start:stop], target-1, project != "")})
+	visible := slices.Grow(m.rowScratch, stop-start)
+	for _, r := range rows[start:stop] {
+		visible = append(visible, m.runRow(r))
+	}
+	defer m.releaseRows(visible)
+	cols = append(cols, column{header, target, laneLabels(visible, target-1, project != "")})
 	if action == "" && w >= 71 {
 		cols = append(cols, column{"ACTION", 9, func(r row) string { return string(r.run.Action) }})
 	}
@@ -377,7 +385,7 @@ func (m *model) drawTimeline(c canvas, mid int, rows []row, idx int) {
 		m.page = height
 	}
 	for i := start; i < stop; i++ {
-		r := rows[i]
+		r := visible[i-start]
 		y := 4 + i - start
 		bg := ocean
 		if i == idx {

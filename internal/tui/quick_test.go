@@ -21,7 +21,7 @@ func TestQuickPickersAndReset(t *testing.T) {
 		t.Fatal("draft changed results", m.filters)
 	}
 	press(m, tcell.KeyEnter)
-	if got := m.runRows(); len(got) != 4 || got[0].id != "2" || got[1].id != "3" || got[2].id != "57" || got[3].id != "58" {
+	if got := m.runRows(); len(got) != 4 || got[0].ID != 2 || got[1].ID != 3 || got[2].ID != 57 || got[3].ID != 58 {
 		t.Fatal("expected active or issue, plan or apply", m.filters, len(got))
 	}
 	committed := m.filters
@@ -33,7 +33,7 @@ func TestQuickPickersAndReset(t *testing.T) {
 		t.Fatal("cancel changed live or archived results")
 	}
 	typeText(m, "6")
-	if got := m.runRows(); len(got) != 1 || got[0].id != "58" || m.filters != committed {
+	if got := m.runRows(); len(got) != 1 || got[0].ID != 58 || m.filters != committed {
 		t.Fatal("ARCHIVED lost the other filters")
 	}
 	typeText(m, "x0")
@@ -53,7 +53,7 @@ func TestQuickPickersAndReset(t *testing.T) {
 	typeText(m, "/failed")
 	press(m, tcell.KeyEnter)
 	typeText(m, "0")
-	if m.filters != (core.RunFilter{}) || m.quick != openRuns || m.filter != "failed" || m.sortColumn != 'I' || len(m.runRows()) != 1 || m.runRows()[0].id != "56" {
+	if m.filters != (core.RunFilter{}) || m.quick != openRuns || m.filter != "failed" || m.sortColumn != 'I' || len(m.runRows()) != 1 || m.runRows()[0].ID != 56 {
 		t.Fatal("reset must keep search and sort", m.filters, m.filter, m.sortColumn)
 	}
 }
