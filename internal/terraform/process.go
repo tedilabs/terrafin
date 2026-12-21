@@ -146,7 +146,7 @@ var lockID = regexp.MustCompile(`(?mi)^\s*Lock Info:\s*\n\s*ID:\s+([a-z0-9-]+)\s
 func diagnostic(op, msg string) error {
 	lower := strings.ToLower(msg)
 	for _, pair := range [][2]string{
-		{"moved resource instances excluded by targeting", "target both addresses of a moved instance or review a full plan"},
+		{"moved resource instances excluded by targeting", "include both addresses of every moved instance or review a full plan"},
 		{"invalid value for input variable", "invalid input variable value"},
 		{"invalid count argument", "invalid count argument"},
 		{"unterminated tuple constructor expression", "invalid expression"},

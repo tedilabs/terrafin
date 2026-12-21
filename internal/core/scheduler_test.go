@@ -332,6 +332,7 @@ func TestCancellationExclusionAndInvalidRequests(t *testing.T) {
 	for _, b := range []Batch{
 		{Request: "duplicate", Jobs: []tf.Job{p, p}, Confirmed: true},
 		{Request: "invalid", Jobs: []tf.Job{{Action: tf.Apply, Target: p.Target}}},
+		{Request: "unselected move", Jobs: []tf.Job{{Action: tf.Destroy, Target: p.Target, Addresses: []string{"a.b"}, MovedFrom: map[string]string{"a.b": "a.c"}}}},
 		{Request: "outside", Jobs: []tf.Job{{Action: tf.Format, Target: tf.Target{Root: "/"}}}, Confirmed: true},
 		{Request: "unconfirmed", Jobs: []tf.Job{p, q}},
 		{Request: "stale", Jobs: []tf.Job{{Action: tf.Plan, Target: tf.Target{Root: z.root, Key: p.Target.Key, Workspace: "other"}}}},

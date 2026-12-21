@@ -248,7 +248,7 @@ func TestMovedTargetsIncludeBothExactAddresses(t *testing.T) {
 			press(m, tcell.KeyEsc)
 			press(m, tcell.KeyCtrlA)
 			typeText(m, op)
-			if !strings.Contains(m.dialog.scope, "2 targets") || !strings.Contains(m.dialog.body, "both addresses") || !strings.Contains(m.dialog.body, previous) || !strings.Contains(m.dialog.body, west) {
+			if !strings.Contains(m.dialog.scope, "2 addresses") || !strings.Contains(m.dialog.body, "both addresses") || !strings.Contains(m.dialog.body, previous) || !strings.Contains(m.dialog.body, west) {
 				t.Fatal("missing move scope")
 			}
 			press(m, tcell.KeyTab)
@@ -257,5 +257,43 @@ func TestMovedTargetsIncludeBothExactAddresses(t *testing.T) {
 				t.Fatal("unexpected selection", sent)
 			}
 		}
+	}
+}
+
+func TestTargetedDestroyKeepsMovesWhenTerraformOmitsPreviousAddress(t *testing.T) {
+	const old = `terraform_data.replica["before"]`
+	pick := func(m *model, change tf.ResourceChange, op string) tf.Job {
+		t.Helper()
+		var job tf.Job
+		m.send = func(req d.Request, reply func(d.Response, error)) {
+			switch req.Op {
+			case d.RunGraph:
+				reply(d.Response{RunGraph: tf.RunGraph{Changes: []tf.ResourceChange{change}}}, nil)
+			case d.Submit:
+				job = req.Batch.Jobs[0]
+			default:
+				t.Fatal(req.Op)
+			}
+		}
+		typeText(m, "b "+op)
+		press(m, tcell.KeyTab)
+		press(m, tcell.KeyEnter)
+		return job
+	}
+	destroy := pick(targetRunSample(t), tf.ResourceChange{Address: west, Action: "move", PreviousAddress: old}, "d")
+	if destroy.Action != tf.Destroy || !slices.Equal(destroy.Addresses, []string{old, west}) {
+		t.Fatal(destroy)
+	}
+	m := targetRunSample(t)
+	m.snap.Runs[0].Job = destroy
+	next := pick(m, tf.ResourceChange{Address: west, Action: "delete"}, "p")
+	if !slices.Equal(next.Addresses, destroy.Addresses) {
+		t.Fatal("retargeting dropped a moved address", next.Addresses)
+	}
+	// A pair of targets by itself never implies a move.
+	m = targetRunSample(t)
+	m.snap.Runs[0].Job = tf.Job{Target: destroy.Target, Action: tf.Destroy, Addresses: destroy.Addresses}
+	if got := pick(m, tf.ResourceChange{Address: west, Action: "delete"}, "p"); !slices.Equal(got.Addresses, []string{west}) {
+		t.Fatal("expanded selection", got.Addresses)
 	}
 }

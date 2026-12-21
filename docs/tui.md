@@ -130,15 +130,17 @@ Press **`b`** to choose exact addresses in one workspace.
   lists changes, including new instances that have no state yet. Opening
   this list leaves the original plan in Runs and grants no approval.
 
-Filter with `/` by address, state status or displayed change. For example,
-`/replace` finds both orders of replacement. Press `Space` to toggle a row
+`/` searches addresses, state statuses and displayed changes as text.
+`/replace` finds both replacement orders. Use `/+ create` to narrow a
+search when an address also contains `create`. Press `Space` to toggle a row
 or `Ctrl+A` to add visible rows. Marks persist across searches. The header
 and confirmation count hidden marks. `Esc` clears the filter before closing
 the picker. `Enter` shows the full address and `0` clears every mark.
 
 A `→` row marks a moved instance. Search for either address and press
 `Enter` to see both. Selecting the row targets both the old and new addresses.
-If Terraform still reports an excluded move, review a full plan.
+Terraform can require other moves too. Select every move explicitly or
+review a full plan. A targeted destroy remembers the pairs you selected.
 
 Press `p` for a new plan, `a` to review changes or `d` to review destruction.
 Check the exact addresses. Review reuses only a pending plan with the same

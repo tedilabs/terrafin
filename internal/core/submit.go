@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -108,6 +109,13 @@ func (s *Scope) validate(j tf.Job, confirmed bool) error {
 	if p.Candidate && !confirmed {
 		return errors.New("confirm this directory is a root module")
 	}
+	for to, from := range j.MovedFrom {
+		_, hasSource := slices.BinarySearch(j.Addresses, from)
+		_, hasDestination := slices.BinarySearch(j.Addresses, to)
+		if j.Action != tf.Destroy || !hasSource || !hasDestination || from == to {
+			return errors.New("select both addresses of each moved instance")
+		}
+	}
 	if j.Action.Project() {
 		if t != (tf.Target{Root: p.Path}) || len(j.Addresses) != 0 || j.Destination != "" {
 			return errors.New("invalid project action")
@@ -171,7 +179,7 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 			return nil, errors.New("cannot retry this run")
 		}
 		j := b.Jobs[0]
-		if old.Job.Target != j.Target || old.Job.Action != j.Action || old.Job.Destination != j.Destination || !slices.Equal(old.Job.Addresses, j.Addresses) {
+		if old.Job.Target != j.Target || old.Job.Action != j.Action || old.Job.Destination != j.Destination || !slices.Equal(old.Job.Addresses, j.Addresses) || !maps.Equal(old.Job.MovedFrom, j.MovedFrom) {
 			return nil, errors.New("cannot retry this run")
 		}
 	}
@@ -199,6 +207,7 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 		}
 		j.SourceHash = ""
 		j.Addresses = slices.Clone(j.Addresses)
+		j.MovedFrom = maps.Clone(j.MovedFrom)
 		tasks = append(tasks, &task{job: j, parent: b.Retry})
 	}
 	if action := tasks[0].job.Action; !action.IsState() && !action.Project() {

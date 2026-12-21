@@ -33,6 +33,9 @@ type Job struct {
 	Addresses   []string
 	Destination string
 	SourceHash  string
+	// A destroy plan can omit previous_address. Preserve only moves the
+	// operator explicitly selected, separately from the CLI arguments.
+	MovedFrom map[string]string `json:",omitempty"`
 }
 
 func (j Job) Targeted() bool {
