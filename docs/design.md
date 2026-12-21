@@ -116,7 +116,8 @@ or disappears after loading the list, reload with `Ctrl+L` before planning.
 Changes to its contents after submission invalidate the original input digest.
 
 - [Terminal shortcuts](adr/0011-terminal-shortcuts.md) follow the focused pane.
-  Run Terraform actions from the list and keep navigation available in other panes.
+  [Explorer actions](adr/0015-explorer-actions.md) target its highlighted node.
+  The list owns multi-selection and details remain read-only.
 - The same plan, apply, refresh and destroy keys work on one workspace,
   a selection or an entire project. Expand the full list for project commands,
   including any rows hidden by a filter.
@@ -198,7 +199,7 @@ point for comparing **all** its workspaces.
 
 | Area | Scope |
 | --- | --- |
-| Explorer | Browse the project tree, see counts and reload names. Start Terraform actions from the focused list |
+| Explorer | Browse the project tree, see counts, reload names and act on a workspace or its entire project |
 | Commands | Init, upgrade, fmt, validate, workspace `.tfvars`, plans and applies |
 | State | Inspect, move, forget, target and [plan a replacement](https://developer.hashicorp.com/terraform/cli/commands/taint) |
 | Runs | Groups, logs, follow, cancel and retry |

@@ -80,6 +80,11 @@ Type `:runs #6` to go straight to an ID, even in the archive. Use `f` for
 the next failure. Follow a retry or apply with `>` and go back with `<`.
 See the [terminal guide](docs/tui.md) for approvals, cancellation and recovery.
 
+Press `1` to act on the highlighted explorer node. Use `p` to plan one
+workspace or `h` then `p` to check the entire project's scope. Use `a`
+to review plans and choose which to apply. Press `2` to return to the
+list and its own selection.
+
 Use [`:modules`](docs/tui.md#browse-modules) across the checkout or press
 `m` on a project or workspace to see its direct dependencies. Each source
 and declared version appears once. Compare **VERSION** from your code

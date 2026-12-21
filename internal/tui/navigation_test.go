@@ -182,7 +182,7 @@ func TestProjectInstructionsFollowFocus(t *testing.T) {
 	for _, focus := range []pane{explorer, preview} {
 		m.setFocus(focus)
 		v := render(t, m, 80, 24)
-		if strings.Contains(v, "plan all workspaces") || focus == preview && strings.Contains(v, "Browse workspaces") {
+		if strings.Contains(v, "Plan all workspaces") != (focus == explorer) || focus == preview && strings.Contains(v, "Browse workspaces") {
 			t.Fatal("advertised a shortcut on the wrong pane", v)
 		}
 	}

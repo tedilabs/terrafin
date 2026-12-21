@@ -87,10 +87,9 @@ both table and timeline views.
 | `x` | `:delete-workspace` | One empty workspace |
 | `x` | `:forget` | One state binding |
 | `f` | `:fmt` | Projects or Workspaces |
-| `1 h p` | `:projects`, select the project, then `p` | Plan every workspace in a project |
 
-Focus the list with `2` before using a Terraform command. Completions
-follow the marked targets, or the cursor when there are no marks. For
+In the explorer, completions follow the highlighted project or workspace.
+In the list they follow the marked targets or the cursor without marks. For
 example, `:unlock` requires one remote workspace or a reported S3 lock.
 An unavailable command explains its requirements. The backend still
 checks the current target and state before a write. Type `:for` in
@@ -101,11 +100,14 @@ In Runs, `x` still opens the action filter and `f` finds the next failure.
 
 The explorer opens as a drawer on narrow screens, in Projects and Modules, in a
 single project's workspace list and on the run timeline. It follows the
-focused target. Press `1` then `h` from a workspace to select its parent
-project. The explorer is for navigation. Press `Enter` to browse a project
-or workspace, or `2` to return to the list. Start Terraform actions from
-the list. To plan the whole project, select it in `:projects` and press
-`p`. On short screens, press `3` to give the log the main panel.
+focused target. Press `1` to act on that node. From a workspace, press
+`p` to plan just that workspace or `h` then `p` to plan its entire project.
+The project prompt lists every workspace, including any hidden by a filter.
+Use `a` to review plans, `d` for destruction plans or `r` for refresh-only
+plans. Applying still requires inspection, inclusion and final approval.
+Press `s` on a workspace to read its state. Press `Enter` to browse the
+node or `2` to return to the list with its previous selection.
+On short screens, press `3` to give the log the main panel.
 Navigation needs 38×9. Review needs at least 48×14 and may ask for
 more rows to show a long confirmation.
 With `NO_COLOR=1`, `▶` marks the pane that receives keys. The active row
@@ -298,8 +300,8 @@ planning, even when only one workspace is marked.
 
 Moving between panels, rescanning and returning to the same list keep
 the marked identities. A compact workspace title keeps the project name
-visible ahead of inventory totals. In the explorer, `2` restores the
-previous list selection and `Enter` browses the highlighted node.
+visible ahead of inventory totals. [Explorer actions](adr/0015-explorer-actions.md)
+use only the highlighted node. Return to the list with `2` to use its marks.
 
 Cancel a filter edit with `Esc` or `Ctrl+C` to restore the prior filter,
 cursor and marks. Re-entering the same query also restores the selection.

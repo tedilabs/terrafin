@@ -99,7 +99,7 @@ func TestCancelLeavesOnlyTheInnermostLayer(t *testing.T) {
 	}
 }
 
-func TestMaintenanceCommandsRequireAnExplicitListAndFullName(t *testing.T) {
+func TestMaintenanceCommandsRequireActionFocusAndFullName(t *testing.T) {
 	m := sample()
 	var jobs []tf.Job
 	m.send = func(req d.Request, _ func(d.Response, error)) {
@@ -112,14 +112,12 @@ func TestMaintenanceCommandsRequireAnExplicitListAndFullName(t *testing.T) {
 	if m.dialog != nil || len(jobs) != 0 {
 		t.Fatal("a retired shortcut started work")
 	}
-	for _, focus := range []string{"1", "3"} {
-		typeText(m, focus)
-		command(m, "delete-workspace")
-		if m.input == nil || m.dialog != nil || len(jobs) != 0 {
-			t.Fatal("accepted a command outside the list")
-		}
-		press(m, tcell.KeyEsc)
+	typeText(m, "3")
+	command(m, "delete-workspace")
+	if m.input == nil || m.dialog != nil || len(jobs) != 0 {
+		t.Fatal("accepted a command in Details")
 	}
+	press(m, tcell.KeyEsc)
 	typeText(m, "2")
 	command(m, "des")
 	if m.input == nil || m.input.value != "destroy-plan" || m.dialog != nil {
