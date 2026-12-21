@@ -65,13 +65,21 @@ func TestStateEditPreviewAndBackup(t *testing.T) {
 	}
 	target := ts[1]
 	log := func(s string) { t.Log(s) }
+	var read StateRead
 	prepare := func(a Action, from, to string) Outcome {
 		t.Helper()
 		j := Job{Target: target, Action: a, Destination: to}
 		if from != "" {
 			j.Addresses = []string{from}
+			j, err = read.Bind(j)
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		o, e := r.Prepare(ctx, j, log)
+		if a == State {
+			read = o.StateRead
+		}
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -272,9 +280,20 @@ func TestTaintAndUntaintReviewedInstances(t *testing.T) {
 		}
 	}
 	const address = "terraform_data.first"
+	var read StateRead
 	prepare := func(a Action, addresses ...string) Outcome {
 		t.Helper()
-		o, err := r.Prepare(ctx, Job{Target: target, Action: a, Addresses: addresses}, log)
+		j := Job{Target: target, Action: a, Addresses: addresses}
+		if a.EditsInstance() {
+			j, err = read.Bind(j)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		o, err := r.Prepare(ctx, j, log)
+		if a == State {
+			read = o.StateRead
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -296,7 +315,7 @@ func TestTaintAndUntaintReviewedInstances(t *testing.T) {
 	}
 	reject := func(a Action, addresses ...string) {
 		t.Helper()
-		if out, err := r.Prepare(ctx, Job{Target: target, Action: a, Addresses: addresses}, log); err == nil || out.Review != nil {
+		if out, err := r.Prepare(ctx, Job{Target: target, Action: a, Addresses: addresses, stateVersion: read.Version}, log); err == nil || out.Review != nil {
 			t.Fatalf("accepted %s %v", a, addresses)
 		}
 	}
@@ -305,12 +324,22 @@ func TestTaintAndUntaintReviewedInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	prepare(State)
 	reject(Taint)
 	reject(Taint, address, address)
 	reject(Taint, "terraform_data.unknown")
 	reject(Untaint, address)
 	mark := prepare(Taint, address).Review
 	other := prepare(Taint, address).Review
+	// Exercise a backend with a working CLI and no metadata probe.
+	live, err := r.readState(ctx, other, StateSource{}, "")
+	if err != nil || live.Version == "" {
+		t.Fatal("live read", err)
+	}
+	other.Job.stateVersion = live.Version
+	if !r.matchesStateRead(ctx, other) {
+		t.Fatal("unchanged live read rejected")
+	}
 	if mark == nil || mark.Challenge != "taint "+target.Label() || mark.Job.Addresses[0] != address || !strings.Contains(mark.Body, "backup") {
 		t.Fatal("missing addressed preview")
 	}
@@ -321,6 +350,9 @@ func TestTaintAndUntaintReviewedInstances(t *testing.T) {
 		t.Fatal("preview changed state")
 	}
 	out := commit(mark)
+	if r.matchesStateRead(ctx, other) {
+		t.Fatal("CLI-only read did not detect changed state")
+	}
 	if info, err := os.Stat(out.Backup); err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal("missing private state backup", err)
 	}

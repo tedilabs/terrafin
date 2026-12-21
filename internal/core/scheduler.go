@@ -16,6 +16,7 @@ type task struct {
 	executor  executor
 	job       tf.Job
 	parent    int
+	stateRead int
 	review    *tf.Review
 	challenge string
 	cancel    context.CancelFunc
@@ -162,6 +163,9 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		}
 	case err != nil:
 		r.Status = Failed
+		if errors.Is(err, tf.ErrStateSelection) {
+			delete(t.owner.resources, t.stateRead)
+		}
 		r.Unresolved = errors.Is(err, tf.ErrUnlockUncertain)
 		r.ReloadInputs = errors.Is(err, tf.ErrWorkspaceFileChanged)
 		var conflict *tf.LockError
@@ -189,7 +193,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 		r.Result = "Succeeded"
 		if t.job.Action == tf.State {
 			if c.clients[t.owner] {
-				t.owner.resources[t.run] = out.Resources
+				t.owner.resources[t.run] = out.StateRead
 			}
 			r.Result = fmt.Sprintf("Read %d resource", len(out.Resources))
 			if len(out.Resources) != 1 {

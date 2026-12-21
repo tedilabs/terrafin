@@ -35,7 +35,8 @@ type Job struct {
 	SourceHash  string
 	// A destroy plan can omit previous_address. Preserve only moves the
 	// operator explicitly selected, separately from the CLI arguments.
-	MovedFrom map[string]string `json:",omitempty"`
+	MovedFrom    map[string]string `json:",omitempty"`
+	stateVersion string            // Bound by the daemon. Never serialized with a run.
 }
 
 func (j Job) Targeted() bool {
@@ -92,7 +93,7 @@ type Outcome struct {
 	CleanupErr error
 	Recovery   string
 	Backup     string
-	Resources  []Resource
+	StateRead
 	StateCache string
 }
 
@@ -185,16 +186,16 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	}
 	var source StateSource
 	var binding string
-	if j.Action == State && r.Details != nil {
+	if j.Action == State {
 		source, _ = (&Discovery{Runner: r}).StateSource(ctx, t)
-		binding = "state-v2/" + version + "/" + w.hash + "/" + v.envHash
-		if source.Version != "" {
+		if source.Version != "" && r.Details != nil {
+			binding = "state-v2/" + version + "/" + w.hash + "/" + v.envHash
 			rows, readErr := r.Details.ReadDetails(ctx, source, binding)
 			if readErr != nil {
 				// Do not repeat a denied or timed-out key request after the live read.
-				source = StateSource{}
+				binding = ""
 			} else if rows != nil {
-				return Outcome{Resources: rows, StateCache: "verified cache"}, nil
+				return Outcome{StateRead: StateRead{Resources: rows, Version: source.revision()}, StateCache: "verified cache"}, nil
 			}
 		}
 	}
@@ -205,18 +206,11 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	if err = r.verify(ctx, v); err != nil {
 		return result, err
 	}
+	if j.Action == State {
+		return r.readState(ctx, v, source, binding)
+	}
 	if j.Action.IsState() {
-		result, err = r.prepareState(ctx, v)
-		if err == nil && j.Action == State && len(result.Resources) > 0 {
-			result.StateCache = "memory only"
-			if source.Version != "" {
-				after, e := (&Discovery{Runner: r}).StateSource(ctx, t)
-				if e == nil && source.Key == after.Key && source.Version == after.Version && r.Details.StoreDetails(ctx, after, binding, result.Resources) {
-					result.StateCache = "encrypted locally"
-				}
-			}
-		}
-		return result, err
+		return r.prepareState(ctx, v)
 	}
 	file := filepath.Join(w.dir, "plan.tfplan")
 	args := []string{"plan", "-json", "-input=false", "-detailed-exitcode", "-lock-timeout=" + r.Timeout.String(), "-out=" + file}

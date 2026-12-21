@@ -236,7 +236,11 @@ func (m *model) runGuide(g *shortcuts, r row) {
 				g.add("b", "Choose targets from this plan’s changes")
 			}
 			g.add("c", "Cancel one run or discard one review")
-			g.add("r", "Retry a failed or canceled run")
+			if r.run.Job.Action.EditsInstance() {
+				g.add("r", "Reload state after a failed or canceled edit")
+			} else {
+				g.add("r", "Retry a failed or canceled run")
+			}
 		}
 	}
 	g.sortKeys(runs)

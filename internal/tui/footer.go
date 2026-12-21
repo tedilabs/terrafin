@@ -275,6 +275,11 @@ func (m *model) openRunHints(r row, w int, pairs []string) []string {
 		} else {
 			pairs = append(pairs, "c", "Cancel #"+r.id)
 		}
+	case r.run.Job.Action.EditsInstance() && (r.run.Status == core.Failed || r.run.Status == core.Canceled || r.run.Status == core.Interrupted):
+		pairs = append([]string{"r", "Reload state"}, pairs...)
+		if r.run.LockID != "" {
+			pairs = append(pairs, ":unlock", "Review lock")
+		}
 	case r.run.LockID != "":
 		pairs = append(pairs, ":unlock", "Review lock", "r", "Retry")
 	case reload:

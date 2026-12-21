@@ -265,7 +265,8 @@ the timeline. Use [review](#compare-and-apply) to inspect actual values.
   and check state before retrying.
 - `r` retries a failed, canceled or interrupted attempt after any required
   [reconciliation](#reconcile-an-interrupted-run). Retrying an apply starts
-  a fresh plan for review. If a retry is active, `r` opens it. Start lock
+  a fresh plan for review. After an instance edit, `r` reloads State so
+  you can select again. If a retry is active, `r` opens it. Start lock
   recovery separately with `:unlock`.
 
 ### Change the run limit
@@ -390,10 +391,12 @@ change state immediately after confirmation. Neither repairs or replaces
 infrastructure. Check the address and workspace, type the displayed phrase,
 then confirm with `Tab` and `Enter`. The status column updates on reload.
 
-For move and forget, check the dry run and exact addresses. Before moving,
-forgetting, tainting or untainting an instance, Terrafin rechecks state and
-saves a [backup](architecture.md#storage). Coordinate with other writers
-because preview and mutation use separate lock windows.
+For move and forget, check the dry run and exact addresses. All four
+instance edits require a State read from this terminal. If state changed,
+reload and select again, even if the address is unchanged. Terrafin checks
+the snapshot again and saves a [backup](architecture.md#storage) before
+writing. Coordinate with other writers because the checks and the write
+use separate lock windows.
 
 In Workspaces, `:delete-workspace` removes one empty workspace after you
 type its name. This can erase history. Terrafin checks for resource instances

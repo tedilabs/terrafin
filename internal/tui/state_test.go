@@ -213,14 +213,14 @@ const west = `terraform_data.replica["west"]`
 
 func stateSample() *model {
 	m := sample()
-	m.state = stateTable{run: 4, target: m.snap.Workspaces[m.root][2], resources: []tf.Resource{{Address: east, Details: "id 1"}, {Address: west, Details: "id 2"}}}
+	m.state = stateTable{run: 4, version: "v1", target: m.snap.Workspaces[m.root][2], resources: []tf.Resource{{Address: east, Details: "id 1"}, {Address: west, Details: "id 2"}}}
 	m.snap.StateReads = []int{4}
 	m.switchTo(stateView)
 	return m
 }
 
 func TestStateReloadProtectsMarkedInstances(t *testing.T) {
-	for _, scenario := range []string{"same", "filtered", "changed", "stale"} {
+	for _, scenario := range []string{"same", "filtered", "changed", "stale", "new revision"} {
 		t.Run(scenario, func(t *testing.T) {
 			m := stateSample()
 			target := m.state.target
@@ -247,7 +247,11 @@ func TestStateReloadProtectsMarkedInstances(t *testing.T) {
 					m.snap.Runs = []core.Run{{ID: 5, Job: req.Batch.Jobs[0], Status: core.Succeeded}}
 					reply(d.Response{IDs: []int{5}}, nil)
 				case d.Inspect:
-					reply(d.Response{Details: core.Details{Resources: next}}, nil)
+					revision := "v1"
+					if scenario == "new revision" {
+						revision = "v2"
+					}
+					reply(d.Response{Details: core.Details{Resources: next, StateVersion: revision}}, nil)
 				case d.Snapshot:
 					reply(d.Response{Snapshot: m.snap}, nil)
 				case d.Events:
@@ -267,7 +271,7 @@ func TestStateReloadProtectsMarkedInstances(t *testing.T) {
 			if reads != 1 || m.view != stateView || m.state.run != 5 || m.filter != "replica" {
 				t.Fatalf("reads %d, view %s, run %d, filter %q", reads, m.view, m.state.run, m.filter)
 			}
-			if scenario == "changed" || scenario == "stale" {
+			if scenario == "changed" || scenario == "stale" || scenario == "new revision" {
 				typeText(m, "m")
 				if len(m.marked) != 0 || m.dialog == nil || m.dialog.title != "Selection cleared" {
 					t.Fatal("changed state permitted a silent retarget")
@@ -353,7 +357,7 @@ func TestTaintShortcutsCheckStatusAndUseOneAddress(t *testing.T) {
 		}
 		var sent tf.Job
 		m.send = func(req d.Request, _ func(d.Response, error)) {
-			if req.Op != d.Submit || len(req.Batch.Jobs) != 1 {
+			if req.Op != d.Submit || len(req.Batch.Jobs) != 1 || req.Batch.StateRead != 4 {
 				t.Fatalf("unexpected send %s", req.Op)
 			}
 			sent = req.Batch.Jobs[0]
@@ -478,5 +482,35 @@ func TestDataSourceDoesNotOfferReplacement(t *testing.T) {
 	typeText(m, "e")
 	if m.dialog != nil || !strings.Contains(m.banner, "managed") {
 		t.Fatal("offered replacement for a data source")
+	}
+}
+
+func TestStateEditRequiresVersionAndRetryReloads(t *testing.T) {
+	m := stateSample()
+	m.state.resources[0].Mode = "managed"
+	m.state.version = ""
+	m.send = func(d.Request, func(d.Response, error)) { t.Fatal("unverified edit") }
+	typeText(m, "t")
+	if m.dialog == nil || m.dialog.title != "State version unavailable" {
+		t.Fatal("did not explain how to update an older daemon")
+	}
+	m = targetRunSample(t)
+	r := &m.snap.Runs[0]
+	r.Status, r.Action, r.Job.Action = core.Failed, tf.Taint, tf.Taint
+	r.Job.Addresses = []string{east}
+	if v := render(t, m, 80, 24); !strings.Contains(v, "r Reload state") {
+		t.Fatal(v)
+	}
+	var batch core.Batch
+	m.send = func(req d.Request, _ func(d.Response, error)) {
+		if req.Op != d.Submit {
+			t.Fatal(req.Op)
+		}
+		batch = req.Batch
+	}
+	typeText(m, "r")
+	if batch.Retry != 0 || len(batch.Jobs) != 1 || batch.Jobs[0].Action != tf.State ||
+		batch.Jobs[0].Target != r.Job.Target || len(batch.Jobs[0].Addresses) != 0 {
+		t.Fatal("reused an old selection", batch)
 	}
 }

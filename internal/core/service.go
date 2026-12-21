@@ -44,7 +44,7 @@ type Client struct {
 	env       []string
 	scope     *Scope
 	seen      map[int]uint64
-	resources map[int][]tf.Resource
+	resources map[int]tf.StateRead
 	// Reject older network responses after a newer rescan or lookup.
 	scan      uint64
 	loading   map[string]uint64
@@ -87,7 +87,7 @@ func Open(dir string, settings config.Settings) (*Core, error) {
 func (c *Core) Connect(env []string) *Client {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	client := &Client{core: c, env: slices.Clone(env), seen: map[int]uint64{}, resources: map[int][]tf.Resource{}, loading: map[string]uint64{}}
+	client := &Client{core: c, env: slices.Clone(env), seen: map[int]uint64{}, resources: map[int]tf.StateRead{}, loading: map[string]uint64{}}
 	client.inventory = map[string]map[string]*check{}
 	c.clients[client] = true
 	return client
