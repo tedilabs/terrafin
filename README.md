@@ -126,6 +126,10 @@ The header shows the client build. Read the current view and scope at the
 bottom left. Use `terrafin --nerd-font` for [optional icons](docs/tui.md#read-the-status-bar)
 or set `nerd-font: true` in the configuration file. Standard Unicode is the default.
 
+**Installed a newer build?** Terrafin [offers to restart an older daemon](docs/tui.md#restart-an-older-daemon)
+on startup. Press `Enter` to keep it running or `Tab` then `Enter` to
+restart when idle. Existing runs and reviews can finish first.
+
 **Upgrading from sessions?** Finish reviews, wait for running jobs and detach
 all older clients. The first new daemon [backs up and migrates history](docs/architecture.md#upgrading-from-sessions)
 and assigns unique run numbers across projects.

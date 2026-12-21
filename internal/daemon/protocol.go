@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/rpc"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tedilabs/terrafin/internal/config"
@@ -32,6 +33,7 @@ const (
 	Approve          Operation = "approve"
 	Cancel           Operation = "cancel"
 	Resolve          Operation = "resolve"
+	ExitWhenIdle     Operation = "exit-when-idle"
 )
 
 type Request struct {
@@ -61,7 +63,11 @@ type Response struct {
 	Names    []string
 }
 
-type Client struct{ rpc *rpc.Client }
+type Client struct {
+	rpc   *rpc.Client
+	Build Build
+	path  string
+}
 
 func (c *Client) Call(r Request) (Response, error) {
 	var out Response
@@ -79,14 +85,16 @@ type Greeting struct {
 }
 
 type handler struct {
-	mu     sync.Mutex
-	core   *core.Core
-	client *core.Client
-	ctx    context.Context
-	conn   net.Conn
+	mu           sync.Mutex
+	build        Build
+	exitWhenIdle *atomic.Bool
+	core         *core.Core
+	client       *core.Client
+	ctx          context.Context
+	conn         net.Conn
 }
 
-func (h *handler) Hello(req Greeting, _ *struct{}) error {
+func (h *handler) Hello(req Greeting, out *Build) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if req.Version != protocol {
@@ -96,6 +104,7 @@ func (h *handler) Hello(req Greeting, _ *struct{}) error {
 		return errors.New("connection already initialized")
 	}
 	h.client = h.core.Connect(req.Environment)
+	*out = h.build
 	return h.conn.SetDeadline(time.Time{})
 }
 
@@ -140,6 +149,10 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 		err = a.Cancel(r.Run, r.ExpectedStatus, r.RunRevision)
 	case Resolve:
 		err = a.Resolve(r.Run, r.RunRevision, r.Confirmation)
+	case ExitWhenIdle:
+		// Only skip the idle grace period. The accept loop remains the
+		// sole owner of shutdown and still checks all clients and work.
+		h.exitWhenIdle.Store(true)
 	default:
 		err = errors.New("unknown request")
 	}
@@ -161,12 +174,12 @@ func (c connection) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func serveConn(c *core.Core, conn net.Conn) {
+func serveConn(c *core.Core, conn net.Conn, build Build, exitWhenIdle *atomic.Bool) {
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	h := &handler{core: c, ctx: ctx, conn: conn}
+	h := &handler{core: c, ctx: ctx, conn: conn, build: build, exitWhenIdle: exitWhenIdle}
 	server := rpc.NewServer()
 	if server.RegisterName("Core", h) != nil {
 		return

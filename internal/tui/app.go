@@ -21,9 +21,6 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-type caller interface {
-	Call(d.Request) (d.Response, error)
-}
 type sendFunc func(d.Request, func(d.Response, error))
 type pane int
 
@@ -47,6 +44,7 @@ type model struct {
 	quit         bool
 	fatal        error
 	boot         bool
+	upgrade      *upgrade
 	snap         core.Snapshot
 	polling      bool
 	quick        quickFilter
@@ -101,7 +99,16 @@ func newModel(version string, nerdFont bool) *model {
 	return &model{version: version, nerdFont: nerdFont, focus: list, view: projects, boot: true, cursor: map[string]string{}, expanded: map[string]bool{}, loading: map[string]bool{}, issues: map[string]string{}, now: time.Now(), follow: true}
 }
 
-func Run(client caller, start d.Request, version string, nerdFont bool) error {
+func Run(dial func() (*d.Client, error), start d.Request, build d.Build, nerdFont bool) (result error) {
+	client, err := dial()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if client != nil {
+			result = errors.Join(result, client.Close())
+		}
+	}()
 	screen, err := tcell.NewScreen()
 	if err != nil {
 		return err
@@ -118,7 +125,7 @@ func Run(client caller, start d.Request, version string, nerdFont bool) error {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	m := newModel(version, nerdFont)
+	m := newModel(build.Version, nerdFont)
 	answers := make(chan func(), 16)
 	m.send = func(req d.Request, accept func(d.Response, error)) {
 		go func() {
@@ -154,7 +161,27 @@ func Run(client caller, start d.Request, version string, nerdFont bool) error {
 			})
 		})
 	}
-	m.begin(start)
+	// Decide before Start so no discovery, polling or submissions are in
+	// flight when the startup connection is handed to Shutdown.
+	var stopped <-chan error
+	if client.Build.OlderThan(build) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		m.upgrade = &upgrade{version: client.Build.Version, reconnect: cancel, choose: func(restart bool) {
+			if !restart {
+				m.upgrade = nil
+				m.begin(start)
+				return
+			}
+			old := client
+			client = nil
+			done := make(chan error, 1)
+			stopped = done
+			go func() { done <- old.Shutdown(ctx) }()
+		}}
+	} else {
+		m.begin(start)
+	}
 	clock := time.NewTicker(300 * time.Millisecond)
 	defer clock.Stop()
 	m.w, m.h = screen.Size()
@@ -182,6 +209,17 @@ func Run(client caller, start d.Request, version string, nerdFont bool) error {
 			}
 		case answer := <-answers:
 			answer()
+		case err := <-stopped:
+			stopped = nil
+			if err != nil && !errors.Is(err, context.Canceled) {
+				return fmt.Errorf("waiting for the daemon to exit: %w", err)
+			}
+			client, err = dial()
+			if err != nil {
+				return fmt.Errorf("reconnecting to the local daemon: %w", err)
+			}
+			m.upgrade = nil
+			m.begin(start)
 		case <-clock.C:
 			if !m.boot {
 				m.refresh()

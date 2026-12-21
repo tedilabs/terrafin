@@ -93,16 +93,59 @@ func connect(path string, env []string) (*Client, error) {
 	}
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	server := rpc.NewClient(conn)
-	if err = server.Call("Core.Hello", Greeting{protocol, env}, &struct{}{}); err != nil {
+	var build Build
+	if err = server.Call("Core.Hello", Greeting{protocol, env}, &build); err != nil {
 		_ = server.Close()
 		return nil, err
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return &Client{server}, nil
+	return &Client{rpc: server, Build: build, path: path}, nil
 }
 
 func missing(err error) bool {
 	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
+}
+
+// Shutdown consumes this startup connection. Do not hold launch.lock while
+// waiting: another terminal may need to attach to finish a review. Canceling
+// the wait lets the caller reconnect to whichever daemon owns the history.
+func (c *Client) Shutdown(ctx context.Context) error {
+	original, err := os.Lstat(c.path)
+	if err == nil && c.Build.Version != "" {
+		// Pre-version daemons only support their normal idle timeout.
+		call := c.rpc.Go("Core.Do", Request{Op: ExitWhenIdle}, &Response{}, nil)
+		select {
+		case <-ctx.Done():
+			err = ctx.Err()
+		case result := <-call.Done:
+			err = result.Error
+		case <-time.After(10 * time.Second):
+			err = errors.New("daemon did not acknowledge the restart")
+		}
+	}
+	if err = errors.Join(err, c.Close()); err != nil {
+		return err
+	}
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+			info, err := os.Lstat(c.path)
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			// A concurrent upgrader may already have replaced the socket.
+			if !os.SameFile(original, info) || !original.ModTime().Equal(info.ModTime()) {
+				return nil
+			}
+		}
+	}
 }
 
 func Dial(ctx context.Context, home string, env []string, settings config.Settings) (*Client, error) {
@@ -120,6 +163,15 @@ func Dial(ctx context.Context, home string, env []string, settings config.Settin
 	defer func() { _ = guard.Close() }()
 	if cl, e := connect(path, env); !missing(e) {
 		return cl, e
+	}
+	// The listener disappears before the previous owner finishes closing
+	// inventory probes and SQLite. Wait for that owner under the launch lock.
+	owner, err := lock(ctx, filepath.Join(dir, "daemon.lock"), true)
+	if err != nil {
+		return nil, err
+	}
+	if err := owner.Close(); err != nil {
+		return nil, err
 	}
 	if err := launch(ctx, home, settings); err != nil {
 		return nil, err
@@ -185,7 +237,7 @@ func launch(ctx context.Context, home string, settings config.Settings) error {
 }
 
 // Background is the entry point in the detached copy of this executable.
-func Background(home string, idle time.Duration) error {
+func Background(home string, idle time.Duration, build Build) error {
 	if os.Getenv("TERRAFIN_NOTIFY") != "3" {
 		return errors.New("start terrafin from a terminal")
 	}
@@ -206,18 +258,24 @@ func Background(home string, idle time.Duration) error {
 			return err
 		}
 	}
-	err := serve(Dir(home), settings, idle, func() { started = true; notify("ready") })
+	err := serve(Dir(home), settings, idle, build, func() { started = true; notify("ready") })
 	if !started {
 		notify(fmt.Sprint(err))
 	}
 	return err
 }
 
-func serve(dir string, settings config.Settings, idle time.Duration, ready func()) (result error) {
+func serve(dir string, settings config.Settings, idle time.Duration, build Build, ready func()) (result error) {
 	path, err := socket(dir)
 	if err != nil {
 		return err
 	}
+	var closing *os.File
+	defer func() {
+		if closing != nil {
+			result = errors.Join(result, closing.Close())
+		}
+	}()
 	owner, err := lock(context.Background(), filepath.Join(dir, "daemon.lock"), false)
 	if err != nil {
 		return fmt.Errorf("cannot acquire daemon lock: %w", err)
@@ -245,6 +303,7 @@ func serve(dir string, settings config.Settings, idle time.Duration, ready func(
 	}
 	ready()
 	var active atomic.Int64
+	var exitWhenIdle atomic.Bool
 	var quiet time.Time
 	last := time.Now()
 	for {
@@ -253,7 +312,7 @@ func serve(dir string, settings config.Settings, idle time.Duration, ready func(
 		if err == nil {
 			active.Add(1)
 			quiet = time.Time{}
-			go func() { defer active.Add(-1); serveConn(c, conn) }()
+			go func() { defer active.Add(-1); serveConn(c, conn, build, &exitWhenIdle) }()
 		} else if !errors.Is(err, os.ErrDeadlineExceeded) {
 			return err
 		}
@@ -270,8 +329,14 @@ func serve(dir string, settings config.Settings, idle time.Duration, ready func(
 		if quiet.IsZero() {
 			quiet = now
 		}
-		if now.Sub(quiet) >= idle {
-			return nil
+		if exitWhenIdle.Load() || now.Sub(quiet) >= idle {
+			// A Dial may be queued in the listener between Accept and this
+			// tick. Give it the next accept, or hold off new dials until all
+			// deferred cleanup (including daemon.lock) has finished.
+			closing, err = lock(context.Background(), filepath.Join(dir, "launch.lock"), false)
+			if !errors.Is(err, syscall.EWOULDBLOCK) {
+				return err
+			}
 		}
 	}
 }

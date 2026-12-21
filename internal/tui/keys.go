@@ -543,6 +543,12 @@ func (m *model) key(e *tcell.EventKey) {
 			return
 		}
 	}
+	if m.upgrade != nil {
+		if !m.paste {
+			m.upgradeKey(e)
+		}
+		return
+	}
 	if m.dialog != nil {
 		if !m.paste || k == tcell.KeyRune && m.dialog.typing() {
 			m.dialogKey(e)

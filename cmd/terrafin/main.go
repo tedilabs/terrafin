@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/tedilabs/terrafin/internal/config"
@@ -16,6 +16,7 @@ import (
 )
 
 var version = "dev"
+var commitTime string
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -32,8 +33,10 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	seconds, _ := strconv.ParseInt(commitTime, 10, 64)
+	build := daemon.Build{Version: version, CommitTime: seconds}
 	if len(args) == 1 && args[0] == daemon.HiddenCommand {
-		return daemon.Background(home, 30*time.Second)
+		return daemon.Background(home, 30*time.Second, build)
 	}
 	o, err := config.Parse(args, home, os.LookupEnv)
 	if err != nil {
@@ -63,9 +66,8 @@ func run(args []string) error {
 		}
 		start.Root, start.Warning, start.All = root, warning, o.All
 	}
-	client, err := daemon.Dial(ctx, home, os.Environ(), o.Settings)
-	if err != nil {
-		return err
+	dial := func() (*daemon.Client, error) {
+		return daemon.Dial(ctx, home, os.Environ(), o.Settings)
 	}
-	return errors.Join(tui.Run(client, start, version, o.NerdFont), client.Close())
+	return tui.Run(dial, start, build, o.NerdFont)
 }

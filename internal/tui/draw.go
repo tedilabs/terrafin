@@ -25,6 +25,10 @@ func (m *model) draw(s tcell.Screen) {
 		c.put(0, 1, c.w, "q Detach", base)
 		return
 	}
+	if m.upgrade != nil {
+		m.drawUpgrade(c)
+		return
+	}
 	defer m.statusBar(c)
 	c.h--
 	m.header(c)

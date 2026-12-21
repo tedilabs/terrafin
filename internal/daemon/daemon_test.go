@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == HiddenCommand {
-		if err := Background(os.Getenv("HOME"), time.Second); err != nil {
+		if err := Background(os.Getenv("HOME"), time.Second, Build{Version: "test"}); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -244,7 +245,8 @@ func TestRejectUntrustedEndpointAndProtocol(t *testing.T) {
 	}
 	defer func() { _ = c.Close() }()
 	server, client := net.Pipe()
-	go serveConn(c, server)
+	var exitWhenIdle atomic.Bool
+	go serveConn(c, server, Build{Version: "test"}, &exitWhenIdle)
 	conn := rpc.NewClient(client)
 	defer func() { _ = conn.Close() }()
 	if err = conn.Call("Core.Hello", Greeting{Version: protocol - 1}, &struct{}{}); err == nil {
@@ -252,5 +254,11 @@ func TestRejectUntrustedEndpointAndProtocol(t *testing.T) {
 	}
 	if err = conn.Call("Core.Do", Request{Op: Snapshot}, &Response{}); err == nil {
 		t.Fatal("handshake bypass")
+	}
+	if err = conn.Call("Core.Do", Request{Op: ExitWhenIdle}, &Response{}); err == nil || exitWhenIdle.Load() {
+		t.Fatal("accepted an unauthenticated shutdown")
+	}
+	if err = conn.Call("Core.Hello", Greeting{Version: protocol}, &struct{}{}); err != nil {
+		t.Fatal("an older client must still be able to attach", err)
 	}
 }
