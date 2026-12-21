@@ -173,23 +173,27 @@ func resourceProvider(b *hcl.Block, previous string) string {
 		return ""
 	}
 	if attr := body.Attributes["provider"]; attr != nil {
-		t, d := hcl.AbsTraversalForExpr(attr.Expr)
-		if d.HasErrors() || len(t) == 0 {
-			return ""
-		}
-		if len(t) == 1 {
-			return t.RootName()
-		}
-		if alias, ok := t[1].(hcl.TraverseAttr); ok && len(t) == 2 {
-			return t.RootName() + "." + alias.Name
-		}
-		return ""
+		return providerReference(attr.Expr)
 	}
 	if previous != "" {
 		return previous
 	}
 	name, _, _ := strings.Cut(b.Labels[0], "_")
 	return name
+}
+
+func providerReference(expr hcl.Expression) string {
+	t, d := hcl.AbsTraversalForExpr(expr)
+	if d.HasErrors() || len(t) == 0 {
+		return ""
+	}
+	if len(t) == 1 {
+		return t.RootName()
+	}
+	if alias, ok := t[1].(hcl.TraverseAttr); ok && len(t) == 2 {
+		return t.RootName() + "." + alias.Name
+	}
+	return ""
 }
 
 var providerAddress = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9.-]*\.[a-z0-9-]+(?::[0-9]+)?/)?[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$`)

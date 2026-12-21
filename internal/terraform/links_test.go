@@ -80,6 +80,7 @@ func TestWorkspaceRemoteIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	web, s3, other, host := filepath.Join(home, "web"), filepath.Join(home, "s3"), filepath.Join(home, "other"), filepath.Join(home, "host")
+	private := filepath.Join(home, "private")
 	write(t, web, "main.tf", `terraform {
  backend "local" {}
  }
@@ -91,6 +92,19 @@ func TestWorkspaceRemoteIdentity(t *testing.T) {
  data "tfe_outputs" "hosted" {
  organization="test"
  workspace="test-dev"
+ }
+ provider "tfe" {
+   alias = "private"
+   hostname = "private.example.org"
+ }
+ module "private" {
+   source = "./reader"
+   providers = { tfe = tfe.private }
+ }
+ `)
+	write(t, web, "reader/main.tf", `data "tfe_outputs" "hosted" {
+   organization = "test"
+   workspace = "test-dev"
  }
  `)
 	for _, dir := range []string{s3, other} {
@@ -114,22 +128,34 @@ func TestWorkspaceRemoteIdentity(t *testing.T) {
    workspaces { prefix = "test-" }
  }
  }`)
+	write(t, private, "main.tf", `terraform {
+ backend "remote" {
+   hostname = "private.example.org"
+   organization = "test"
+   workspaces { prefix = "test-" }
+ }
+ }`)
 	cat, err := project.Scan(ctx, home, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	loaded := map[string][]Target{
-		s3:    {{Root: s3, Workspace: "stage", Backend: "s3"}},
-		other: {{Root: other, Workspace: "stage", Backend: "s3"}},
-		host:  {{Root: host, Workspace: "dev", ServerName: "test-dev", ServerID: "ws-1", Backend: "remote", Location: "app.terraform.io/test/test-dev"}},
+		s3:      {{Root: s3, Workspace: "stage", Backend: "s3"}},
+		other:   {{Root: other, Workspace: "stage", Backend: "s3"}},
+		host:    {{Root: host, Workspace: "dev", ServerName: "test-dev", ServerID: "ws-1", Backend: "remote", Location: "app.terraform.io/test/test-dev"}},
+		private: {{Root: private, Workspace: "dev", ServerName: "test-dev", ServerID: "ws-2", Backend: "remote", Location: "private.example.org/test/test-dev"}},
 	}
 	target := Target{Root: web, Workspace: "default", Backend: "local"}
 	g, err := (Runner{}).WorkspaceGraph(ctx, target, cat, loaded, nil)
-	if err != nil || len(g.Edges) != 2 || len(g.Nodes) != 3 {
+	if err != nil || len(g.Edges) != 3 || len(g.Nodes) != 4 {
 		t.Fatal(g, err)
 	}
-	for _, id := range []string{workspaceID(s3, "stage"), workspaceID(host, "dev")} {
-		if !slices.ContainsFunc(g.Edges, func(e GraphEdge) bool { return e.From == id && e.To == g.Focus }) {
+	for id, reader := range map[string]string{
+		workspaceID(s3, "stage"):    "data.terraform_remote_state.storage",
+		workspaceID(host, "dev"):    "data.tfe_outputs.hosted",
+		workspaceID(private, "dev"): "module.private.data.tfe_outputs.hosted",
+	} {
+		if !slices.Contains(g.Edges, GraphEdge{From: id, To: g.Focus, Detail: "Declared · " + reader}) {
 			t.Fatal(g)
 		}
 	}

@@ -27,6 +27,11 @@ type readerModule struct {
 	providers    map[string]string
 }
 
+type readerInputs struct {
+	vars  map[string]cty.Value
+	hosts map[string]string
+}
+
 // ReadReferences shares the module walk with the inventory. Parse each root
 // once for the loaded workspaces, then evaluate each call in its own scope.
 func ReadReferences(ctx context.Context, root, dataDir string, workspaces map[string]string, env []string) (map[string][]StateReference, error) {
@@ -86,19 +91,18 @@ func ReadReferences(ctx context.Context, root, dataDir string, workspaces map[st
 		if !ValidName(ws) || file != "" && file != ws+".tfvars" {
 			return nil, errors.New("invalid workspace input file")
 		}
-		inputs := map[string]map[string]cty.Value{"": maps.Clone(base)}
+		inputs := map[string]readerInputs{"": {vars: maps.Clone(base), hosts: map[string]string{"tfe": host}}}
 		if file != "" {
-			if e := readVariables(root, file, inputs[""]); e != nil {
+			if e := readVariables(root, file, inputs[""].vars); e != nil {
 				err = errors.Join(err, e)
 				continue
 			}
 		}
-		hosts := map[string]string{"tfe": host}
 		for _, m := range modules {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			result[ws] = append(result[ws], m.references(root, ws, inputs, hosts)...)
+			result[ws] = append(result[ws], m.references(root, ws, host, inputs)...)
 		}
 	}
 	return result, err
@@ -147,14 +151,14 @@ func valueOf(a *hcl.Attribute, ctx *hcl.EvalContext) cty.Value {
 	return cty.DynamicVal
 }
 
-func (m readerModule) references(root, ws string, inputs map[string]map[string]cty.Value, inherited map[string]string) []StateReference {
+func (m readerModule) references(root, ws, defaultHost string, inputs map[string]readerInputs) []StateReference {
 	vars := map[string]cty.Value{}
 	locals := hcl.Attributes{}
 	for _, b := range m.blocks {
 		switch b.Type {
 		case "variable":
 			name := b.Labels[0]
-			if val, ok := inputs[m.address][name]; ok {
+			if val, ok := inputs[m.address].vars[name]; ok {
 				vars[name] = val
 				continue
 			}
@@ -191,7 +195,8 @@ func (m readerModule) references(root, ws string, inputs map[string]map[string]c
 	if prefix != "" {
 		prefix += "."
 	}
-	hosts := maps.Clone(inherited)
+	hosts := inputs[m.address].hosts
+	children := map[string]*hcl.Attribute{}
 	var readers []*hcl.Block
 	for _, override := range []bool{false, true} {
 		for _, b := range m.blocks {
@@ -201,14 +206,19 @@ func (m readerModule) references(root, ws string, inputs map[string]map[string]c
 			switch {
 			case b.Type == "module":
 				key := prefix + "module." + b.Labels[0]
-				args := inputs[key]
+				args := inputs[key].vars
 				if args == nil {
 					args = map[string]cty.Value{}
-					inputs[key] = args
+					inputs[key] = readerInputs{vars: args}
+					children[key] = nil
 				}
 				attrs, _ := b.Body.JustAttributes()
 				for k, a := range attrs {
-					args[k] = valueOf(a, ctx)
+					if k == "providers" {
+						children[key] = a
+					} else {
+						args[k] = valueOf(a, ctx)
+					}
 				}
 			case b.Type == "provider":
 				attrs, _, _ := b.Body.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "alias"}, {Name: "hostname"}}})
@@ -221,14 +231,18 @@ func (m readerModule) references(root, ws string, inputs map[string]map[string]c
 					if hosts[name] == "" {
 						hosts[name] = "?"
 					}
+				} else if _, exists := hosts[name]; !exists {
+					hosts[name] = defaultHost
 				}
 			case stateData(b):
 				readers = append(readers, b)
 			}
 		}
 	}
-	if m.address == "" {
-		maps.Copy(inherited, hosts)
+	// Process calls after all provider blocks, including overrides. The same
+	// module directory can be called with different provider configurations.
+	for key, attr := range children {
+		inputs[key] = readerInputs{vars: inputs[key].vars, hosts: childHosts(hosts, attr)}
 	}
 	refs := map[string]StateReference{}
 	for _, b := range readers {
@@ -246,7 +260,11 @@ func (m readerModule) references(root, ws string, inputs map[string]map[string]c
 		// destination if we cannot establish the final object.
 		attrs, d := b.Body.JustAttributes()
 		if _, duplicate := refs[addr]; !duplicate && !overrideFile(b.TypeRange.Filename) && !d.HasErrors() {
-			ref.resolve(b.Labels[0], attrs, ctx, hosts[name])
+			host, known := hosts[name]
+			if !known {
+				host = "?"
+			}
+			ref.resolve(b.Labels[0], attrs, ctx, host)
 		}
 		refs[addr] = ref
 	}
@@ -255,6 +273,30 @@ func (m readerModule) references(root, ws string, inputs map[string]map[string]c
 		list = append(list, refs[addr])
 	}
 	return list
+}
+
+func childHosts(parent map[string]string, providers *hcl.Attribute) map[string]string {
+	hosts := map[string]string{}
+	if providers == nil {
+		for name, host := range parent {
+			if !strings.Contains(name, ".") {
+				hosts[name] = host
+			}
+		}
+		return hosts
+	}
+	items, diag := hcl.ExprMap(providers.Expr)
+	if diag.HasErrors() {
+		return hosts
+	}
+	for _, item := range items {
+		name := providerReference(item.Key)
+		host, known := parent[providerReference(item.Value)]
+		if name != "" && known {
+			hosts[name] = host
+		}
+	}
+	return hosts
 }
 
 func stringValue(v cty.Value, fallback string) string {

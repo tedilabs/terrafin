@@ -87,3 +87,60 @@ func TestStateReferencesPartial(t *testing.T) {
 		t.Fatal(refs, err)
 	}
 }
+
+func TestStateReferencesUseProviderForEachCall(t *testing.T) {
+	root := dependencyRoot(t)
+	dependencyFile(t, root, "main.tf", `
+module "public" {
+  source = "./reader"
+}
+module "private" {
+  source = "./through"
+  providers = { tfe.partner = tfe.internal }
+}
+module "unknown" {
+  source = "./reader"
+  providers = { tfe = tfe.dynamic }
+}
+provider "tfe" { hostname="public.example.org" }
+provider "tfe" {
+  alias="internal"
+  hostname="private.example.org"
+}
+provider "tfe" {
+  alias="dynamic"
+  hostname=var.hostname
+}
+`)
+	dependencyFile(t, root, "through/main.tf.json", `{
+  "terraform":{"required_providers":{"tfe":{"source":"hashicorp/tfe","configuration_aliases":["tfe.partner"]}}},
+  "module":{"child":{"source":"../reader","providers":{"tfe":"tfe.partner"}}}
+}`)
+	dependencyFile(t, root, "reader/main.tf", `
+data "tfe_outputs" "network" {
+  organization = "org"
+  workspace = "network-dev"
+}`)
+	refs, err := ReadReferences(t.Context(), root, "", map[string]string{"dev": ""}, nil)
+	if err != nil || len(refs["dev"]) != 3 {
+		t.Fatal(err, refs)
+	}
+	for _, ref := range refs["dev"] {
+		switch ref.Address {
+		case "module.public.data.tfe_outputs.network":
+			if ref.Config.Host != "public.example.org" {
+				t.Error(ref.Address, ref.Config.Host)
+			}
+		case "module.private.module.child.data.tfe_outputs.network":
+			if ref.Config.Host != "private.example.org" {
+				t.Error(ref.Address, ref.Config.Host)
+			}
+		case "module.unknown.data.tfe_outputs.network":
+			if ref.Config.Kind != "" {
+				t.Error("unresolved provider mapped to default", ref.Config.Host)
+			}
+		default:
+			t.Error(ref.Address)
+		}
+	}
+}
