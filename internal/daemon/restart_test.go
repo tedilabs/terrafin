@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,6 +15,99 @@ import (
 	"github.com/tedilabs/terrafin/internal/core"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
+
+func TestUpgradeWaitsForAllTerminalsAndReviews(t *testing.T) {
+	bin, err := exec.LookPath("terraform")
+	if err != nil {
+		t.Skip("Terraform CLI not installed")
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, "repo")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "main.tf"), []byte(`resource "terraform_data" "demo" {}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "PATH=" + filepath.Dir(bin) + ":/usr/bin:/bin", "CHECKPOINT_DISABLE=1"}
+	path, err := socket(Dir(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(path) != Dir(home) {
+		defer func() { _ = os.Remove(filepath.Dir(path)) }()
+	}
+	cmd := startDisposableDaemon(t, home)
+	dial := func() *Client {
+		t.Helper()
+		c, err := Dial(t.Context(), home, env, config.Defaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Build.Version != "test" {
+			t.Fatal("missing daemon build", c.Build)
+		}
+		return c
+	}
+	a := dial()
+	call(t, a, Request{Op: Start, Root: root, Settings: config.Defaults()})
+	call(t, a, Request{Op: Load, Root: root})
+	s := call(t, a, Request{Op: Snapshot}).Snapshot
+	job := tf.Job{Target: s.Workspaces[root][0], Action: tf.Plan}
+	call(t, a, Request{Op: Submit, Batch: core.Batch{Request: "upgrade", Jobs: []tf.Job{job}}})
+	waiter := dial()
+	waiting := make(chan error, 1)
+	go func() { waiting <- waiter.Shutdown(t.Context()) }()
+	until(t, func() bool {
+		s = call(t, a, Request{Op: Snapshot}).Snapshot
+		return s.Run(1).Status == core.Pending
+	})
+	_ = a.Close()
+	// Leave only the pending review through a full idle check.
+	select {
+	case err := <-waiting:
+		t.Fatalf("exited during review: %v", err)
+	case <-time.After(1200 * time.Millisecond):
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := dial().Shutdown(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cannot leave restart wait: %v", err)
+	}
+	b := dial()
+	call(t, b, Request{Op: Start, Settings: config.Defaults()})
+	details := call(t, b, Request{Op: Inspect, Run: 1}).Details
+	if !strings.Contains(details.Body, "terraform_data.demo") {
+		t.Fatal("lost saved plan")
+	}
+	call(t, b, Request{Op: Cancel, Run: 1, ExpectedStatus: core.Pending, RunRevision: details.Revision})
+	before := call(t, b, Request{Op: Events, Run: 1}).Events
+	_ = b.Close()
+	select {
+	case err := <-waiting:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("daemon failed to stop when idle")
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal("unclean daemon exit", err)
+	}
+	c := dial()
+	call(t, c, Request{Op: Start, Settings: config.Defaults()})
+	s = call(t, c, Request{Op: Snapshot}).Snapshot
+	after := call(t, c, Request{Op: Events, Run: 1}).Events
+	if len(s.Runs) != 1 || s.Run(1).Status != core.Canceled || len(before) == 0 || len(before) != len(after) {
+		t.Fatal("run or log lost on restart")
+	}
+	if err := c.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // Start the test's own daemon directly so a hard stop can only target this
 // child. Dial should recover the abandoned socket and SQLite journal later.

@@ -34,6 +34,10 @@ has workspaces `default`, `dev` and `prod`.
 | `terrafin -a` or `terrafin --all` | Recursively from the Git worktree root, or the current directory outside Git | Projects |
 | `terrafin --resume` | No project scan | Runs |
 
+Before scanning, offer to [restart an older daemon](tui.md#restart-an-older-daemon).
+Keep the current daemon by default. After a restart, use the original
+invocation's scope, settings and credentials.
+
 Live jobs, reviews and unresolved writes take precedence over the usual
 initial view. A resume request cannot include `--all`. During discovery
 Terrafin asks Git for the worktree root

@@ -50,6 +50,28 @@ Allow about a minute.
 If a run fails with a live daemon, inspect the temporary path
 in the failure message before removing any files.
 
+### Daemon upgrades
+
+Run the [upgrade](adr/0012-daemon-upgrades.md) checks with a local Terraform
+CLI and disposable homes.
+
+```sh
+go test -race -count=1 -run 'Test(OlderDaemon|Upgrade|RejectUntrusted)' ./internal/daemon ./internal/tui
+```
+
+The tests cover version ordering, confirmation keys, an older client, a
+pending plan with every terminal detached, reconnecting to inspect it and
+reopening its history after the daemon exits.
+
+On 2026-12-21, isolated tmux checks on macOS also covered these cases.
+
+| Scenario | Observed outcome |
+| --- | --- |
+| Start a build without version reporting, then a newer client | Keeping the daemon preserved its PID. Restart waited about 31 seconds after the last terminal detached. Four pending reviews kept the old daemon alive beyond the idle timeout in a separate test. |
+| Request an upgrade from six terminals while a seventh is attached | All six connected to the same replacement after the seventh detached. The starting terminal's configured limit took effect. |
+| Request restart during one local apply with three queued | All four applies succeeded exactly once. The new daemon reopened eight runs and 68 events. Each workspace contained its own expected value. |
+| Give the later development build a lower lexical hash | The later client offered an upgrade. Older and equal clients opened Runs without a prompt. |
+
 ### Workspace init concurrency
 
 `make check` uses a loopback remote backend and a mock tfvault helper.

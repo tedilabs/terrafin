@@ -24,7 +24,7 @@ for os in darwin linux; do
         name="terrafin_${VERSION}_${os}_${arch}.tar.gz"
         echo "Building $name"
         GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
-            -ldflags "-s -w -X main.version=$VERSION" -o "$tmp/terrafin" ./cmd/terrafin
+            -ldflags "-s -w -X main.version=$VERSION -X main.commitTime=${COMMIT_TIME:-0}" -o "$tmp/terrafin" ./cmd/terrafin
         chmod 755 "$tmp/terrafin"
         touch -t 200001010000.00 "$tmp/terrafin"
         tar --format=ustar "$@" -cf "$tmp/bundle.tar" -C "$tmp" terrafin

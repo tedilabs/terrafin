@@ -65,6 +65,9 @@ nor add entries to the run journal or periodic snapshots.
 5. After 30 idle seconds with no clients, jobs or pending reviews, the
    daemon exits. The next invocation reopens history, reconciles interrupted
    work and applies overdue archive transitions before the first snapshot.
+   A [confirmed upgrade](adr/0012-daemon-upgrades.md) can skip those 30
+   seconds once the same idle conditions hold. Keep the ownership lock
+   through the final inventory and history writes.
 
 Under the scheduler lock, retry submission checks for an active attempt,
 pending review or unresolved write descended from the requested run. A
