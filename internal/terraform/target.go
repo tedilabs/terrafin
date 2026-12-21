@@ -41,11 +41,11 @@ func (t Target) Label() string {
 	return filepath.Base(t.Root) + "/" + t.Workspace
 }
 
-func (r Runner) ModuleCalls(root string) ([]project.Dependency, error) {
-	return project.ReadModules(root, r.sourceDataDir(root))
+func (r Runner) Dependencies(ctx context.Context, root string, query project.DependencyQuery) ([]project.Dependency, error) {
+	return query.Read(ctx, root, r.sourceDataDir(root))
 }
 
-// Never initialize a backend for the module browser. Even an unselected
+// Never initialize a backend for the dependency browser. Even an unselected
 // Terraform init can download the default workspace's state.
 func (r Runner) ModuleWorkspaces(ctx context.Context, root string) ([]string, error) {
 	c, err := project.InspectBackend(root)

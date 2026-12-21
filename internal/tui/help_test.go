@@ -91,7 +91,7 @@ func TestGuideMapsEachSortKeyToItsColumn(t *testing.T) {
 	press(m, tcell.KeyEnter)
 	check(m, runKeys)
 	m, _ = moduleFixture(t)
-	moduleKeys := map[string]string{"M": "Module", "V": "Version (Shift+D)", "L": "Latest", "P": "Projects", "W": "Workspaces"}
+	moduleKeys := map[string]string{"M": "Module", "T": "Type", "V": "Version (Shift+D)", "L": "Latest", "P": "Projects", "W": "Workspaces"}
 	check(m, moduleKeys)
 	typeText(m, "/not-found")
 	press(m, tcell.KeyEnter)

@@ -1,30 +1,18 @@
 package project
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
 
-// Dependency identifies a direct module call or provider requirement.
-// Last init (modules) and the lock file (providers) never change grouping.
-type Dependency struct {
-	Name, Source, Version string
-	Installed, Locked     string
-}
-
-func ReadModules(root, dataDir string) ([]Dependency, error) {
-	blocks, err := rootBlocks(root)
-	if err != nil {
-		return nil, err
-	}
+func moduleCalls(root string, blocks hcl.Blocks) ([]Dependency, error) {
 	// Override files replace individual attributes in filename order.
 	// Merge before evaluating so an override can replace an expression.
 	schema := &hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "source"}, {Name: "version"}}}
@@ -55,15 +43,12 @@ func ReadModules(root, dataDir string) ([]Dependency, error) {
 	var unresolved []string
 	for _, name := range names {
 		attrs, err := attributeValues(decls[name])
-		if err != nil || attrs["source"] == "" {
+		if err != nil || attrs["source"] == "" || !hclsyntax.ValidIdentifier(name) {
 			unresolved = append(unresolved, "module."+name)
 			continue
 		}
 		source, version := moduleSource(root, attrs["source"], attrs["version"])
 		calls = append(calls, Dependency{Name: name, Source: source, Version: version})
-	}
-	if len(calls) > 0 {
-		lastInstall(calls, dataDir)
 	}
 	if len(unresolved) > 0 {
 		return calls, fmt.Errorf("cannot read source or version statically for %s", strings.Join(unresolved, ", "))
@@ -101,10 +86,21 @@ func moduleSource(root, raw, version string) (string, string) {
 	if n := strings.LastIndexByte(authority, '@'); n >= 0 {
 		source = source[:start] + source[start+n+1:]
 	}
+	// Terraform expands GitHub shorthand to a Git URL in modules.json.
+	// Give both forms the same identity, including the package subdirectory.
+	if github := strings.TrimPrefix(source, "git::https://"); strings.HasPrefix(github, "github.com/") {
+		parts := strings.SplitN(github, "/", 4)
+		if len(parts) >= 3 {
+			source = "github.com/" + parts[1] + "/" + strings.TrimSuffix(parts[2], ".git")
+			if len(parts) == 4 {
+				source += "//" + strings.TrimLeft(parts[3], "/")
+			}
+		}
+	}
 	if version = strings.TrimSpace(version); version != "" {
 		return source, normalizeVersion(version)
 	}
-	if strings.HasPrefix(source, "git::") || strings.HasPrefix(source, "hg::") || strings.HasPrefix(source, "github.com/") || strings.HasPrefix(source, "bitbucket.org/") || strings.HasSuffix(source, ".git") || strings.Contains(source, ".git//") {
+	if vcsSource(source) {
 		values, _ := url.ParseQuery(query)
 		if ref := values.Get("ref"); ref != "" {
 			return source, ref
@@ -117,6 +113,12 @@ func moduleSource(root, raw, version string) (string, string) {
 	return source, "any"
 }
 
+func vcsSource(source string) bool {
+	return strings.HasPrefix(source, "git::") || strings.HasPrefix(source, "hg::") ||
+		strings.HasPrefix(source, "github.com/") || strings.HasPrefix(source, "bitbucket.org/") ||
+		strings.HasSuffix(source, ".git") || strings.Contains(source, ".git//")
+}
+
 var versionOperator = regexp.MustCompile(`^(~>|!=|>=|<=|>|<)\s*`)
 var installedVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$`)
 
@@ -127,30 +129,4 @@ func normalizeVersion(version string) string {
 		parts[i] = versionOperator.ReplaceAllString(part, "$1 ")
 	}
 	return strings.Join(parts, ", ")
-}
-
-// A checkout may have no module manifest, a stale one, or one created by
-// another CLI. Match both the call and its registry source. Never follow Dir.
-func lastInstall(calls []Dependency, dataDir string) {
-	file := filepath.Join(dataDir, "modules", "modules.json")
-	info, err := os.Lstat(file)
-	if err != nil || !info.Mode().IsRegular() {
-		return
-	}
-	var manifest struct {
-		Modules []struct{ Key, Source, Version string }
-	}
-	data, err := os.ReadFile(file)
-	if err != nil || json.Unmarshal(data, &manifest) != nil {
-		return
-	}
-	byName := make(map[string]*Dependency, len(calls))
-	for i := range calls {
-		byName[calls[i].Name] = &calls[i]
-	}
-	for _, m := range manifest.Modules {
-		if c := byName[m.Key]; c != nil && c.Source == strings.TrimPrefix(m.Source, "registry.terraform.io/") && installedVersion.MatchString(m.Version) {
-			c.Installed = m.Version
-		}
-	}
 }

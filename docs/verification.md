@@ -24,11 +24,12 @@ dependencies before the tests start.
 `make smoke` builds the executable and drives it through a private tmux socket.
 It starts inside a nested Git directory at 80×24, compares the header to
 `--version`, checks the view and scope in the footer, opens the command menu,
-completes `:modules`,
-checks an offline registry response and two calls grouped into one row,
-opens the scope picker and presses `o` to check the built-in provider and
-a registry requirement, alias and lock. It returns through Modules to
-Projects. It checks the empty inventory, marks `dev`, moves to `prod`,
+completes `:modules`, checks an offline registry response, two calls grouped
+into one row and their nested module. It opens the scope picker and presses
+`o` to check the built-in provider and a registry requirement, alias and lock.
+Filtering by `/implicit` reveals a provider used through two paths. The test
+checks both paths and returns through Modules to Projects. It checks
+the empty inventory, marks `dev`, moves to `prod`,
 visits details, edits an empty filter, returns to `:workspaces`, rescans
 and verifies that the plan prompt still names only `dev`.
 It backs out with `Ctrl+C`, checks the full scope with `1 h p`, cancels,
@@ -141,6 +142,26 @@ an empty directory. Check that each archive contains one executable named
 `terrafin`, that its CPU and OS match the filename, and that the native
 binary reports the expected version. Repeat `make dist` with the same
 toolchain and checkout and compare manifests.
+
+## Nested dependencies on 2026-12-21
+
+In an isolated demo, adding a local child under `labels` and pressing
+`Ctrl+R` changed the built-in provider to **EXPLICIT+IMPLICIT** across
+the same 12 workspaces. Scoping Modules to `api` and filtering by
+`/implicit` showed `module.labels.module.inner` with four workspaces.
+A missing sibling produced a partial scan and `!` identified the path.
+
+In a separate local Git fixture with a custom `TF_DATA_DIR`, Terraform
+1.16.3 and Terrafin reported the same four module calls and two paths to
+the built-in provider. A local Git rewrite also exercised GitHub shorthand
+and subdirectories without contacting GitHub. No runs were created.
+An earlier daemon served both views with a **direct only** notice. A
+graceful restart enabled the full tree. An older client still received
+only root references from the new daemon. Resizing from 38 to 124
+columns preserved the selected provider sort and source column.
+
+Tests cover repeated calls, stale Git refs and registry selections,
+orphan manifest entries, package escapes, symlinks, cycles and root locks.
 
 ## Provider consumers on 2026-12-21
 

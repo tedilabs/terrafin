@@ -43,7 +43,10 @@ func moduleFixture(t *testing.T) (*model, *[]string) {
 	m.send = func(r d.Request, reply func(d.Response, error)) {
 		switch r.Op {
 		case d.Modules:
-			reply(d.Response{Modules: slices.Clone(all)}, nil)
+			if !r.Nested {
+				t.Fatal("missing nested module request")
+			}
+			reply(d.Response{Nested: true, Modules: slices.Clone(all)}, nil)
 		case d.ModuleWorkspaces:
 			lookups = append(lookups, r.Root)
 			if len(lookups) == 1 {
@@ -268,7 +271,7 @@ func TestModuleRegistryScopeAndRetry(t *testing.T) {
 	base := m.send
 	m.send = func(req d.Request, accept func(d.Response, error)) {
 		if req.Op == d.Modules {
-			accept(d.Response{Modules: []core.DependencyProject{
+			accept(d.Response{Nested: true, Modules: []core.DependencyProject{
 				{Root: m.root, Calls: []project.Dependency{a, b, local}, Listed: true},
 				{Root: "/infra/서울", Calls: []project.Dependency{a, c}, Listed: true},
 			}}, nil)

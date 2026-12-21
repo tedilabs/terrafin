@@ -143,10 +143,11 @@ request the OS key only when inspecting resource details.
 
 ## Module inventory
 
-[Modules](tui.md#browse-modules) answers which projects and workspaces
-declare a dependency before a version change. Group direct calls by source
-and declared version. Show the calling projects, aliases and every workspace
-in those projects. Scope the result to the current checkout, a directory
+[Modules](tui.md#browse-modules) shows which projects and workspaces
+could use a dependency before a version change. Follow local and installed
+modules recursively. Group calls by source and declared version. Count each
+workspace once in that group and keep every call path in details.
+Scope the result to the current checkout, a directory
 subtree or an exact project. Preview the destination of `:workspaces` and
 honor an explicit project scope. If a broader scope excludes the prior
 project, ask the user to select a project before loading any workspace.
@@ -155,11 +156,18 @@ Keep partial counts visible while remote names are unknown. [ADR 0010](adr/0010-
 ## Provider inventory
 
 [Providers](tui.md#browse-providers) uses the same scope and consumer rules.
-Group direct requirements by provider address and declared version constraint.
+Group requirements by provider address and declared version constraint.
 Compare each group with the stable registry release and highlight differences
 between projects' lock selections. Keep exact selections and aliases beside
 the consuming workspaces in details. [ADR 0016](adr/0016-provider-inventory.md)
 defines which references count and how missing locks appear.
+
+Both views label references from a project root **EXPLICIT** and those
+from its descendants **IMPLICIT**. A single group can carry both labels.
+Search by type or call path to follow a dependency back to its consumers.
+Report missing packages and stale installations while preserving readable
+branches. [ADR 0017](adr/0017-transitive-dependencies.md) defines the traversal
+and the limits of a static inventory.
 
 ## Configuration
 

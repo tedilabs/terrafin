@@ -59,6 +59,9 @@ func TestTerminalWorkflow(t *testing.T) {
 	}
 	write := func(file string, data []byte) {
 		t.Helper()
+		if err := os.MkdirAll(filepath.Join(repo, filepath.Dir(file)), 0700); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(repo, file), data, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -83,6 +86,15 @@ module "worker" {
   count = 0
 }
 `))
+	write("gateway/.terraform/modules/modules.json", []byte(`{"Modules":[
+  {"Key":"web","Source":"registry.terraform.io/example/network/aws","Version":"1.2.3","Dir":".terraform/modules/web"},
+  {"Key":"worker","Source":"registry.terraform.io/example/network/aws","Version":"1.2.3","Dir":".terraform/modules/worker"}
+]}`))
+	for _, name := range []string{"web", "worker"} {
+		pkg := "gateway/.terraform/modules/" + name
+		write(pkg+"/main.tf", []byte(`module "labels" { source = "./labels" }`))
+		write(pkg+"/labels/main.tf", []byte(`provider "random" {}`))
+	}
 	write("api/terraform.tfvars", []byte("service = \"api\"\n"))
 	write("api/dev.tfvars", []byte("zones = [\"west\"]\n"))
 
@@ -148,13 +160,17 @@ module "worker" {
 	show("", "? Help")
 	show(":", "Tab Complete")
 	show("m o Tab", "› :modules")
-	show("Enter", "Modules · 1")
+	show("Enter", "Modules · 2")
 	show("", "example/network/aws")
+	show("", "TYPE")
+	show("", "EXPLICIT")
+	show("", "IMPLICIT")
 	show("", "VERSION")
 	show("", "LATEST")
 	show("", "Latest unavailable")
 	show("", "Ctrl+R to retry")
-	show("?", "Shift+L")
+	show("?", "Shift+T")
+	show("", "Shift+L")
 	show("", "Shift+W")
 	show("Escape", "Enter Consumers")
 	show("Enter", "module.web, module.worker")
@@ -162,7 +178,7 @@ module "worker" {
 	show("Escape", "Enter Consumers")
 	show("s", "Choose scope")
 	show("Escape", "Enter Consumers")
-	show("o", "Providers · 2")
+	show("o", "Providers · 3")
 	show("", "LOCKED")
 	show("", "example/cloud")
 	show("", "~> 1.2")
@@ -172,7 +188,12 @@ module "worker" {
 	show("Enter", "provider.cloud.west")
 	show("", "Locked 1.2.3")
 	show("Escape", "Enter Consumers")
-	show("m", "Modules · 1")
+	show("/ implicit Enter", "Providers · 1")
+	show("Enter", "module.web.module.labels.provider.random")
+	show("", "module.worker.module.labels.provider.random")
+	show("Escape", "Esc Clear")
+	show("Escape", "Providers · 3")
+	show("m", "Modules · 2")
 	show("Escape", "2 Projects")
 	show("Enter", "0 managed")
 	show("j Space j 3 2 / BSpace Enter :wo Enter C-r", "Projects reloaded")

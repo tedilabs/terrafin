@@ -43,9 +43,12 @@ func providerFixture(t *testing.T) (*model, *[]string) {
 	m.send = func(req d.Request, reply func(d.Response, error)) {
 		switch req.Op {
 		case d.Providers:
-			reply(d.Response{Providers: all}, nil)
+			if !req.Nested {
+				t.Fatal("missing nested provider request")
+			}
+			reply(d.Response{Nested: true, Providers: all}, nil)
 		case d.Modules:
-			reply(d.Response{}, nil)
+			reply(d.Response{Nested: true}, nil)
 		case d.ModuleWorkspaces:
 			requests = append(requests, req.Root)
 			reply(d.Response{Names: []string{"default", "stage"}}, nil)
@@ -120,7 +123,7 @@ func TestProviderBrowser(t *testing.T) {
 	}
 	typeText(m, "?")
 	v = render(t, m, 110, 40)
-	for _, key := range []string{"Shift+N", "Shift+K", "Shift+V", "Shift+L", "Shift+P", "Shift+W"} {
+	for _, key := range []string{"Shift+N", "Shift+T", "Shift+K", "Shift+V", "Shift+L", "Shift+P", "Shift+W"} {
 		if !strings.Contains(v, key) {
 			t.Fatal(key, v)
 		}

@@ -17,17 +17,9 @@ type DependencyProject struct {
 	Problem    string
 }
 
-func (a *Client) Modules(ctx context.Context) ([]DependencyProject, error) {
-	return a.dependencies(ctx, false)
-}
-
-func (a *Client) Providers(ctx context.Context) ([]DependencyProject, error) {
-	return a.dependencies(ctx, true)
-}
-
 // Read declarations and local workspace names. A backend lookup requires
 // a separate choice to inspect a module's or provider's consumers.
-func (a *Client) dependencies(ctx context.Context, providers bool) ([]DependencyProject, error) {
+func (a *Client) Dependencies(ctx context.Context, query project.DependencyQuery) ([]DependencyProject, error) {
 	c := a.core
 	c.mu.Lock()
 	if err := a.ready(); err != nil {
@@ -35,17 +27,14 @@ func (a *Client) dependencies(ctx context.Context, providers bool) ([]Dependency
 		return nil, err
 	}
 	catalog := a.scope.Catalog
-	read := tf.Runner{Data: c.dir, Env: a.env}.ModuleCalls
-	if providers {
-		read = project.ReadProviders
-	}
+	runner := tf.Runner{Env: a.env}
 	c.mu.Unlock()
 	var result []DependencyProject
 	for _, p := range catalog.Projects {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		calls, err := runner.Dependencies(ctx, p.Path, query)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		calls, err := read(p.Path)
 		if err == nil && len(calls) == 0 {
 			continue
 		}

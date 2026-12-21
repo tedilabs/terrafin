@@ -13,6 +13,7 @@ import (
 
 	"github.com/tedilabs/terrafin/internal/config"
 	"github.com/tedilabs/terrafin/internal/core"
+	"github.com/tedilabs/terrafin/internal/project"
 )
 
 const protocol = 2
@@ -42,6 +43,7 @@ type Request struct {
 	Op             Operation
 	Root, Warning  string
 	All            bool
+	Nested         bool
 	Archive        core.ArchiveQuery
 	Settings       config.Settings
 	Run            int
@@ -63,6 +65,7 @@ type Response struct {
 	Details   core.Details
 	Modules   []core.DependencyProject
 	Providers []core.DependencyProject
+	Nested    bool
 	Names     []string
 }
 
@@ -140,10 +143,16 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 		err = a.Rescan(h.ctx)
 	case Load:
 		err = a.Load(h.ctx, r.Root)
-	case Modules:
-		out.Modules, err = a.Modules(h.ctx)
-	case Providers:
-		out.Providers, err = a.Providers(h.ctx)
+	case Modules, Providers:
+		// An older terminal expects only direct declarations. Echo support
+		// so newer terminals can flag an incomplete result from an old daemon.
+		query := project.DependencyQuery{Providers: r.Op == Providers, Nested: r.Nested}
+		out.Nested = r.Nested
+		if query.Providers {
+			out.Providers, err = a.Dependencies(h.ctx, query)
+		} else {
+			out.Modules, err = a.Dependencies(h.ctx, query)
+		}
 	case ModuleWorkspaces:
 		out.Names, err = a.ModuleWorkspaces(h.ctx, r.Root)
 	case Submit:

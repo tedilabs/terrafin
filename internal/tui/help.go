@@ -64,7 +64,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 			break
 		}
 		if hasRow {
-			add("Enter / 3", "Show consumers")
+			add("Enter / 3", "Consumers and call paths")
 		} else if m.filter != "" {
 			add("Esc", "Clear the list filter")
 			add("/", "Edit the current query")
@@ -80,7 +80,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("Ctrl+R", "Rescan and refresh versions")
 		if len(m.dependencies.issues) > 0 {
-			add("!", "Inspect incomplete declarations")
+			add("!", "Inspect scan issues")
 		}
 		if m.filter == "" {
 			add("Esc", "Previous view")
@@ -94,6 +94,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 			add("Shift+M", "Module")
 			add("Shift+V", "Version (Shift+D)")
 		}
+		add("Shift+T", "Type")
 		add("Shift+L", "Latest")
 		add("Shift+P", "Projects")
 		add("Shift+W", "Workspaces")

@@ -46,7 +46,7 @@ module "dynamic_version" {
 			t.Fatal(err)
 		}
 	}
-	calls, err := ReadModules(root, data)
+	calls, err := (DependencyQuery{}).Read(t.Context(), root, data)
 	if err == nil || strings.Contains(fmt.Sprint(calls, err), "secret") {
 		t.Fatal("partial scan exposed credentials or hid unresolved calls")
 	}
@@ -88,7 +88,7 @@ module "storage" { source = "./actual" }`,
 			t.Fatal(err)
 		}
 	}
-	calls, err := ReadModules(root, root)
+	calls, err := (DependencyQuery{}).Read(t.Context(), root, root)
 	if err != nil || len(calls) != 2 || calls[0].Source != "example/new/aws" || calls[0].Version != "2.0.0" || calls[1].Source != filepath.Join(root, "actual") {
 		t.Fatal(calls, err)
 	}
