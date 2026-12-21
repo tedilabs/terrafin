@@ -2,11 +2,10 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
-Terrafin needs credentials before starting Terraform to verify
-[hosted workspace identity and mode](0001-local-execution.md#hcp-and-tfe-preflight).
-Use the [Terraform CLI credential order](https://developer.hashicorp.com/terraform/cli/config/config-file#credentials-source-priority-order)
-in the requesting terminal. Sharing the daemon's credentials could select
-the wrong account.
+[Hosted preflight](0001-local-execution.md#hcp-and-tfe-preflight) needs
+credentials before Terraform starts. Daemon credentials could select the
+wrong account. Follow [Terraform's lookup order](https://developer.hashicorp.com/terraform/cli/config/config-file#credentials-source-priority-order)
+in the requesting terminal.
 
 1. Check the host-specific `TF_TOKEN_*` variable.
 2. Look for a matching `credentials` block in `~/.terraformrc` or
@@ -17,7 +16,7 @@ the wrong account.
    `<os>_<arch>` subdirectory. Pass the configured arguments followed by
    `get` and the hostname. Allow up to 90 seconds for the lookup.
 
-For example, an existing tfvault installation might use this CLI configuration.
+An installed `tfvault` helper can take a profile argument.
 
 ```hcl
 credentials_helper "tfvault" {
@@ -25,11 +24,7 @@ credentials_helper "tfvault" {
 }
 ```
 
-Check `tfvault status` in the launching shell. Approve only password manager
-prompts you expect. Use `Ctrl+L` to retry workspace discovery after restoring
-access. Keep temporary configurations available until detached work finishes.
-
-Terrafin leaves Terraform to resolve its own credentials. It shares a lookup
-within one hosted project load, keeps helper output out of history and checks
-the credential fingerprint again before a write. After rotating a token,
-prepare a new plan.
+Terrafin shares a lookup only within one hosted project load, omits helper
+output from history and rechecks the credential fingerprint before writing.
+Terraform resolves its own credentials. Keep temporary configuration
+available until detached work finishes. After token rotation, plan again.

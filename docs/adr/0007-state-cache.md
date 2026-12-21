@@ -2,17 +2,16 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
-Reading every state on every visit is expensive. A name and serial alone
-cannot distinguish backends or detect a replaced state. Keep one revision
-per physical state in an owner-only, disposable `inventory.db`. A cache
-failure leaves live reads, runs and recovery available.
+Repeated downloads are expensive, and a workspace name and serial cannot
+identify a state across backends. Cache one revision per physical state in
+an owner-only, disposable `inventory.db`. Live reads, runs and recovery
+remain available if the cache fails.
 
 ## Inventory and validation
 
 Check access and version with the acting terminal's credentials before
-reuse. Download changed state only when needed. An inventory check reads
-at most 64 MiB. Unreadable, unsupported or ambiguous state leaves the count
-unknown. A cached count never authorizes a write, deletion or unlock.
+reuse. Limit inventory reads to 64 MiB. Leave the count unknown if the
+state cannot be verified. A count never authorizes a write or unlock.
 
 | Backend | Identity | Version check |
 | --- | --- | --- |
@@ -26,33 +25,37 @@ requested version. Strip authorization and referrer headers on redirects.
 
 ## Editing a displayed instance
 
-Match the address and workspace to a read in the requesting terminal.
-Recheck the backend revision before offering a move, forget, taint or
-untaint preview. If only the CLI can read state, compare a digest of the
-full `terraform show -json` output in memory. Masked values cannot identify
-an instance. At confirmation, compare the complete `state pull` snapshot
-with the preview again. A mismatch requires a new selection.
+Bind move, forget, taint and untaint to the requesting terminal's State
+read. Recheck the address, workspace and backend revision before preview.
+When only the CLI can read state, compare a digest of the full
+`terraform show -json` output in memory. Masked values can hide changes.
+Before writing, compare the complete `state pull` snapshot with the preview.
+Any mismatch requires a new selection.
 
 ## What persists
 
-- **Plaintext** includes backend identity, version metadata, serial, lineage,
-  digest, check time, counts, addresses and types. A `for_each` key can
-  reveal a customer name. Protect the [whole directory](../architecture.md#storage).
-- **Encrypted details** come from an explicit [state inspection](../tui.md#state).
-  Mask Terraform-marked sensitive attributes before saving. Require stable
-  state across the read. Never cache raw state, outputs, provider-private
-  bytes, tokens, helper responses or signed URLs.
-- **Key storage** uses macOS Keychain or Linux Secret Service under the
-  user's normal home. Verify a random 32-byte key by reading it back.
-  SQLite holds its SHA-256 fingerprint and usage counter. If the store is
-  unavailable or the key is wrong, keep live details in memory only.
+- **Plaintext inventory** includes backend identity, version metadata, serial,
+  lineage, digest, check time, counts, addresses and types. A `for_each` key
+  can reveal a customer name. Protect the [whole directory](../architecture.md#storage).
+- **Encrypted details** come from explicit [state inspection](../tui.md#state)
+  at a stable revision. Mask Terraform-marked sensitive attributes first.
+  Never cache raw state, outputs, provider-private data, tokens, helper
+  responses or signed URLs.
+
+## Key custody
+
+Use macOS Keychain or Linux Secret Service only for the account's normal
+state directory. Verify a new random 32-byte key by reading it back. SQLite
+stores its SHA-256 fingerprint and usage count. Never replace an existing
+key automatically. If key access or verification fails, keep live details
+in memory only.
 
 Use AES-256-GCM with a random nonce. Authenticate the format, key ID, state
-identity and revision, digest, address index and rendering context including
-the source, environment and CLI version. Reserve each use before encryption
-and stop before 2³² uses. Reject corrupt or mismatched details and read
-again. Keeping the key outside SQLite protects a copied cache. It cannot
-protect an unlocked account or visible terminal output.
+identity and revision, digest, address index, source, environment and CLI
+version. Reserve each use before encryption and stop before 2³² uses.
+Discard corrupt or mismatched results and read live state. Separating the
+key protects details in a copied database. An unlocked account or visible
+terminal can expose them.
 
 ## Reset the detail cache
 
