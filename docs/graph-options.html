@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<meta name="generator" content="html:report">
+<meta name="html-report-version" content="2026-10-26">
+<title>Dependency graphs in Terrafin</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+
+:root{
+  --accent-l:#0b6e8a;--accent-soft-l:#e3f1f5;--accent-d:#5cc3df;--accent-soft-d:#16303a;
+  color-scheme:light;
+  --bg:#fbfcfd;--panel:#f2f5f8;--ink:#17212b;--muted:#5a6776;--line:#dde3ea;
+  --accent:var(--accent-l);--accent-soft:var(--accent-soft-l);
+  --code-bg:#f4f6f9;--code-ink:#1d2a36;--warn:#9a5b00;--warn-bg:#fdf4e4;
+  --tk-k:#a33ea1;--tk-s:#2f7d32;--tk-n:#b35c00;
+}
+@media screen and (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;
+  --bg:#0f151b;--panel:#151d25;--ink:#e3e9ef;--muted:#9aa7b4;--line:#26313c;
+  --accent:var(--accent-d);--accent-soft:var(--accent-soft-d);
+  --code-bg:#141c24;--code-ink:#dbe4ec;--warn:#f0b65a;--warn-bg:#2a2112;
+  --tk-k:#d19ce6;--tk-s:#9ed49a;--tk-n:#f0b06a;
+}}
+@media screen{:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0f151b;--panel:#151d25;--ink:#e3e9ef;--muted:#9aa7b4;--line:#26313c;
+  --accent:var(--accent-d);--accent-soft:var(--accent-soft-d);
+  --code-bg:#141c24;--code-ink:#dbe4ec;--warn:#f0b65a;--warn-bg:#2a2112;
+  --tk-k:#d19ce6;--tk-s:#9ed49a;--tk-n:#f0b06a;
+}}
+*{box-sizing:border-box}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.75 "IBM Plex Sans KR","Apple SD Gothic Neo",system-ui,sans-serif;word-break:keep-all}
+a{color:var(--accent)}
+code{font:.88em "JetBrains Mono",ui-monospace,Menlo,monospace;background:var(--code-bg);padding:.1em .35em;border-radius:4px}
+
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:10px 24px;flex-wrap:wrap}
+header.top .brand{font-weight:700;letter-spacing:-.01em}
+header.top .ver{color:var(--muted);font-size:13px}
+.switch{margin-left:auto;display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.switch button{border:0;background:transparent;color:var(--muted);padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+.switch button[aria-pressed="true"]{background:var(--accent-soft);color:var(--ink);font-weight:600}
+
+.wrap{display:grid;grid-template-columns:240px minmax(0,1fr);gap:48px;max-width:1180px;margin:0 auto;padding:0 24px}
+nav.toc{position:sticky;top:64px;align-self:start;max-height:calc(100vh - 80px);overflow:auto;padding-block:28px;font-size:13.5px;display:flex;flex-direction:column;gap:2px}
+nav.toc a{color:var(--muted);text-decoration:none;padding:3px 10px;border-left:2px solid transparent}
+nav.toc a:hover{color:var(--ink)}
+nav.toc a.on{color:var(--ink);border-left-color:var(--accent)}
+main{padding-block:28px 96px;min-width:0;max-width:820px}
+
+h1{font-size:32px;line-height:1.3;margin:8px 0 6px;letter-spacing:-.02em;text-wrap:balance}
+.lede{color:var(--muted);margin:0 0 8px}
+.meta{font-size:13px;color:var(--muted)}
+section.lv2{padding-top:28px;margin-top:28px;border-top:1px solid var(--line)}
+h2{font-size:24px;line-height:1.4;margin:0 0 12px;letter-spacing:-.015em}
+h3{font-size:18px;line-height:1.45;margin:28px 0 8px}
+h2 a.anchor,h3 a.anchor{color:inherit;text-decoration:none}
+p,ul,ol{margin:0 0 14px}
+li{margin:3px 0}
+.src{font-size:13px;color:var(--muted);margin:-8px 0 16px}
+.src code{background:none;padding:0}
+
+.tw{overflow-x:auto;margin:12px 0 18px;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--line)}
+th{background:var(--panel);font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+
+pre.code{margin:12px 0 18px;padding:14px 16px;overflow-x:auto;background:var(--code-bg);color:var(--code-ink);font:13px/1.6 "JetBrains Mono",ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:8px}
+pre.code code{background:none;padding:0;font:inherit}
+pre.code .c{color:var(--muted);font-style:italic}
+pre.code .k{color:var(--tk-k)}
+pre.code .s{color:var(--tk-s)}
+pre.code .n{color:var(--tk-n)}
+
+.callout{border-radius:8px;padding:12px 16px;margin:12px 0 18px;font-size:14.5px;background:var(--accent-soft)}
+.callout>strong{display:block;color:var(--accent);margin-bottom:2px;font-size:13px;letter-spacing:.02em}
+.callout.warn{background:var(--warn-bg)}
+.callout.warn>strong{color:var(--warn)}
+.callout div>:last-child{margin-bottom:0}
+
+.tabs{border:1px solid var(--line);border-radius:8px;margin:12px 0 18px;overflow:hidden}
+.tabbar{display:flex;gap:2px;background:var(--panel);border-bottom:1px solid var(--line);padding:0 6px;overflow-x:auto}
+.tab{border:0;background:none;color:var(--muted);font:inherit;font-size:13px;padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tab.on{color:var(--ink);border-bottom-color:var(--accent)}
+.tab:focus-visible,.switch button:focus-visible,nav.toc a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.pane{display:none;padding:14px 16px}
+.pane.on{display:block}
+.pane>:last-child{margin-bottom:0}
+.pane>pre.code:only-child,.pane>.tw:only-child{margin:-14px -16px;border:0;border-radius:0}
+
+pre.mermaid{background:var(--panel);border:1px dashed var(--line);border-radius:8px;padding:16px;margin:12px 0 18px;overflow-x:auto;font:13px/1.6 "JetBrains Mono",ui-monospace,Menlo,monospace;color:var(--muted)}
+.mmd{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin:12px 0 18px;overflow-x:auto;text-align:center}
+.mmd svg{height:auto}
+
+@media (max-width:900px){.wrap{grid-template-columns:1fr;gap:0;padding:0 16px}nav.toc{display:none}header.top{padding:10px 16px}main{padding-top:16px}}
+
+@page{margin:16mm 14mm}
+@media print{
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  header.top,nav.toc{display:none}
+  .wrap{display:block;max-width:none;padding:0}
+  main{max-width:none;padding:0}
+  .tabbar{display:none}
+  .pane{display:block}
+  .pane+.pane{border-top:1px solid var(--line)}
+  .pane::before{content:attr(data-label);display:block;margin:-14px -16px 12px;padding:6px 16px;font-size:12px;font-weight:600;color:var(--muted);background:var(--panel);border-bottom:1px solid var(--line)}
+  .pane>pre.code:only-child,.pane>.tw:only-child{margin:0 -16px -14px}
+  pre.code{white-space:pre-wrap;word-break:break-all}
+  .tw,pre.code,.callout,.mmd{break-inside:avoid}
+  h2,h3{break-after:avoid}
+  a{text-decoration:none}
+}
+</style>
+<link rel="icon" href="data:,">
+</head>
+
+<body>
+<header class="top">
+  <span class="brand">Terrafin</span>
+  <span class="ver">Design research · Graphs</span>
+</header>
+<div class="wrap">
+<nav class="toc" aria-label="Contents"></nav>
+<main>
+<h1>Dependency graphs in Terrafin</h1>
+<p class="lede">Which workspace supplies this value? Which resources depend on it? A single <code>:graph</code> command can answer both questions if each view explains where its connections came from.</p>
+<p class="meta">Proposal · <code>tedilabs/terrafin</code> on <code>main</code> at <code>d11c234</code> · Tested 21 December 2026</p>
+<section id="overview" class="lv2">
+<h2>Explore the proposed views</h2>
+<p>Start from the selected workspace. Give <strong>Workspace links</strong> and <strong>Resources</strong> equal space. Open a module at its call site or a review at its saved plan. The tabs below switch between design mockups with fictional names. They run no commands.</p>
+<div class="tabs">
+<div class="tabbar" role="tablist" aria-label="Graph design previews">
+<button class="tab on" type="button" role="tab" aria-selected="true" data-p="links">Workspace links</button>
+<button class="tab" type="button" role="tab" aria-selected="false" data-p="resources">Resources</button>
+<button class="tab" type="button" role="tab" aria-selected="false" data-p="modules">Modules</button>
+<button class="tab" type="button" role="tab" aria-selected="false" data-p="saved">Saved plan</button>
+</div>
+<div class="pane on" data-p="links">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Workspace links preview for web/dev. network/stage  →  web/dev. data.terraform_remote_state.network" width="100%" viewBox="0 0 920 462" font-family="JetBrains Mono, Menlo, monospace" font-size="17">
+<rect x="0" y="0" width="920" height="462" rx="8" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<rect x="16" y="14" width="116" height="27" rx="3" fill="#60dec9" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="74" y="34" fill="#0c161f" text-anchor="middle" font-weight="600">terrafin</text>
+<text xml:space="preserve" x="147" y="34" fill="#9cb3c4" text-anchor="start" font-weight="400">design preview</text>
+<text xml:space="preserve" x="897" y="34" fill="#88c9ff" text-anchor="end" font-weight="600">web/dev</text>
+<rect x="16" y="65" width="888" height="191" rx="8" fill="#0c161f" stroke="#60dec9" stroke-width="1.5"/>
+<rect x="31" y="53" width="220.0" height="22" rx="0" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="39" y="71" fill="#60dec9" text-anchor="start" font-weight="600">2 Workspace links</text>
+<text xml:space="preserve" x="880" y="90" fill="#9cb3c4" text-anchor="end" font-weight="400">source → consumer</text>
+<rect x="40" y="104" width="200" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="140.0" y="130" fill="#88c9ff" text-anchor="middle" font-weight="400">network/stage</text>
+<rect x="40" y="181" width="200" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="140.0" y="207" fill="#88c9ff" text-anchor="middle" font-weight="400">shared/default</text>
+<rect x="365" y="142" width="173" height="40" rx="5" fill="#1a3a43" stroke="#60dec9" stroke-width="1.5"/>
+<text xml:space="preserve" x="451.5" y="168" fill="#60dec9" text-anchor="middle" font-weight="600">web/dev</text>
+<rect x="699" y="142" width="170" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="784.0" y="168" fill="#e2eef4" text-anchor="middle" font-weight="400">edge/dev</text>
+<path d="M240 124H293V162H359" fill="none" stroke="#60dec9" stroke-width="2"/>
+<path d="M356 157l8 5-8 5Z" fill="#60dec9"/>
+<path d="M240 201H293V162" fill="none" stroke="#60dec9" stroke-width="2"/>
+<path d="M538 162H693" fill="none" stroke="#9cb3c4" stroke-width="2" stroke-dasharray="5 5"/>
+<path d="M690 157l8 5-8 5Z" fill="#9cb3c4"/>
+<text xml:space="preserve" x="618" y="144" fill="#9cb3c4" text-anchor="middle" font-weight="400">declared</text>
+<text xml:space="preserve" x="452" y="229" fill="#9cb3c4" text-anchor="middle" font-weight="400">2 inputs  ·  1 declared consumer</text>
+<rect x="16" y="284" width="888" height="102" rx="8" fill="#0c161f" stroke="#416277" stroke-width="1.5"/>
+<rect x="31" y="272" width="179" height="22" rx="0" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="39" y="290" fill="#9cb3c4" text-anchor="start" font-weight="600">3 Link details</text>
+<text xml:space="preserve" x="47" y="313" fill="#9cb3c4" text-anchor="start" font-weight="400">From</text>
+<text xml:space="preserve" x="180" y="313" fill="#88c9ff" text-anchor="start" font-weight="400">network/stage  →  web/dev</text>
+<text xml:space="preserve" x="47" y="341" fill="#9cb3c4" text-anchor="start" font-weight="400">Through</text>
+<text xml:space="preserve" x="180" y="341" fill="#e2eef4" text-anchor="start" font-weight="400">data.terraform_remote_state.network</text>
+<text xml:space="preserve" x="47" y="369" fill="#9cb3c4" text-anchor="start" font-weight="400">Evidence</text>
+<text xml:space="preserve" x="180" y="369" fill="#e2eef4" text-anchor="start" font-weight="400">Recorded plan + dev.tfvars  ·  network_lane = stage</text>
+<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">j/k Move   Enter Focus   / Filter   Esc Back</text>
+<text xml:space="preserve" x="886" y="414" fill="#88c9ff" text-anchor="end" font-weight="400">? Help</text>
+<rect x="0" y="430" width="920" height="32" rx="0" fill="#152834" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="430" width="117" height="32" rx="0" fill="#60dec9" stroke="none" stroke-width="1.5"/>
+<path d="M117 430l15 16-15 16Z" fill="#60dec9"/>
+<text xml:space="preserve" x="55" y="452" fill="#0c161f" text-anchor="middle" font-weight="600">GRAPH</text>
+<text xml:space="preserve" x="151" y="452" fill="#60dec9" text-anchor="start" font-weight="600">web/dev</text>
+<text xml:space="preserve" x="894" y="452" fill="#e2eef4" text-anchor="end" font-weight="400">State references</text>
+</svg>
+<p><code>web/dev</code> reads from <code>network/stage</code> and <code>shared/default</code>. The dashed link to <code>edge/dev</code> illustrates a declared consumer outside the test fixture. Select a connection to inspect the evidence.</p>
+</div>
+<div class="pane" data-p="resources">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Resources preview for shop/prod. module.web.terraform_data.worker. terraform_data.network, module.web.module.identity.terraform_data.role" width="100%" viewBox="0 0 920 462" font-family="JetBrains Mono, Menlo, monospace" font-size="17">
+<rect x="0" y="0" width="920" height="462" rx="8" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<rect x="16" y="14" width="116" height="27" rx="3" fill="#60dec9" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="74" y="34" fill="#0c161f" text-anchor="middle" font-weight="600">terrafin</text>
+<text xml:space="preserve" x="147" y="34" fill="#9cb3c4" text-anchor="start" font-weight="400">design preview</text>
+<text xml:space="preserve" x="897" y="34" fill="#88c9ff" text-anchor="end" font-weight="600">shop/prod</text>
+<rect x="16" y="65" width="888" height="191" rx="8" fill="#0c161f" stroke="#60dec9" stroke-width="1.5"/>
+<rect x="31" y="53" width="157.60000000000002" height="22" rx="0" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="39" y="71" fill="#60dec9" text-anchor="start" font-weight="600">2 Resources</text>
+<text xml:space="preserve" x="880" y="90" fill="#9cb3c4" text-anchor="end" font-weight="400">prerequisite → consumer</text>
+<rect x="42" y="103" width="184" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="134.0" y="129" fill="#e2eef4" text-anchor="middle" font-weight="400">network</text>
+<rect x="42" y="177" width="184" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="134.0" y="203" fill="#e2eef4" text-anchor="middle" font-weight="400">identity.role</text>
+<path d="M226 123H256V160H294" fill="none" stroke="#60dec9" stroke-width="2"/>
+<path d="M291 155l8 5-8 5Z" fill="#60dec9"/>
+<path d="M226 197H256V160" fill="none" stroke="#60dec9" stroke-width="2"/>
+<rect x="300" y="140" width="181" height="40" rx="5" fill="#1a3a43" stroke="#60dec9" stroke-width="1.5"/>
+<text xml:space="preserve" x="390.5" y="166" fill="#60dec9" text-anchor="middle" font-weight="600">web.worker</text>
+<path d="M481 160H554" fill="none" stroke="#60dec9" stroke-width="2"/>
+<path d="M551 155l8 5-8 5Z" fill="#60dec9"/>
+<rect x="560" y="140" width="130" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="625.0" y="166" fill="#e2eef4" text-anchor="middle" font-weight="400">gateway</text>
+<path d="M690 160H755" fill="none" stroke="#9cb3c4" stroke-width="2"/>
+<path d="M752 155l8 5-8 5Z" fill="#9cb3c4"/>
+<rect x="761" y="140" width="105" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="813.5" y="166" fill="#e2eef4" text-anchor="middle" font-weight="400">logs</text>
+<text xml:space="preserve" x="514" y="232" fill="#9cb3c4" text-anchor="middle" font-weight="400">1 separate resource  ·  isolated</text>
+<rect x="16" y="284" width="888" height="102" rx="8" fill="#0c161f" stroke="#416277" stroke-width="1.5"/>
+<rect x="31" y="272" width="179" height="22" rx="0" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="39" y="290" fill="#9cb3c4" text-anchor="start" font-weight="600">3 Resource</text>
+<text xml:space="preserve" x="47" y="313" fill="#9cb3c4" text-anchor="start" font-weight="400">Address</text>
+<text xml:space="preserve" x="180" y="313" fill="#88c9ff" text-anchor="start" font-weight="400">module.web.terraform_data.worker</text>
+<text xml:space="preserve" x="47" y="341" fill="#9cb3c4" text-anchor="start" font-weight="400">Needs</text>
+<text xml:space="preserve" x="180" y="341" fill="#e2eef4" text-anchor="start" font-weight="400">terraform_data.network, module.web.module.identity.terraform_data.role</text>
+<text xml:space="preserve" x="47" y="369" fill="#9cb3c4" text-anchor="start" font-weight="400">Used by</text>
+<text xml:space="preserve" x="180" y="369" fill="#e2eef4" text-anchor="start" font-weight="400">terraform_data.gateway</text>
+<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">j/k Move   Enter Focus   / Filter   Esc Back</text>
+<text xml:space="preserve" x="886" y="414" fill="#88c9ff" text-anchor="end" font-weight="400">? Help</text>
+<rect x="0" y="430" width="920" height="32" rx="0" fill="#152834" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="430" width="117" height="32" rx="0" fill="#60dec9" stroke="none" stroke-width="1.5"/>
+<path d="M117 430l15 16-15 16Z" fill="#60dec9"/>
+<text xml:space="preserve" x="55" y="452" fill="#0c161f" text-anchor="middle" font-weight="600">GRAPH</text>
+<text xml:space="preserve" x="151" y="452" fill="#60dec9" text-anchor="start" font-weight="600">shop/prod</text>
+<text xml:space="preserve" x="894" y="452" fill="#e2eef4" text-anchor="end" font-weight="400">Configuration</text>
+</svg>
+<p>Follow a resource from its prerequisites through its consumers. The detail pane preserves the full address. The independent resource remains reachable even when it has no edge.</p>
+</div>
+<div class="pane" data-p="modules">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Modules preview for shop. module.web.module.identity. ./components/web/identity  ·  local" width="100%" viewBox="0 0 920 462" font-family="JetBrains Mono, Menlo, monospace" font-size="17">
+<rect x="0" y="0" width="920" height="462" rx="8" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<rect x="16" y="14" width="116" height="27" rx="3" fill="#60dec9" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="74" y="34" fill="#0c161f" text-anchor="middle" font-weight="600">terrafin</text>
+<text xml:space="preserve" x="147" y="34" fill="#9cb3c4" text-anchor="start" font-weight="400">design preview</text>
+<text xml:space="preserve" x="897" y="34" fill="#88c9ff" text-anchor="end" font-weight="600">shop</text>
+<rect x="16" y="65" width="888" height="191" rx="8" fill="#0c161f" stroke="#60dec9" stroke-width="1.5"/>
+<rect x="31" y="53" width="136.8" height="22" rx="0" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="39" y="71" fill="#60dec9" text-anchor="start" font-weight="600">2 Modules</text>
+<text xml:space="preserve" x="880" y="90" fill="#9cb3c4" text-anchor="end" font-weight="400">call hierarchy</text>
+<text xml:space="preserve" x="49" y="110" fill="#e2eef4" text-anchor="start" font-weight="600">shop</text>
+<text xml:space="preserve" x="318" y="110" fill="#9cb3c4" text-anchor="start" font-weight="600">TYPE</text>
+<text xml:space="preserve" x="508" y="110" fill="#9cb3c4" text-anchor="start" font-weight="600">SOURCE</text>
+<text xml:space="preserve" x="49" y="151" fill="#e2eef4" text-anchor="start" font-weight="400">└── module.web</text>
+<text xml:space="preserve" x="318" y="151" fill="#88c9ff" text-anchor="start" font-weight="400">EXPLICIT</text>
+<text xml:space="preserve" x="508" y="151" fill="#9cb3c4" text-anchor="start" font-weight="400">./components/web</text>
+<rect x="37" y="167" width="844" height="36" rx="0" fill="#1a3a43" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="49" y="191" fill="#60dec9" text-anchor="start" font-weight="600">    └── module.identity</text>
+<text xml:space="preserve" x="318" y="191" fill="#60dec9" text-anchor="start" font-weight="400">IMPLICIT</text>
+<text xml:space="preserve" x="508" y="191" fill="#e2eef4" text-anchor="start" font-weight="400">./identity</text>
+<text xml:space="preserve" x="49" y="233" fill="#9cb3c4" text-anchor="start" font-weight="400">2 calls  ·  2 levels  ·  configuration only</text>
+<rect x="16" y="284" width="888" height="102" rx="8" fill="#0c161f" stroke="#416277" stroke-width="1.5"/>
+<rect x="31" y="272" width="179" height="22" rx="0" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="39" y="290" fill="#9cb3c4" text-anchor="start" font-weight="600">3 Call details</text>
+<text xml:space="preserve" x="47" y="313" fill="#9cb3c4" text-anchor="start" font-weight="400">Path</text>
+<text xml:space="preserve" x="180" y="313" fill="#88c9ff" text-anchor="start" font-weight="400">module.web.module.identity</text>
+<text xml:space="preserve" x="47" y="341" fill="#9cb3c4" text-anchor="start" font-weight="400">Source</text>
+<text xml:space="preserve" x="180" y="341" fill="#e2eef4" text-anchor="start" font-weight="400">./components/web/identity  ·  local</text>
+<text xml:space="preserve" x="47" y="369" fill="#9cb3c4" text-anchor="start" font-weight="400">Provider</text>
+<text xml:space="preserve" x="180" y="369" fill="#e2eef4" text-anchor="start" font-weight="400">terraform.io/builtin/terraform</text>
+<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">j/k Move   Enter Focus   / Filter   Esc Back</text>
+<text xml:space="preserve" x="886" y="414" fill="#88c9ff" text-anchor="end" font-weight="400">? Help</text>
+<rect x="0" y="430" width="920" height="32" rx="0" fill="#152834" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="430" width="117" height="32" rx="0" fill="#60dec9" stroke="none" stroke-width="1.5"/>
+<path d="M117 430l15 16-15 16Z" fill="#60dec9"/>
+<text xml:space="preserve" x="55" y="452" fill="#0c161f" text-anchor="middle" font-weight="600">GRAPH</text>
+<text xml:space="preserve" x="151" y="452" fill="#60dec9" text-anchor="start" font-weight="600">shop</text>
+<text xml:space="preserve" x="894" y="452" fill="#e2eef4" text-anchor="end" font-weight="400">Static calls</text>
+</svg>
+<p>Follow each call from its project root. The tree distinguishes direct and nested calls. Indentation shows containment, without implying an execution order.</p>
+</div>
+<div class="pane" data-p="saved">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Saved plan preview for shop/prod. module.web.terraform_data.worker  ·  3 additions. east   south   west" width="100%" viewBox="0 0 920 462" font-family="JetBrains Mono, Menlo, monospace" font-size="17">
+<rect x="0" y="0" width="920" height="462" rx="8" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<rect x="16" y="14" width="116" height="27" rx="3" fill="#60dec9" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="74" y="34" fill="#0c161f" text-anchor="middle" font-weight="600">terrafin</text>
+<text xml:space="preserve" x="147" y="34" fill="#9cb3c4" text-anchor="start" font-weight="400">design preview</text>
+<text xml:space="preserve" x="897" y="34" fill="#88c9ff" text-anchor="end" font-weight="600">shop/prod</text>
+<rect x="16" y="65" width="888" height="191" rx="8" fill="#0c161f" stroke="#60dec9" stroke-width="1.5"/>
+<rect x="31" y="53" width="168.0" height="22" rx="0" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="39" y="71" fill="#60dec9" text-anchor="start" font-weight="600">2 Saved plan</text>
+<text xml:space="preserve" x="880" y="90" fill="#9cb3c4" text-anchor="end" font-weight="400">prerequisite → consumer</text>
+<text xml:space="preserve" x="47" y="94" fill="#88c9ff" text-anchor="start" font-weight="600">Review #42</text>
+<rect x="46" y="134" width="158" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="125.0" y="160" fill="#60dec9" text-anchor="middle" font-weight="400">+ network</text>
+<rect x="46" y="194" width="158" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="125.0" y="220" fill="#60dec9" text-anchor="middle" font-weight="400">+ role</text>
+<path d="M204 154H236V184H273" fill="none" stroke="#60dec9" stroke-width="2"/>
+<path d="M270 179l8 5-8 5Z" fill="#60dec9"/>
+<path d="M204 214H236V184" fill="none" stroke="#60dec9" stroke-width="2"/>
+<rect x="279" y="164" width="196" height="40" rx="5" fill="#1a3a43" stroke="#60dec9" stroke-width="1.5"/>
+<text xml:space="preserve" x="377.0" y="190" fill="#60dec9" text-anchor="middle" font-weight="600">+ web.worker ×3</text>
+<path d="M475 184H536" fill="none" stroke="#60dec9" stroke-width="2"/>
+<path d="M533 179l8 5-8 5Z" fill="#60dec9"/>
+<rect x="542" y="164" width="148" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="616.0" y="190" fill="#60dec9" text-anchor="middle" font-weight="400">+ gateway</text>
+<path d="M690 184H749" fill="none" stroke="#60dec9" stroke-width="2"/>
+<path d="M746 179l8 5-8 5Z" fill="#60dec9"/>
+<rect x="755" y="164" width="122" height="40" rx="5" fill="#152834" stroke="#416277" stroke-width="1.5"/>
+<text xml:space="preserve" x="816.0" y="190" fill="#60dec9" text-anchor="middle" font-weight="400">+ logs[0]</text>
+<text xml:space="preserve" x="483" y="130" fill="#9cb3c4" text-anchor="middle" font-weight="400">+ isolated  ·  independent</text>
+<rect x="16" y="284" width="888" height="102" rx="8" fill="#0c161f" stroke="#416277" stroke-width="1.5"/>
+<rect x="31" y="272" width="179" height="22" rx="0" fill="#0c161f" stroke="none" stroke-width="1.5"/>
+<text xml:space="preserve" x="39" y="290" fill="#9cb3c4" text-anchor="start" font-weight="600">3 Change details</text>
+<text xml:space="preserve" x="47" y="313" fill="#9cb3c4" text-anchor="start" font-weight="400">Selection</text>
+<text xml:space="preserve" x="180" y="313" fill="#88c9ff" text-anchor="start" font-weight="400">module.web.terraform_data.worker  ·  3 additions</text>
+<text xml:space="preserve" x="47" y="341" fill="#9cb3c4" text-anchor="start" font-weight="400">Instances</text>
+<text xml:space="preserve" x="180" y="341" fill="#e2eef4" text-anchor="start" font-weight="400">east   south   west</text>
+<text xml:space="preserve" x="47" y="369" fill="#9cb3c4" text-anchor="start" font-weight="400">Evidence</text>
+<text xml:space="preserve" x="180" y="369" fill="#e2eef4" text-anchor="start" font-weight="400">Saved plan #42  ·  create 8   change 0   destroy 0</text>
+<text xml:space="preserve" x="27" y="414" fill="#9cb3c4" text-anchor="start" font-weight="400">j/k Move   Enter Focus   / Filter   Esc Back</text>
+<text xml:space="preserve" x="886" y="414" fill="#88c9ff" text-anchor="end" font-weight="400">? Help</text>
+<rect x="0" y="430" width="920" height="32" rx="0" fill="#152834" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="430" width="117" height="32" rx="0" fill="#60dec9" stroke="none" stroke-width="1.5"/>
+<path d="M117 430l15 16-15 16Z" fill="#60dec9"/>
+<text xml:space="preserve" x="55" y="452" fill="#0c161f" text-anchor="middle" font-weight="600">GRAPH</text>
+<text xml:space="preserve" x="151" y="452" fill="#60dec9" text-anchor="start" font-weight="600">shop/prod</text>
+<text xml:space="preserve" x="894" y="452" fill="#e2eef4" text-anchor="end" font-weight="400">Saved plan #42</text>
+</svg>
+<p>The review has eight additions. Three worker instances fit in one box. Expand it to inspect the instance keys. The run number is illustrative.</p>
+</div>
+</div>
+<p><strong>Recommendation.</strong> Keep Terraform DOT, module calls and workspace references as separate inputs. Draw the selected neighborhood with the existing Go terminal UI. Generate Mermaid from the visible nodes for copying or a compact preview. Keep all rendering local.</p>
+<p class="src"><a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/tui.md">Terminal navigation</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/adr/0017-transitive-dependencies.md">Dependency inventory</a> · <a href="https://developer.hashicorp.com/terraform/internals/graph">Terraform dependency graph</a></p>
+</section>
+<section id="workspace-links" class="lv2">
+<h2>Across workspaces</h2>
+<p>In a local fixture, changing one input moved the upstream workspace from <code>stage</code> to <code>prod</code>. Terraform still drew the same two data sources under <code>terraform_data.api</code>. The graph preserves the address of the reader. It omits the identity of the workspace it reads.</p>
+<div class="tw"><table>
+<thead><tr><th>Reader</th><th>Network input</th><th>Shared input</th><th>Network workspace input</th></tr></thead>
+<tbody>
+<tr><td><code>web/dev</code></td><td><code>network/stage</code></td><td><code>shared/default</code></td><td><code>dev.tfvars</code> → <code>stage</code></td></tr>
+<tr><td><code>web/prod</code></td><td><code>network/prod</code></td><td><code>shared/default</code></td><td><code>prod.tfvars</code> → <code>prod</code></td></tr>
+</tbody>
+</table></div>
+<p>After sorting the lines, the default Mermaid output matched across the two workspaces. The plan DOT files also matched each other, as did the saved-plan DOT files. None exposed the resolved value of <code>var.network_lane</code>.</p>
+<p>A small HCL test resolved the local paths for all four references. They matched the two plan snapshots in <code>prior_state</code>. Without the variable file, the network stayed unresolved and the fixed shared path still matched. A prior snapshot cannot prove what the next run will read. Record the source and time of each observation.</p>
+<h3 id="resolving-links">Resolve the state destination</h3>
+<p>Scan <code>terraform_remote_state</code> and <code>tfe_outputs</code> in root and reachable child modules. Match provider identity as well as the local type. Resolve literals, the workspace name and simple unambiguous inputs first. Leave unresolved expressions visible with their call paths. Never assume that two workspaces with the same short name are related.</p>
+<div class="tw"><table>
+<thead><tr><th>Backend</th><th>Identity to compare</th><th>Guardrail</th></tr></thead>
+<tbody>
+<tr><td>Local</td><td>Canonical path relative to the consuming root. Apply the configured workspace directory for named workspaces.</td><td>Preserve the separate default state path.</td></tr>
+<tr><td>S3</td><td>Known endpoint namespace, bucket and full object key. Named keys include the workspace prefix and workspace name.</td><td>Keep the default key unchanged. A custom endpoint can use the same bucket name.</td></tr>
+<tr><td>HCP Terraform / TFE</td><td>Hostname and workspace ID, resolved from organization and full server name where available.</td><td>Use the server identity even when the terminal shortens a name or shows a CLI alias.</td></tr>
+</tbody>
+</table></div>
+<p>Use <strong>Declared</strong> for a reference found in configuration and <strong>Observed</strong> for evidence tied to a specific run or snapshot. Show an <strong>Unresolved</strong> reference without linking it to a guessed target. If the current declaration and a past observation disagree, show both with their provenance. Keep a known external address visible outside the selected scope. Build the consumer list by reversing the references found in scope. Mark incomplete scope and missing modules.</p>
+<p>State-sharing permissions grant possible access. A run trigger describes automation. Neither proves that a workspace consumes another workspace’s output. Keep those facts separate. A value shared through DNS or a parameter store needs its own evidence.</p>
+<h3 id="narrow-view">At 38 columns</h3>
+<p>At Terrafin’s minimum navigation size of 38 × 9, show the same neighbors in groups. Keep a row for any reference with an unknown target. Scroll the list and open details for the full address, declaration and evidence.</p>
+<div class="tabs">
+<div class="tabbar" role="tablist" aria-label="Narrow layouts">
+<button class="tab on" type="button" role="tab" aria-selected="true" data-p="nlinks">Workspace links</button>
+<button class="tab" type="button" role="tab" aria-selected="false" data-p="nres">Resources</button>
+<button class="tab" type="button" role="tab" aria-selected="false" data-p="nmissing">Missing input</button>
+</div>
+<div class="pane on" data-p="nlinks">
+<pre class="code"><code>terrafin                    web/dev
+Inputs · 2
+› network/stage            observed
+  shared/default           observed
+Consumers · 1
+  edge/dev                 declared
+
+Enter Focus   / Filter       ? Help
+GRAPH ▶ web/dev ▶ LINKS</code></pre>
+</div>
+<div class="pane" data-p="nres">
+<pre class="code"><code>terrafin                  shop/prod
+Needs · 2
+› network
+  identity.role
+Used by · 1
+  gateway
+
+Enter Focus   / Filter       ? Help
+GRAPH ▶ web.worker ▶ RESOURCES</code></pre>
+</div>
+<div class="pane" data-p="nmissing">
+<pre class="code"><code>terrafin                    web/dev
+Inputs · 2
+› network/?              unresolved
+  shared/default           declared
+Resolution
+  Missing var.network_lane
+
+Enter Focus   / Filter       ? Help
+GRAPH ▶ web/dev ▶ LINKS</code></pre>
+</div>
+</div>
+<p class="src"><a href="https://developer.hashicorp.com/terraform/language/state/remote-state-data">Remote state and tfe_outputs</a> · <a href="https://developer.hashicorp.com/terraform/language/backend/s3">S3 workspaces</a> · <a href="https://developer.hashicorp.com/terraform/cloud-docs/workspaces/state">State access</a> · <a href="https://developer.hashicorp.com/terraform/cloud-docs/workspaces/settings/run-triggers">Run triggers</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/terraform/target.go#L245-L273">Target keys</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/terraform/hosted.go#L214-L223">Hosted identity</a></p>
+</section>
+<section id="resources" class="lv2">
+<h2>Inside a workspace</h2>
+<p>The resource fixture used two nested local modules, a worker with <code>for_each</code>, conditional logging and a disconnected resource. A saved plan for <code>dev</code> added five instances. The <code>prod</code> plan added eight. The summary had six resource blocks and four edges in both workspaces, including the logging block disabled in <code>dev</code>.</p>
+<div class="tw"><table>
+<thead><tr><th>Terraform 1.16.3 input</th><th>dev nodes / edges</th><th>prod nodes / edges</th><th>Use in Terrafin</th></tr></thead>
+<tbody>
+<tr><td><code>graph</code></td><td>6 / 4</td><td>6 / 4</td><td>Default resource relationships. Keep disconnected nodes.</td></tr>
+<tr><td><code>graph -type=plan</code></td><td>18 / 23</td><td>18 / 23</td><td>Explain providers, variable references, expansion and evaluation.</td></tr>
+<tr><td><code>graph -type=plan-refresh-only</code></td><td>18 / 23</td><td>18 / 23</td><td>Advanced refresh diagnostics.</td></tr>
+<tr><td><code>graph -type=plan-destroy</code></td><td>0 / 0</td><td>0 / 0</td><td>Destroy diagnostics. The test started with empty state.</td></tr>
+<tr><td><code>graph -type=apply</code></td><td>18 / 23</td><td>18 / 23</td><td>With no plan supplied, this example omits the actual change instances.</td></tr>
+<tr><td><code>graph -plan=…</code></td><td>23 / 28</td><td>26 / 33</td><td>Implies <code>-type=apply</code> for this plan. Draw the graph without applying it. Keep indexed instance IDs.</td></tr>
+</tbody>
+</table></div>
+<p>Counts include internal nodes whenever Terraform emits them in DOT. The saved graphs had 23 and 26 nodes while only 5 and 8 changes were proposed. Read change actions from the matching plan. Never infer changes from node count or assume an unchanged resource will run.</p>
+<h3 id="direction">Give the arrows a meaning</h3>
+<p>Terraform emitted <code>gateway → worker</code> because the gateway depends on the worker. For the resource and workspace views, label the direction <strong>prerequisite → consumer</strong> and draw <code>worker → gateway</code>. Preserve the original edges in diagnostic output. Label a reverse path as a possible impact, with no promise of a change or a fixed execution order.</p>
+<p>Use <code>-type=plan -draw-cycles</code> on request after a cycle error. In a two-resource test, DOT marked both cycle edges in red and Mermaid emitted cycle annotations. Retain a textual cycle path for monochrome terminals.</p>
+<p class="src"><a href="https://developer.hashicorp.com/terraform/cli/commands/graph">Graph command</a> · <a href="https://github.com/hashicorp/terraform/blob/v1.16.3/internal/command/graph.go#L98-L163">Saved-plan handling</a> · <a href="https://developer.hashicorp.com/terraform/internals/graph">Graph internals</a> · <a href="https://developer.hashicorp.com/terraform/internals/json-format">JSON plan structure</a></p>
+</section>
+<section id="module-calls" class="lv2">
+<h2>Module calls and dependencies</h2>
+<p>Reuse the existing <code>Parent</code> address in Terrafin. A module inventory row groups source and version. A graph node identifies one project root and one full call path. When a row has multiple callers, show the caller list and let the operator select where to start.</p>
+<div class="tw"><table>
+<thead><tr><th>View</th><th>Question</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Calls</td><td>Where is this module declared?</td><td>Follow the <code>EXPLICIT</code> and <code>IMPLICIT</code> paths already present in the inventory. Include empty modules.</td></tr>
+<tr><td>Resource dependencies</td><td>Which other modules supply this module’s inputs?</td><td>Group resource edges by their module paths. Keep each original resource pair available for inspection.</td></tr>
+<tr><td>Consumers</td><td>Which projects and workspaces might be affected?</td><td>Use the scoped declaration inventory. A disabled conditional still counts as a potential consumer.</td></tr>
+</tbody>
+</table></div>
+<p>On Terraform 1.16.3, setting the deprecated <code>-module-depth</code> to 0, 1 or 2 preserved all six nodes, four edges and both module clusters in the summary. Use call paths to fold the graph locally. The inventory labels describe where a call was declared. Keep any <code>depends_on</code> information separate.</p>
+<p>A caller can pass a network into a child and use the child’s output in a gateway. Collapsing both root resources into one node produces arrows in both directions. Expand the underlying edges before reporting a Terraform cycle. Missing or stale packages keep the existing partial-scan warning.</p>
+<p class="src"><a href="https://github.com/hashicorp/terraform/blob/v1.16.3/internal/command/graph.go#L406-L436">Terraform graph flags</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/project/dependencies.go">Call discovery</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/adr/0017-transitive-dependencies.md">Module identity</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/tui/dependencies.go">Current grouping</a></p>
+</section>
+<section id="rendering" class="lv2">
+<h2>Terminal renderer comparison</h2>
+<p>Four local renderers received the same Terraform 1.16.3 summary. Two lost all six resource names. Replacing just the dotted node IDs with <code>n0</code> through <code>n5</code> restored the names in both. Removing just the subgraph frames did not help. The short-label test used simple IDs, flattened frames, unique labels and the same four directed edges. The table shows columns × rows at default spacing after trimming trailing blanks.</p>
+<div class="tw"><table>
+<thead><tr><th>Renderer</th><th>Raw summary</th><th>Names found</th><th>Short labels</th><th>Raw plan graph</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/coreequip/mermaidascii/tree/v0.3.1">mermaidascii · Go</a></td><td>18 × 15</td><td>0 of 6</td><td>69 × 15</td><td>313 × 35</td></tr>
+<tr><td><a href="https://github.com/AlexanderGrooff/mermaid-ascii/tree/17ba896e3b5b646680fce752a0adebde4d4fe3e6">mermaid-ascii · Go CLI</a></td><td>90 × 33</td><td>6 of 6</td><td>53 × 25</td><td>173 × 95</td></tr>
+<tr><td><a href="https://github.com/lukilabs/beautiful-mermaid">beautiful-mermaid · JS</a></td><td>22 × 17</td><td>0 of 6</td><td>53 × 35</td><td>166 × 95</td></tr>
+<tr><td><a href="https://github.com/kevinswiber/mmdflux">mmdflux · Rust</a></td><td>200 × 13</td><td>6 of 6</td><td>74 × 12</td><td>536 × 30</td></tr>
+</tbody>
+</table></div>
+<p>All four retained six short names with default spacing. A name check alone cannot establish that every edge is correct. The Go preview uses mermaidascii v0.3.1, which requires Go 1.26.5. Terrafin currently declares Go 1.26.0. The samples below are captured text. They use Terraform’s original <strong>depends on</strong> direction.</p>
+<div class="tabs">
+<div class="tabbar" role="tablist" aria-label="Captured renderer output">
+<button class="tab on" type="button" role="tab" aria-selected="true" data-p="core">Go · compact</button>
+<button class="tab" type="button" role="tab" aria-selected="false" data-p="flux">mmdflux · compact</button>
+<button class="tab" type="button" role="tab" aria-selected="false" data-p="raw">Go · raw input</button>
+<button class="tab" type="button" role="tab" aria-selected="false" data-p="normalized">Mermaid source</button>
+</div>
+<div class="pane on" data-p="core">
+<pre class="code"><code>┌────────┐  ┌───────┐  ┌──────────┐  ┌─────────────┐
+│isolated│  │gateway├─►│web.worker├─►│   network   │
+└────────┘  └───────┘  └─────┬────┘  └─────────────┘
+                ▲            │
+                │            │
+┌────────┐      │            │       ┌─────────────┐
+│  logs  ├──────┘            └──────►│identity.role│
+└────────┘                           └─────────────┘</code></pre>
+<p>52 × 8 cells. The Go renderer used two cells of spacing and zero box padding.</p>
+</div>
+<div class="pane" data-p="flux">
+<pre class="code"><code>                                                   ┌─────────┐
+ ┌──────┐       ┌─────────┐    ┌────────────┐─────►│ network │
+ │ logs │──────►│ gateway │───►│ web.worker │      └─────────┘
+ └──────┘       └─────────┘    └────────────┘─┐
+                                              │
+                                              │
+                                              └─►┌───────────────┐
+┌──────────┐                                     │ identity.role │
+│ isolated │                                     └───────────────┘
+└──────────┘</code></pre>
+<p>66 × 10 cells. The CLI used zero padding, rank spacing 20 and node spacing 15.</p>
+</div>
+<div class="pane" data-p="raw">
+<pre class="code"><code>┌────────────────┐
+│                │
+│ terraform_data │
+│                │
+└────────────────┘
+
+
+
+
+
+┌────────────────┐
+│                │
+│     module     │
+│                │
+└────────────────┘</code></pre>
+<p>Only two generic labels remained. A successful rendering call can still hide the dependency chain.</p>
+</div>
+<div class="pane" data-p="normalized">
+<pre class="code"><code>flowchart LR
+  n0["gateway"]
+  n1["isolated"]
+  n2["logs"]
+  n3["network"]
+  n4["web.worker"]
+  n5["identity.role"]
+  n0 --&gt; n4
+  n2 --&gt; n0
+  n4 --&gt; n3
+  n4 --&gt; n5</code></pre>
+<p>The display ID is local to this export. The application retains the full address and the declaring root.</p>
+</div>
+</div>
+<p>A larger fixture had 44 resources and 78 edges. Compact Go output required 35 × 178 cells. Limiting the same diagram to a service and seven direct neighbors still used 24 × 28 cells. Start with a focused neighborhood, fold repeated siblings and offer a scrollable list when the drawing cannot fit.</p>
+<p class="src"><a href="https://github.com/coreequip/mermaidascii/blob/v0.3.1/go.mod">Go version for mermaidascii</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/go.mod">Terrafin Go version</a> · <a href="https://github.com/coreequip/mermaidascii/blob/v0.3.1/README.md">Go renderer v0.3.1</a> · <a href="https://github.com/AlexanderGrooff/mermaid-ascii/blob/17ba896e3b5b646680fce752a0adebde4d4fe3e6/README.md">Go CLI 17ba896</a> · <a href="https://github.com/lukilabs/beautiful-mermaid/tree/65f4e0ab8c289e9691a9e5bc4f9eac7108cf449b">beautiful-mermaid 1.1.3</a> · <a href="https://docs.rs/mmdflux/2.6.1/mmdflux/">mmdflux 2.6.1</a></p>
+</section>
+<section id="implementation" class="lv2">
+<h2>How to build it</h2>
+<div class="tw"><table>
+<thead><tr><th>Approach</th><th>Strength</th><th>Cost and decision</th></tr></thead>
+<tbody>
+<tr><td>Terraform Mermaid → terminal</td><td>Fast route to a static diagram on recent Terraform.</td><td>Older CLIs lack the format. Escaping, grouping and long addresses vary by renderer. Offer a local export of the visible subgraph.</td></tr>
+<tr><td>Terraform DOT → Go → terminal cells</td><td>One input across the tested versions. Terrafin owns selection, folding, reverse links and keyboard navigation.</td><td>Build the focused layout and label rules. This is the recommended default.</td></tr>
+<tr><td>HCL and Terrafin’s inventory</td><td>The module tree and many cross-workspace references are available before a graph command.</td><td>Input expressions, conditional evaluation and missing packages limit certainty. Use this alongside DOT.</td></tr>
+<tr><td>Graphviz → local SVG</td><td>A full-page map is useful outside the terminal. The test SVG kept all six nodes and four edges.</td><td>Needs a local executable and a separate viewer. Keep optional for large exports.</td></tr>
+</tbody>
+</table></div>
+<h3 id="data-flow">Keep the evidence with each edge</h3>
+<ol>
+<li>Resolve the exact project, backend and full workspace identity. Use the calling terminal’s Terraform executable, project directory, workspace and supported variable flags. Request the graph only on explicit selection.</li>
+<li>Parse DOT in Go. Preserve quoted node IDs, isolated vertices, edge-only vertices, instance keys and subgraphs. A display label can repeat. Detailed Mermaid IDs changed between repeated runs in the test.</li>
+<li>Maintain separate relations for module calls, resource dependencies and workspace reads. Index incoming and outgoing neighbors. Retain the original path when hiding provider, expansion or close nodes. Keep the raw diagnostic view available.</li>
+<li>Draw a focused set of rows with Terrafin’s existing <code>tcell</code> renderer. At 80 × 24, show one hop and fold siblings to keep the selection and details visible. Keep full addresses in details. Use a small, bounded Mermaid conversion only after assigning safe IDs and escaping labels. Hide or redact private identifiers in exports by default.</li>
+</ol>
+<div class="callout warn"><strong>Opening a graph can read the backend</strong><div>A loopback HTTP backend recorded two state GET requests for each of the default, plan and saved-plan graph commands on Terraform 1.16.3. No lock request appeared for those graph calls. A control plan used LOCK and UNLOCK. A separate explicit local backend rejected a graph after initialization with the backend disabled. Treat resource views as cancellable operations and keep list navigation free of automatic graph requests.</div></div>
+<div class="callout warn"><strong>A saved plan can contain secrets</strong><div>The JSON for the cross-workspace test contained a synthetic sensitive output that the consuming resource never used. Inspect a valid review through the existing daemon checks. Extract only required identifiers and actions in memory. Do not persist raw JSON, pass plan paths from the UI, send diagrams to external services, renew deadlines or grant approval.</div></div>
+<p class="src"><a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/terraform/runner.go#L103-L191">Terrafin execution context</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/adr/0013-recover-saved-plans.md">Review lifetime</a> · <a href="https://github.com/hashicorp/terraform/blob/v1.16.3/internal/backend/local/backend_local.go#L31-L76">Terraform backend reads</a> · <a href="https://developer.hashicorp.com/terraform/cli/commands/show">Sensitive output</a> · <a href="https://graphviz.org/docs/outputs/svg/">Graphviz SVG</a></p>
+</section>
+<section id="evidence" class="lv2">
+<h2>Compatibility and test limits</h2>
+<p>Terraform 1.16 introduced <code>terraform graph -format=mermaid</code>. Add <code>-type=plan</code> for a detailed operation graph. This option changes which nodes Terraform includes. The format controls the output syntax.</p>
+<p>Eight Terraform executables on macOS arm64 ran against the same local fixture. Each accepted plain <code>terraform graph</code> and a saved plan created by that version. Detect the flags in the selected executable’s help. Omitting <code>-format</code> produces DOT even on the older versions tested.</p>
+<div class="tw"><table>
+<thead><tr><th>Terraform versions tested</th><th>Graph with a variable file</th><th>Mermaid output</th><th>Summary nodes / edges</th></tr></thead>
+<tbody>
+<tr><td>1.9.8, 1.12.2, 1.13.3, 1.14.3</td><td>Flag absent in help</td><td>Rejected</td><td>6 / 4</td></tr>
+<tr><td>1.15.6</td><td>Accepted</td><td>Rejected</td><td>6 / 4</td></tr>
+<tr><td>1.16.3, 1.16.5, 1.17.2</td><td>Accepted</td><td>Accepted</td><td>6 / 4</td></tr>
+</tbody>
+</table></div>
+<p>With an older CLI, mark any input file that the graph cannot honor. A saved plan for that workspace can provide instance detail. Never change the project’s Terraform version to obtain an output format.</p>
+<p>A small Go probe parsed 54 DOT files (48 resource cases, four workspace reference cases and two cycle cases) with <code>gonum/graph/formats/dot</code> v0.18.0. It compared node IDs and directed edge pairs after sorting. Tests used built-in <code>terraform_data</code>, local modules, synthetic local states and a loopback HTTP backend. No infrastructure was applied. No production provider, credential helper or hosted execution endpoint was exercised.</p>
+<div class="callout"><strong>Outside this test</strong><div>S3 and HCP Terraform / TFE identity rules come from documentation and Terrafin’s existing target code. Test real identity matching with isolated fixtures before enabling those edges. The graph experiments do not extend Terrafin’s supported runner versions or backend modes.</div></div>
+<p class="src"><a href="https://github.com/hashicorp/terraform/releases/tag/v1.16.0">Terraform 1.16 release notes</a> · <a href="https://pkg.go.dev/gonum.org/v1/gonum@v0.18.0/graph/formats/dot">Go DOT parser</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/adr/0001-local-execution.md">Local execution</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/internal/terraform/process.go">Per-project CLI</a></p>
+</section>
+<section id="next" class="lv2">
+<h2>Suggested first release</h2>
+<p>This is a proposal. The current binary has no <code>:graph</code> command. Ship the two workspace questions together, with a module entry point that uses the same navigation.</p>
+<div class="tw"><table>
+<thead><tr><th>Entry point</th><th>First screen</th><th>Next action</th></tr></thead>
+<tbody>
+<tr><td>Workspaces · <code>:graph links</code></td><td>Known inputs and consumers in the loaded scope.</td><td>Focus a connection for its declaration, match and evidence.</td></tr>
+<tr><td>Workspaces · <code>:graph resources</code></td><td>Pick a module or resource and show its direct neighbors.</td><td>Focus a neighbor or expand a grouped module.</td></tr>
+<tr><td>Modules · <code>:graph</code></td><td>Call sites for the selected source and version.</td><td>Select a root and path, then open a workspace.</td></tr>
+<tr><td>Runs · <code>:graph plan</code></td><td>A later extension for an existing valid review.</td><td>Expand changes by instance without approving the plan.</td></tr>
+</tbody>
+</table></div>
+<p>In Workspaces, bare <code>:graph</code> offers Links and Resources side by side. Use <code>j/k</code> to move, <code>Enter</code> to focus, <code>h/l</code> to fold or expand and <code>Esc</code> to return. Keep <code>g</code> for the first row, <code>/</code> for literal filtering and shifted letters for sorting. The first version should never schedule dependent applies.</p>
+<p class="src"><a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/tui.md">Existing keyboard conventions</a> · <a href="https://github.com/tedilabs/terrafin/blob/d11c234a9dd3bf58784d8a1f3e4361ed5e96ecbe/docs/architecture.md">Shared Runs</a></p>
+</section>
+</main>
+</div>
+
+<script>
+(function(){
+  var SWITCH_KEY = 'html-report-switch:' + location.pathname;
+  function load(){ try { return localStorage.getItem(SWITCH_KEY); } catch (_) { return null; } }
+  function store(v){ try { localStorage.setItem(SWITCH_KEY, v); } catch (_) {} }
+  function all(sel, root){ return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function anchor(h, id){
+    if (h.querySelector('a.anchor')) return;
+    var a = document.createElement('a');
+    a.className = 'anchor'; a.href = '#' + id;
+    while (h.firstChild) a.appendChild(h.firstChild);
+    h.appendChild(a);
+  }
+
+  var toc = document.querySelector('nav.toc');
+  var items = [];
+  all('main section.lv2[id]').forEach(function(s){
+    var h = s.querySelector('h2');
+    if (!h) return;
+    anchor(h, s.id);
+    var a = document.createElement('a');
+    a.href = '#' + s.id;
+    a.textContent = h.textContent.replace(/\s+/g, ' ').trim();
+    if (toc) toc.appendChild(a);
+    items.push({sec: s, link: a});
+  });
+  all('main h3[id]').forEach(function(h){ anchor(h, h.id); });
+
+  function spy(){
+    var cur = 0;
+    items.forEach(function(it, i){ if (it.sec.getBoundingClientRect().top < 120) cur = i; });
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) cur = items.length - 1;
+    items.forEach(function(it, i){ it.link.classList.toggle('on', i === cur); });
+  }
+  window.addEventListener('scroll', spy, {passive: true});
+  spy();
+
+  var globalKeys = all('.switch button[data-p]').map(function(b){ return b.getAttribute('data-p'); });
+  function select(tabs, p){
+    if (!all('.pane', tabs).some(function(x){ return x.getAttribute('data-p') === p; })) return;
+    all('.tab', tabs).forEach(function(b){
+      var on = b.getAttribute('data-p') === p;
+      b.classList.toggle('on', on); b.setAttribute('aria-selected', on);
+    });
+    all('.pane', tabs).forEach(function(x){ x.classList.toggle('on', x.getAttribute('data-p') === p); });
+  }
+  function selectAll(p){
+    all('.switch button').forEach(function(b){ b.setAttribute('aria-pressed', b.getAttribute('data-p') === p); });
+    all('.tabs').forEach(function(t){ select(t, p); });
+  }
+  document.addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('.tabs .tab, .switch button');
+    if (!b) return;
+    var y = b.getBoundingClientRect().top;
+    var p = b.getAttribute('data-p');
+    if (globalKeys.indexOf(p) >= 0) { store(p); selectAll(p); }
+    else select(b.closest('.tabs'), p);
+    window.scrollBy(0, b.getBoundingClientRect().top - y);
+  });
+
+  all('.tabs').forEach(function(t){
+    all('.tab', t).forEach(function(b){
+      all('.pane', t).forEach(function(x){
+        if (x.getAttribute('data-p') === b.getAttribute('data-p')) x.setAttribute('data-label', b.textContent.trim());
+      });
+    });
+  });
+  if (globalKeys.length) selectAll(globalKeys.indexOf(load()) >= 0 ? load() : globalKeys[0]);
+})();
+</script>
+
+<script type="module">
+const blocks = [...document.querySelectorAll('pre.mermaid')];
+if (blocks.length) {
+
+  const fonts = document.fonts?.load('16px "IBM Plex Sans KR"', blocks.map(b => b.textContent).join(''))
+    .then(() => document.fonts.ready).catch(() => {});
+  const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs');
+
+  mermaid.initialize({ startOnLoad: false, theme: 'neutral', securityLevel: 'strict', fontFamily: '"IBM Plex Sans KR", sans-serif' });
+  await Promise.race([fonts, new Promise(r => setTimeout(r, 3000))]);
+  let i = 0;
+  for (const el of blocks) {
+    const id = 'html-report-mmd-' + (i++);
+    try {
+      const { svg } = await mermaid.render(id, el.textContent);
+      const host = document.createElement('div');
+      host.className = 'mmd';
+      if (el.id) host.id = el.id;
+      host.innerHTML = svg;
+      el.replaceWith(host);
+    } catch {
+      document.getElementById(id)?.remove();
+      document.getElementById('d' + id)?.remove();
+    }
+  }
+}
+</script>
+</body>
+</html>

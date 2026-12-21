@@ -169,6 +169,23 @@ Report missing packages and stale installations while preserving readable
 branches. [ADR 0017](adr/0017-transitive-dependencies.md) defines the traversal
 and the limits of a static inventory.
 
+## Graph proposal
+
+The proposed `:graph` command would give **Workspace links** and
+**Resources** equal prominence. Links would show which workspaces supply
+state and which callers in the loaded scope read it. Keep declarations,
+observations and unresolved targets distinct. Resources would use the
+selected project's `terraform graph` output to show a resource's immediate
+prerequisites and consumers. Label the summary as configuration, since a
+block can produce zero or many instances in a given workspace.
+
+From Modules, start at a specific project and call path. Keep the call
+tree separate from resource dependencies. The proposed terminal view uses
+Go to read DOT and draw selectable neighbors. Mermaid can export the
+visible selection. Open the [graph research and mockups](graph-options.html)
+locally in a browser to compare the layouts, renderers and CLI versions.
+These commands are still under consideration.
+
 ## Configuration
 
 **Explicit flags override environment variables, which override YAML and
