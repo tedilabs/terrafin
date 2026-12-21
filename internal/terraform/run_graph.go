@@ -34,11 +34,14 @@ func BlockAddress(address string) string {
 }
 
 // Only the runner that produced the plan can project it. Reading the plan
-// file needs no graph command against the production backend. This optional
-// summary must not turn a valid plan into a failure.
+// file needs no graph command against the production backend. A replacement
+// review needs the projected actions even when the graph is never opened.
 func (r Runner) runGraph(ctx context.Context, v *Review, file string) *RunGraph {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
+	if v.Job.Action != Replace {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+	}
 	data, err := r.capture(ctx, v.work, v.Job.Target.Workspace, "show", "-json", file)
 	if err != nil {
 		return nil

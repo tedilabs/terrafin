@@ -393,7 +393,9 @@ in the demo or when key access fails. For permanent loss or rotation, see
 
 For a one-time replacement, prefer `e`. Terraform plans the entire workspace
 with `-replace`. Review **Additional changes** carefully. Applying also
-executes unrelated changes in the saved plan.
+executes unrelated changes in the saved plan. Terrafin blocks approval if
+any requested address lacks a verified replacement. For a pending address
+move, review the move first, then reload State and select the new address.
 
 [Terraform deprecates manual taint](https://developer.hashicorp.com/terraform/cli/commands/taint).
 Taint and [untaint](https://developer.hashicorp.com/terraform/cli/commands/untaint)

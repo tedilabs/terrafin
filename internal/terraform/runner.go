@@ -44,19 +44,34 @@ func (j Job) Targeted() bool {
 	return len(j.Addresses) > 0 && (j.Action == Plan || j.Action == Destroy)
 }
 
-// Both -target and -replace can include other objects. Keep the complete
-// Terraform plan even when its optional JSON projection is unavailable.
-func (v *Review) addSelectionSummary(graph *RunGraph) {
+// A moved address can make Terraform ignore -replace while still planning
+// unrelated work. Require evidence for every requested replacement.
+func (v *Review) checkSelection(graph *RunGraph) error {
+	if len(v.Job.Addresses) == 0 {
+		return nil
+	}
+	if graph == nil && v.Job.Action == Replace {
+		return errors.New("cannot verify replacements in the saved plan. Plan again")
+	}
 	summary := "Additional changes unavailable. Check the complete plan below."
 	if graph != nil {
 		selected := make(map[string]bool, len(v.Job.Addresses))
 		for _, addr := range v.Job.Addresses {
-			selected[addr] = true
+			selected[addr] = false
 		}
 		var extra []string
 		for _, change := range graph.Changes {
-			if !selected[change.Address] {
+			if _, requested := selected[change.Address]; !requested {
 				extra = append(extra, "  "+change.Action+"  "+change.Address)
+			} else if change.Action == "delete/create" || change.Action == "create/delete" {
+				selected[change.Address] = true
+			}
+		}
+		if v.Job.Action == Replace {
+			for _, addr := range v.Job.Addresses {
+				if !selected[addr] {
+					return fmt.Errorf("no replacement for %s. Check moves and reload State", addr)
+				}
 			}
 		}
 		summary = fmt.Sprintf("Additional changes (%d) outside your selection", len(extra))
@@ -70,6 +85,7 @@ func (v *Review) addSelectionSummary(graph *RunGraph) {
 		summary += "\nRun a full plan afterwards to check for omitted changes."
 	}
 	v.Body = text(summary) + "\n\n" + v.Body
+	return nil
 }
 
 type Counts struct{ Add, Change, Remove, Import, Forget int }
@@ -263,6 +279,9 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		return result, err
 	}
 	if code == 0 {
+		if j.Action == Replace {
+			return result, errors.New("no replacement planned. Reload State and select again")
+		}
 		result.Clean = true
 		return result, nil
 	}
@@ -278,8 +297,8 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		return result, err
 	}
 	result.RunGraph = r.runGraph(ctx, v, file)
-	if len(j.Addresses) > 0 {
-		v.addSelectionSummary(result.RunGraph)
+	if err = v.checkSelection(result.RunGraph); err != nil {
+		return result, err
 	}
 	v.Expires = time.Now().Add(time.Hour)
 	result.Review = v
