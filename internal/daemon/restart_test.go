@@ -228,7 +228,13 @@ echo done > "$HOME/finished"
 	call(t, a, Request{Op: Approve, Approval: approval})
 	writes := filepath.Join(home, "writes")
 	until(t, func() bool { _, e := os.Stat(writes); return e == nil })
-	if err = cmd.Process.Kill(); err != nil {
+	status, err := a.RestartStatus(t.Context())
+	if err != nil || a.peer != cmd.Process.Pid || status.Saved != 1 || len(status.Blocking) != 2 ||
+		status.Blocking[0].ID != 4 || status.Blocking[0].Status != core.Running ||
+		status.Blocking[1].ID != 5 || status.Blocking[1].Status != core.Queued {
+		t.Fatal("incorrect force targets", status, err)
+	}
+	if err = a.ForceStop(t.Context(), status); err != nil {
 		t.Fatal(err)
 	}
 	if cmd.Wait() == nil {

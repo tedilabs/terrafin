@@ -70,6 +70,13 @@ nor add entries to the run journal or periodic snapshots.
    Other clients, active tasks and in-memory previews still delay the exit.
    Keep the ownership lock through the final inventory and history writes.
 
+An upgrading terminal reads the committed journal in read-only mode once
+a second. This keeps the list of blocking runs current without attaching
+another client or resetting a legacy idle timer. A [forced restart](adr/0014-forced-restarts.md)
+checks the original socket and its kernel-reported peer, rechecks the
+displayed work and waits for the ownership lock before normal startup.
+An abandoned socket can remain after abrupt exit.
+
 Under the scheduler lock, retry submission checks for an active attempt,
 pending review or unresolved write descended from the requested run. A
 second terminal receives the existing run ID. A retry of an apply always

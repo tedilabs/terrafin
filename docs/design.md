@@ -38,6 +38,9 @@ Before scanning, offer to [restart an older daemon](tui.md#restart-an-older-daem
 Keep the current daemon by default. After a restart, use the original
 invocation's scope, settings and credentials. Preserve [saved plans](adr/0013-recover-saved-plans.md)
 across compatible restarts and require a fresh inspection before approval.
+Show the active blockers and a separate count of saved plans. Offer a
+[confirmed force restart](adr/0014-forced-restarts.md) both before and
+during the wait. Never force an exit based on elapsed time.
 
 Live jobs, reviews and unresolved writes take precedence over the usual
 initial view. A resume request cannot include `--all`. During discovery

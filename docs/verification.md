@@ -56,7 +56,7 @@ Run the [upgrade](adr/0012-daemon-upgrades.md) checks with a local Terraform
 CLI and disposable homes.
 
 ```sh
-go test -race -count=1 -run 'Test(OlderDaemon|Upgrade|RejectUntrusted|DaemonLoss|Reopen|RecoverOnly)' ./internal/...
+go test -race -count=1 -run 'Test(OlderDaemon|Upgrade|RejectUntrusted|DaemonLoss|Reopen|RecoverOnly|ForceStop|ReadRestart)' ./internal/...
 ```
 
 The tests cover version ordering, confirmation keys, an older client, a
@@ -72,6 +72,10 @@ On 2026-12-21, isolated tmux checks on macOS also covered these cases.
 | Request an upgrade from six terminals while a seventh is attached | All six connected to the same replacement after the seventh detached. The starting terminal's configured limit took effect. |
 | Request restart during one local apply with three queued | All four applies succeeded exactly once. The new daemon reopened eight runs and 68 events. Each workspace contained its own expected value. |
 | Give the later development build a lower lexical hash | The later client offered an upgrade. Older and equal clients opened Runs without a prompt. |
+| Watch a legacy daemon with no blockers | Read-only polling allowed the original daemon to exit about 31 seconds after the last terminal detached. |
+| Inspect nine legacy reviews at 38 × 9 | The popup paged through blockers. Escape backed out of force confirmation. A typed force restart expired legacy reviews and retained their run histories. |
+| Inspect a queued batch while typing a force confirmation | The popup listed one running and three queued applies. A change cleared the confirmation. Graceful restart allowed four local applies to complete exactly once. |
+| Replace a compatible daemon twice | Four saved plans remained in review after a graceful restart followed by a forced restart. The selected plan opened with its original deadline. |
 
 ### Workspace init concurrency
 

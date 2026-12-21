@@ -3,6 +3,7 @@
 2026-12-21 · Accepted · [Index](README.md) · [Terminal guide](../tui.md#restart-an-older-daemon)
 
 > [ADR 0013](0013-recover-saved-plans.md) allows a confirmed restart to hand off saved plans.
+> [ADR 0014](0014-forced-restarts.md) adds an explicit force option to the startup and waiting screens.
 
 ## Context
 

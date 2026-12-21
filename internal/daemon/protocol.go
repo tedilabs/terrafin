@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/rpc"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -64,9 +65,11 @@ type Response struct {
 }
 
 type Client struct {
-	rpc   *rpc.Client
-	Build Build
-	path  string
+	rpc       *rpc.Client
+	Build     Build
+	dir, path string
+	endpoint  os.FileInfo
+	peer      int
 }
 
 func (c *Client) Call(r Request) (Response, error) {

@@ -163,22 +163,50 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, nerdFon
 	}
 	// Decide before Start so no discovery, polling or submissions are in
 	// flight when the startup connection is handed to Shutdown.
-	var stopped <-chan error
+	var stopped <-chan struct{}
 	if client.Build.OlderThan(build) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		m.upgrade = &upgrade{version: client.Build.Version, reconnect: cancel, choose: func(restart bool) {
+		old := client
+		// A force confirmation can complete while a graceful wait is active.
+		done := make(chan struct{}, 2)
+		stopped = done
+		u := &upgrade{version: old.Build.Version, reconnect: cancel}
+		m.upgrade = u
+		go u.watch(ctx, old, answers)
+		u.choose = func(restart bool) {
 			if !restart {
+				cancel()
 				m.upgrade = nil
 				m.begin(start)
 				return
 			}
-			old := client
 			client = nil
-			done := make(chan error, 1)
-			stopped = done
-			go func() { done <- old.Shutdown(ctx) }()
-		}}
+			go func() {
+				if err := old.Shutdown(ctx); err != nil && ctx.Err() == nil {
+					select {
+					case answers <- func() { u.problem = "Restart failed. Reconnect or force." }:
+					case <-ctx.Done():
+					}
+					// Keep Esc and Force available after an RPC timeout.
+					<-ctx.Done()
+				}
+				done <- struct{}{}
+			}()
+		}
+		u.force = func(expected core.RestartStatus) {
+			go func() {
+				err := old.ForceStop(ctx, expected)
+				if err == nil {
+					done <- struct{}{}
+					return
+				}
+				select {
+				case answers <- func() { u.forcing, u.problem = false, err.Error() }:
+				case <-ctx.Done():
+				}
+			}()
+		}
 	} else {
 		m.begin(start)
 	}
@@ -209,10 +237,12 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, nerdFon
 			}
 		case answer := <-answers:
 			answer()
-		case err := <-stopped:
+		case <-stopped:
+			m.upgrade.reconnect()
 			stopped = nil
-			if err != nil && !errors.Is(err, context.Canceled) {
-				return fmt.Errorf("waiting for the daemon to exit: %w", err)
+			if client != nil {
+				_ = client.Close()
+				client = nil
 			}
 			client, err = dial()
 			if err != nil {
