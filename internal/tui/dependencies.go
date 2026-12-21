@@ -426,7 +426,7 @@ func (m *model) dependencyKey(ch rune) bool {
 	case ch == '!' && len(page.issues) > 0:
 		message := strings.Join(page.issues, "\n\n")
 		if !page.directOnly {
-			message += "\n\nCheck the source and installation. Use i in Projects to install missing packages in .terraform, then Ctrl+R to rescan."
+			message += "\n\nCheck the source and installation. Use " + m.keybindings[projects].Label("i") + " in Projects to install missing packages in .terraform, then Ctrl+R to rescan."
 		}
 		m.message("Incomplete "+dependencyName(m.view)+" scan", message)
 		return true

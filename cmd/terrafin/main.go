@@ -69,5 +69,5 @@ func run(args []string) error {
 	dial := func() (*daemon.Client, error) {
 		return daemon.Dial(ctx, home, os.Environ(), o.Settings)
 	}
-	return tui.Run(dial, start, build, o.NerdFont)
+	return tui.Run(dial, start, build, o)
 }

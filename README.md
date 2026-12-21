@@ -87,8 +87,10 @@ Press `?` for the focused pane's keys or `:` for commands.
 
 ## Configuration
 
-For each setting, command-line flags take precedence over environment
-variables, followed by `~/.config/terrafin/config.yaml` and the defaults below.
+For the settings below, flags take precedence over environment variables,
+then `~/.config/terrafin/config.yaml`, then defaults. The optional
+[`keybindings` mapping](docs/tui.md#customize-shortcuts) is file-only and
+applies when you next open a terminal.
 
 ```yaml
 max-parallel: 10

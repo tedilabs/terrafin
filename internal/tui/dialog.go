@@ -82,7 +82,7 @@ func (m *model) closeDialog() {
 	p := m.dialog
 	m.dialog = p.parent
 	if p.pending != 0 && m.now.Before(p.deadline) {
-		m.notice(fmt.Sprintf("#%d pending · Enter Inspect · c Discard", p.pending))
+		m.notice(fmt.Sprintf("#%d pending · Enter Inspect · %s Discard", p.pending, m.keybindings[runs].Label("c")))
 	}
 }
 

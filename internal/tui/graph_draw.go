@@ -310,7 +310,7 @@ func (p *graphPage) drawGraphDetails(c canvas, y, h int, full bool) {
 		c.put(14, y+i+1, c.w-17, s[11:], base)
 	}
 	if len(lines) > h-2 {
-		hint := " i All details "
+		hint := " " + c.bindings.Label("i") + " All details "
 		if full {
 			hint = fmt.Sprintf(" %d–%d / %d ", offset+1, offset+h-2, len(lines))
 		}

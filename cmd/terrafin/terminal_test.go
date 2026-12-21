@@ -252,6 +252,23 @@ module "worker" {
 		}
 	}
 	detach()
+	// The new terminal can use its own bindings against the running daemon.
+	dirConfig := filepath.Join(home, ".config", "terrafin")
+	if err := os.MkdirAll(dirConfig, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirConfig, "config.yaml"), []byte(`keybindings:
+  plan: Ctrl+P
+  apply: y
+  state: n
+  targets: F5
+  taint: z
+  untaint: Ctrl+T
+  filter-review: e
+  sort-status: Shift+B
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	must("new-session", "-d", "-s", "ui", "-x", "118", "-y", "29", "-c", home, bin, "--resume")
 	show("", "apply #2")
 	show("", "[5 OPEN]")
@@ -263,8 +280,8 @@ module "worker" {
 	show("v", "[5 OPEN]")
 	show("3 / Succeeded Enter", "/Succeeded")
 	show("Escape", "Applying the reviewed plan")
-	show("Escape", "8 Reviews (2)")
-	show("8", "[8 REVIEW]")
+	show("Escape", "e Reviews (2)")
+	show("e", "[e REVIEW]")
 	show("", "2 Runs · 2")
 	show("c", "Discard review")
 	show("Tab Enter", "2 Runs · 1")
@@ -283,7 +300,7 @@ module "worker" {
 	show("t", "Timeline · G4")
 	show("?", "Next failure in the current group")
 	show("", "Shift+G")
-	show("", "Shift+S")
+	show("", "Shift+B")
 	show("Escape", "Timeline · G4")
 	show("[", "Timeline · G1")
 	show("]", "apply #2")
@@ -294,14 +311,14 @@ module "worker" {
 	show("", "1 managed")
 	show("C-w", "cached")
 	show("1", "Esc List")
-	show("", "p Plan")
-	show("s", "terraform_data.replica")
+	show("", "Ctrl+P Plan")
+	show("n", "terraform_data.replica")
 	show("", "memory only")
-	show("t", "Type taint api/dev")
-	show("taint Space api/dev Tab Enter", "u Untaint")
+	show("z", "Type taint api/dev")
+	show("taint Space api/dev Tab Enter", "Ctrl+T Untaint")
 	show("", "tainted")
-	show("u", "Type untaint api/dev")
-	show("untaint Space api/dev Tab Enter", "t Taint")
+	show("C-t", "Type untaint api/dev")
+	show("untaint Space api/dev Tab Enter", "z Taint")
 	state, err = os.ReadFile(filepath.Join(root, "terraform.tfstate.d/dev/terraform.tfstate"))
 	if err != nil || bytes.Contains(state, []byte("tainted")) || !bytes.Contains(state, []byte("west")) {
 		t.Fatal("untaint did not restore the managed instance", err)
@@ -320,7 +337,7 @@ module "worker" {
 	}
 
 	show("C-l", "Workspace  /  dev")
-	show("b", "Targets  /  State")
+	show("F5", "Targets  /  State")
 	show("Space d", "1 target · 1 new")
 	show("Tab Enter", "Enter Inspect")
 	show("Enter", "Additional changes (0)")
@@ -330,9 +347,9 @@ module "worker" {
 	show("Enter", "Succeeded")
 	write("api/dev.tfvars", []byte("zones = [\"east\", \"west\"]\n"))
 	show("C-l", "Workspace  /  dev")
-	show("p", "1 review")
-	show("b", "Targets  /  Plan #")
-	show("/ east Enter Space a", "1 target · 1 new")
+	show("C-p", "1 review")
+	show("F5", "Targets  /  Plan #")
+	show("/ east Enter Space y", "1 target · 1 new")
 	show("Tab Enter", "Enter Inspect")
 	show("Enter", "Additional changes (0)")
 	show("Space Tab", "Targets  1 instance")

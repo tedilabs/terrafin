@@ -12,6 +12,11 @@ func (m *model) key(e *tcell.EventKey) {
 	if !key.Allowed(e) || m.paste && k != tcell.KeyRune {
 		return
 	}
+	e = m.mappedEvent(e)
+	if e == nil {
+		return
+	}
+	k = e.Key()
 	if m.w < 38 || m.h < 9 {
 		if m.paste || m.input != nil && k == tcell.KeyRune {
 			return

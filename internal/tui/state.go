@@ -43,7 +43,7 @@ func (m *model) stateAction(key string) bool {
 			return false
 		}
 		if m.state.stale {
-			m.notice("State changed · s to reload")
+			m.notice("State changed · " + m.keybindings[stateView].Label("s") + " to reload")
 			return true
 		}
 		rows := m.selection()
