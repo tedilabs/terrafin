@@ -70,6 +70,14 @@ type Origin struct {
 
 func (r Run) Open() bool { return r.Archived.IsZero() }
 
+func (r Run) HasRunGraph() bool {
+	switch r.Action {
+	case tf.Plan, tf.Destroy, tf.Refresh, tf.Replace, tf.Apply:
+		return true
+	}
+	return false
+}
+
 // A stale client can act between the archive deadline and the next tick.
 func (r *Run) actionable(now time.Time) bool {
 	if r == nil || !r.Open() {
@@ -186,4 +194,6 @@ type Event struct {
 	Run      int
 	Time     time.Time
 	Line     string
+	Resource *tf.ResourceEvent
+	graph    *tf.RunGraph
 }

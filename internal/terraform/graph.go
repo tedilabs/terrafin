@@ -117,6 +117,12 @@ func dependencyGraph(raw []byte, changes map[string]string) (Graph, error) {
 	for _, id := range slices.Sorted(maps.Keys(nodes)) {
 		g.Nodes = append(g.Nodes, GraphNode{ID: id, Label: id, Kind: nodes[id]})
 	}
+	g.Edges = projectedEdges(deps, visible)
+	return g, nil
+}
+
+func projectedEdges(deps map[string][]string, visible map[string]string) []GraphEdge {
+	var result []GraphEdge
 	edges := map[GraphEdge]bool{}
 	for _, start := range slices.Sorted(maps.Keys(visible)) {
 		seen := map[string]bool{}
@@ -131,7 +137,7 @@ func dependencyGraph(raw []byte, changes map[string]string) (Graph, error) {
 			if addr := visible[id]; addr != "" {
 				e := GraphEdge{From: addr, To: visible[start]}
 				if e.From != e.To && !edges[e] {
-					g.Edges = append(g.Edges, e)
+					result = append(result, e)
 					edges[e] = true
 				}
 				continue
@@ -139,5 +145,5 @@ func dependencyGraph(raw []byte, changes map[string]string) (Graph, error) {
 			stack = append(stack, deps[id]...)
 		}
 	}
-	return g, nil
+	return result
 }

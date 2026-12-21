@@ -54,7 +54,7 @@ CREATE TABLE runs (
 );
 CREATE TABLE events (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, run INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
- stamp INTEGER NOT NULL, line TEXT NOT NULL
+ stamp INTEGER NOT NULL, line TEXT NOT NULL, resource BLOB
 );
 CREATE INDEX by_run ON events(run,seq);
 PRAGMA user_version=2;
@@ -104,7 +104,19 @@ func openHistory(dir string, delay time.Duration) (*history, error) {
 			_, err = db.Exec("BEGIN;" + schema + "COMMIT;")
 		case 1:
 			err = h.migrate(dir, delay)
+		case 2:
+			// Nullable metadata keeps earlier v2 log writers compatible.
+			var present bool
+			err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('events') WHERE name='resource')").Scan(&present)
+			if err == nil && !present {
+				_, err = db.Exec("ALTER TABLE events ADD COLUMN resource BLOB")
+			}
 		}
+	}
+	if err == nil {
+		_, err = db.Exec(`CREATE TABLE IF NOT EXISTS run_graphs (
+ run INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE, data BLOB NOT NULL
+)`)
 	}
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
@@ -137,6 +149,12 @@ func (h *history) save(runs []Run, events ...Event) error {
 		if err = saveRun(tx, r); err != nil {
 			return err
 		}
+		if r.Status == Queued && r.Commit && r.Action == tf.Apply {
+			// A retained apply must still make sense after its plan is pruned.
+			if _, err = tx.Exec("INSERT OR IGNORE INTO run_graphs(run,data) SELECT ?,data FROM run_graphs WHERE run=?", r.ID, r.Parent); err != nil {
+				return err
+			}
+		}
 	}
 	for _, e := range events {
 		if err = insertEvent(tx, e); err != nil {
@@ -157,12 +175,42 @@ func insertEvent(db execer, e Event) error {
 		}
 		return c
 	}, e.Line)
-	_, err := db.Exec(`INSERT INTO events(run,stamp,line) VALUES(?,?,?)`, e.Run, e.Time.UnixNano(), line)
+	if e.graph != nil {
+		data, err := json.Marshal(e.graph)
+		if err != nil {
+			return err
+		}
+		if _, err = db.Exec("INSERT INTO run_graphs(run,data) VALUES(?,?)", e.Run, data); err != nil {
+			return err
+		}
+	}
+	var resource []byte
+	var err error
+	if e.Resource != nil {
+		resource, err = json.Marshal(e.Resource)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = db.Exec(`INSERT INTO events(run,stamp,line,resource) VALUES(?,?,?,?)`, e.Run, e.Time.UnixNano(), line, resource)
 	return err
 }
 
+func (h *history) runGraph(id int) (tf.RunGraph, error) {
+	var g tf.RunGraph
+	var data []byte
+	err := h.QueryRow("SELECT data FROM run_graphs WHERE run=?", id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return g, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &g)
+	}
+	return g, err
+}
+
 func (h *history) events(run int, after int64) ([]Event, error) {
-	rows, err := h.Query(`SELECT seq,stamp,line FROM events WHERE run=? AND seq>? ORDER BY seq LIMIT 500`, run, after)
+	rows, err := h.Query(`SELECT seq,stamp,line,resource FROM events WHERE run=? AND seq>? ORDER BY seq LIMIT 500`, run, after)
 	if err != nil {
 		return nil, err
 	}
@@ -171,8 +219,14 @@ func (h *history) events(run int, after int64) ([]Event, error) {
 	for rows.Next() {
 		e := Event{Run: run}
 		var stamp int64
-		if err = rows.Scan(&e.Sequence, &stamp, &e.Line); err != nil {
+		var data []byte
+		if err = rows.Scan(&e.Sequence, &stamp, &e.Line, &data); err != nil {
 			return nil, err
+		}
+		if len(data) > 0 {
+			if err = json.Unmarshal(data, &e.Resource); err != nil {
+				return nil, err
+			}
 		}
 		e.Time = time.Unix(0, stamp)
 		out = append(out, e)

@@ -58,6 +58,7 @@ type Outcome struct {
 	Counts     Counts
 	Clean      bool
 	Review     *Review
+	RunGraph   *RunGraph
 	CleanupErr error
 	Recovery   string
 	Backup     string
@@ -238,6 +239,7 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	if err = r.renderPlan(ctx, v); err != nil {
 		return result, err
 	}
+	result.RunGraph = r.runGraph(ctx, v, file)
 	v.Expires = time.Now().Add(time.Hour)
 	result.Review = v
 	return result, nil

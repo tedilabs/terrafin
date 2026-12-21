@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/tedilabs/terrafin/internal/project"
@@ -16,7 +15,7 @@ import (
 // ResourceGraph asks Terraform for configuration relationships only.
 // Even "graph" can open a backend. Override it inside the isolated copy
 // and keep both the default and named state paths private to this read.
-func (r Runner) ResourceGraph(ctx context.Context, t Target) (g Graph, err error) {
+func (r Runner) ResourceGraph(ctx context.Context, t Target, sourceHash string) (g Graph, err error) {
 	c, err := project.Inspect(t.Root)
 	if err != nil {
 		return g, err
@@ -29,6 +28,9 @@ func (r Runner) ResourceGraph(ctx context.Context, t Target) (g Graph, err error
 		return g, err
 	}
 	defer func() { err = errors.Join(err, w.remove()) }()
+	if sourceHash != "" && w.hash != sourceHash {
+		return g, errors.New("project inputs changed since this plan was queued")
+	}
 	if varFile(w.source, t.Workspace) != t.VarFile {
 		return g, ErrWorkspaceFileChanged
 	}
@@ -80,30 +82,16 @@ func (r Runner) PlanGraph(ctx context.Context, saved *Review, p *PlanRecord) (Gr
 		return Graph{}, err
 	}
 	defer clear(data)
-	// Ignore all values, including sensitive outputs and provider settings.
 	var plan struct {
-		Changes []struct {
-			Address         string
-			PreviousAddress string `json:"previous_address"`
-			Change          struct {
-				Actions   []string
-				Importing *struct{}
-			}
-		} `json:"resource_changes"`
+		Changes []resourceDelta `json:"resource_changes"`
 	}
 	if json.Unmarshal(data, &plan) != nil {
 		return Graph{}, errors.New("cannot read saved plan changes")
 	}
 	changes := map[string]string{}
 	for _, item := range plan.Changes {
-		action := strings.Join(item.Change.Actions, "/")
-		if item.Change.Importing != nil {
-			action = "import"
-		} else if item.PreviousAddress != "" && action == "no-op" {
-			action = "move"
-		}
-		if item.Address != "" && action != "" {
-			changes[item.Address] = action
+		if item.Address != "" {
+			changes[item.Address] = item.action()
 		}
 	}
 	return dependencyGraph(raw, changes)

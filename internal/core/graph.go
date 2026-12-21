@@ -27,6 +27,22 @@ type GraphQuery struct {
 	Revision uint64
 }
 
+// RunGraph reads history only. A run may be archived or outside the current
+// checkout. Reading a graph can never grant a plan review.
+func (a *Client) RunGraph(id int) (tf.RunGraph, error) {
+	c := a.core
+	c.mu.Lock()
+	err := a.ready()
+	if r := c.run(id); err == nil && (r == nil || !r.HasRunGraph()) {
+		err = errors.New("select a plan or apply run")
+	}
+	c.mu.Unlock()
+	if err != nil {
+		return tf.RunGraph{}, err
+	}
+	return c.history.runGraph(id)
+}
+
 // Graphs are connection-scoped reads. They never call Inspect, which records
 // an operator's review and can enable a later approval.
 func (a *Client) Graph(ctx context.Context, q GraphQuery) (tf.Graph, error) {
@@ -41,6 +57,10 @@ func (a *Client) Graph(ctx context.Context, q GraphQuery) (tf.Graph, error) {
 	runner := tf.Runner{Data: c.dir, Env: a.env, Timeout: scope.Settings.LockTimeout}
 	catalog, targets := scope.Catalog, maps.Clone(scope.Workspaces)
 	saved, record, err := a.graphTarget(q)
+	var source string
+	if err == nil && q.Kind == GraphResources && q.Run != 0 {
+		source = c.run(q.Run).Job.SourceHash
+	}
 	c.mu.Unlock()
 	if err != nil {
 		return tf.Graph{}, err
@@ -57,7 +77,7 @@ func (a *Client) Graph(ctx context.Context, q GraphQuery) (tf.Graph, error) {
 	case GraphModules:
 		g, err = runner.ModuleGraph(ctx, q.Target.Root)
 	case GraphResources:
-		g, err = runner.ResourceGraph(ctx, q.Target)
+		g, err = runner.ResourceGraph(ctx, q.Target, source)
 	case GraphPlan:
 		g, err = runner.PlanGraph(ctx, saved, record)
 	case GraphLinks:
@@ -100,6 +120,14 @@ func (a *Client) graphTarget(q GraphQuery) (*tf.Review, *tf.PlanRecord, error) {
 	}
 	if t.Key == "" || !slices.Contains(a.scope.Workspaces[t.Root], t) {
 		return nil, nil, errors.New("workspace changed. Reload it first")
+	}
+	if q.Kind == GraphResources && q.Run != 0 {
+		r := a.core.run(q.Run)
+		if r == nil || !r.HasRunGraph() || r.Commit || !r.Status.Active() || r.Revision != q.Revision ||
+			r.Job.Target != t || r.Job.SourceHash == "" {
+			return nil, nil, errors.New("live plan changed")
+		}
+		return nil, nil, nil
 	}
 	if q.Kind != GraphPlan && (q.Kind != GraphLinks || q.Run == 0) {
 		return nil, nil, nil

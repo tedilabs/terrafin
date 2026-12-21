@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tedilabs/terrafin/internal/config"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
 const legacySchema = `
@@ -255,5 +257,52 @@ func TestMigrationRollsBackReplacedTables(t *testing.T) {
 	}
 	if err := db.QueryRow("SELECT count(*) FROM events WHERE session='a'").Scan(&total); err != nil || total != 4 {
 		t.Fatal("rollback lost original events", err, total)
+	}
+}
+
+func TestRunGraphSurvivesRetentionAndHistoryUpgrade(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	db, err := privateDB(dir, "terrafin.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(strings.Replace(schema, ", resource BLOB", "", 1) + `
+	INSERT INTO runs(id,data) VALUES(1,'{"ID":1}');
+	INSERT INTO events(run,stamp,line) VALUES(1,1,'create  example.item');`); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h, err := openHistory(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if events, err := h.events(1, 0); err != nil || len(events) != 1 || events[0].Line != "create  example.item" {
+		t.Fatal(err, events)
+	}
+	g := tf.RunGraph{Changes: []tf.ResourceChange{{Address: "example.item", Action: "create"}}}
+	if err := h.save([]Run{{ID: 1, Status: Pending}}, Event{Run: 1, graph: &g}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.save([]Run{{ID: 2, Parent: 1, Action: tf.Apply, Commit: true, Status: Queued}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = h.remove([]int{1}); err != nil {
+		t.Fatal(err)
+	}
+	if err = h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h, err = openHistory(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if got, err := h.runGraph(1); err != nil || len(got.Changes) != 0 {
+		t.Fatal("expired graph", got, err)
+	}
+	if got, err := h.runGraph(2); err != nil || !reflect.DeepEqual(got, g) {
+		t.Fatal("apply history lost", got, err)
 	}
 }

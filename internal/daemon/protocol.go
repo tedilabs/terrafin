@@ -33,6 +33,7 @@ const (
 	Providers        Operation = "providers"
 	ModuleWorkspaces Operation = "module-workspaces"
 	Graph            Operation = "graph"
+	RunGraph         Operation = "run-graph"
 	StopGraph        Operation = "stop-graph"
 	Submit           Operation = "submit"
 	Inspect          Operation = "inspect"
@@ -64,6 +65,7 @@ type Request struct {
 
 type Response struct {
 	Graph     tf.Graph
+	RunGraph  tf.RunGraph
 	Snapshot  core.Snapshot
 	Blocked   *core.Blocked
 	Events    []core.Event
@@ -145,6 +147,8 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 		out.Snapshot, err = a.SnapshotSince(r.Known, r.Archive)
 	case Events:
 		out.Events, err = a.Events(r.Run, r.After)
+	case RunGraph:
+		out.RunGraph, err = a.RunGraph(r.Run)
 	case SetLimit:
 		err = a.SetMaxParallel(r.ExpectedLimit, r.Settings.MaxParallel)
 	case Rescan:

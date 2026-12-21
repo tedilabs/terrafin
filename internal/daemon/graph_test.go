@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -80,6 +81,13 @@ func TestReadGraphsDoesNotReview(t *testing.T) {
 		return run.Status == core.Pending
 	})
 	q := core.GraphQuery{Target: target, Kind: core.GraphPlan, Run: id, Revision: run.Revision}
+	progress := call(t, c, Request{Op: RunGraph, Run: id}).RunGraph
+	if len(progress.Changes) != 1 || progress.Changes[0].Action != "create" {
+		t.Fatal(progress)
+	}
+	if _, err := graph(core.GraphQuery{Target: target, Kind: core.GraphResources, Run: id, Revision: run.Revision}); err == nil {
+		t.Fatal("substituted current config for a completed run")
+	}
 	g, err := graph(q)
 	if err != nil || len(g.Nodes) != 1 || g.Nodes[0].Kind != "create" {
 		t.Fatal(g, err)
@@ -95,10 +103,28 @@ func TestReadGraphsDoesNotReview(t *testing.T) {
 	if latest := snap.Run(id); latest.Revision != run.Revision || latest.Expires != run.Expires {
 		t.Fatal("graph renewed or changed the review")
 	}
-	call(t, c, Request{Op: Cancel, Run: id, ExpectedStatus: core.Pending, RunRevision: run.Revision})
-	if _, err := graph(q); err == nil {
-		t.Fatal("accepted discarded plan")
+	details := call(t, c, Request{Op: Inspect, Run: id}).Details
+	apply := call(t, c, Request{Op: Approve, Approval: core.Approval{Request: "apply", Confirmed: true, Items: []core.Choice{{ID: id, Revision: details.Revision, Challenge: details.Challenge}}}}).IDs[0]
+	if got := call(t, c, Request{Op: RunGraph, Run: apply}).RunGraph; !reflect.DeepEqual(got, progress) {
+		t.Fatal("apply did not inherit the reviewed changes", got)
 	}
+	until(t, func() bool {
+		s := call(t, c, Request{Op: Snapshot}).Snapshot
+		status := s.Run(apply).Status
+		if !status.Active() && status != core.Succeeded {
+			t.Fatal(s.Run(apply))
+		}
+		return status == core.Succeeded
+	})
+	if _, err := graph(q); err == nil {
+		t.Fatal("accepted consumed plan")
+	}
+	for _, event := range call(t, c, Request{Op: Events, Run: apply}).Events {
+		if e := event.Resource; e != nil && e.Kind == "apply_complete" && e.Address == "terraform_data.sample" && e.Action == "create" && event.Line == e.Line() {
+			return
+		}
+	}
+	t.Fatal("missing typed apply completion")
 }
 
 func TestGraphRequestsAreOrderedPerConnection(t *testing.T) {
