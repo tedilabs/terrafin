@@ -168,7 +168,7 @@ func (c canvas) selectedRow(x, y, w int, focused bool) tcell.Color {
 	return bg
 }
 
-func (c canvas) pane(x, y, w, h int, title string, focused bool) tcell.Style {
+func (c canvas) pane(x, y, w, h int, title string, focused bool) {
 	st := border
 	if focused {
 		st = teal
@@ -177,7 +177,6 @@ func (c canvas) pane(x, y, w, h int, title string, focused bool) tcell.Style {
 	if c.plain && focused {
 		c.put(x+1, y, 1, "▶", bright)
 	}
-	return st
 }
 
 func (c canvas) box(x, y, w, h int, title string, st tcell.Style) {

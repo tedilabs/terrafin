@@ -232,10 +232,13 @@ for shared Runs. The right side shows the total retained run count, open
 issues, reviews, queued and running jobs, and the shared limit. Show only
 nonzero counts for checks, failures, reviews and the queue. Use compact
 symbols as space runs out. Show the client build beside `terrafin` in the
-header and shortcut hints on the right. Show commands on `:`.
+header. Keep a blank column between the explorer and the main pane and a
+blank row between the list and details. Give each pane its own border.
+Place `? Help` at the right end of the shortcut row above the status bar.
+Show commands on `:`.
 
 ```text
- terrafin  dev-0123456                                 / Find  ? Keys  q Detach
+ terrafin  dev-0123456
  4 ALL [5 OPEN] 6 ARCHIVED │ 7 ACTIVE  8 REVIEW  9 ISSUES │ w Time  x Action 0 ↺
 
     RUN    GROUP   TARGET              ACTION    STATUS        ELAPSED
@@ -246,7 +249,7 @@ header and shortcut hints on the right. Show commands on `:`.
 
  #106   /work/infra/network   prod   ·   State outcome uncertain
  Verify processes, state and locks before acknowledging this run.
- t Timeline    3 Log    / Filter    : Views
+ t Timeline    3 Log    / Filter    : Views                               ? Help
  RUNS ▶ All projects ▶ #106    4 runs 1 check 1 review 1 running  :parallel 10
 ```
 

@@ -100,6 +100,53 @@ func TestResponsiveLayout(t *testing.T) {
 	}
 }
 
+func TestSeparatePaneBorders(t *testing.T) {
+	for _, tc := range []struct {
+		w                int
+		view, keys       string
+		sidebar, stacked bool
+	}{
+		{80, workspaces, "", false, true},
+		{80, workspaces, "1", true, false},
+		{118, workspaces, "", true, true},
+		{118, runs, "", true, true},
+		{118, runs, "t", false, true},
+	} {
+		m := parallelSample()
+		m.view = tc.view
+		typeText(m, tc.keys)
+		view := render(t, m, tc.w, 24)
+		rows := strings.Split(view, "\n")
+		top := 1
+		if tc.view == runs {
+			top++ // Quick Filter
+		}
+		left, _, side := strings.Cut(rows[top], "╮ ╭")
+		if side != tc.sidebar || strings.ContainsAny(view, "┬┴├┤┼") {
+			t.Fatal(view)
+		}
+		stacked := false
+		for y := top; y <= 21; y++ {
+			line := rows[y]
+			if side {
+				_, line = cut(line, width(left)+1)
+				if !strings.HasPrefix(line, " ") {
+					t.Fatalf("missing column gap at %d\n%s", y, view)
+				}
+			}
+			if strings.TrimSpace(line) == "" {
+				if !strings.HasSuffix(rows[y-1], "╯") || !strings.HasSuffix(rows[y+1], "╮") {
+					t.Fatalf("missing borders around row %d\n%s", y, view)
+				}
+				stacked = true
+			}
+		}
+		if stacked != tc.stacked {
+			t.Fatal(view)
+		}
+	}
+}
+
 func TestCommandsFiltersAndPaste(t *testing.T) {
 	m := sample()
 	typeText(m, ":ru")

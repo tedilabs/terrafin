@@ -153,7 +153,7 @@ func TestCompactApprovalKeepsBothTargetsAndScrollContext(t *testing.T) {
 		t.Fatal(v)
 	}
 	v = render(t, m, 124, 32)
-	if strings.Contains(v, "q Detach") || strings.Contains(v, "? Keys") || strings.Contains(v, "/ Find") {
+	if strings.Contains(v, "q Detach") || strings.Contains(v, "? Help") || strings.Contains(v, "/ Find") {
 		t.Fatal(v)
 	}
 }

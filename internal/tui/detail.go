@@ -201,11 +201,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 		}
 		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects)
 	}
-	st := c.pane(x, y, w, h, "3 "+title, m.focus == preview)
-	if y > 1 {
-		c.put(x, y, 1, "├", st)
-		c.put(x+w-1, y, 1, "┤", st)
-	}
+	c.pane(x, y, w, h, "3 "+title, m.focus == preview)
 	for i, line := range info {
 		c.put(x+3, y+i+1, w-6, line, sky)
 	}
@@ -285,7 +281,15 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		}
 		return
 	}
-	if m.banner != "" && m.now.Before(m.until) {
+	// Reserve the right edge before fitting complete shortcut pairs. A
+	// long notice can use the entire row until it expires.
+	banner := m.banner != "" && m.now.Before(m.until)
+	const helpWidth = len("? Help")
+	if !banner || width(m.banner) <= c.w-helpWidth-4 {
+		c.keys(c.w-helpWidth-1, y, helpWidth, "?", "Help")
+		c.w -= helpWidth + 2
+	}
+	if banner {
 		style := teal
 		if m.alert {
 			style = red
@@ -304,7 +308,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		if m.snap.Total > 0 {
 			keys(":runs", "Open history", "q", "Detach")
 		} else {
-			keys("q", "Detach", "?", "Keys")
+			keys("q", "Detach")
 		}
 		return
 	}
@@ -325,7 +329,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		case m.filter != "" && r.kind == "":
 			keys("Esc", "Clear filter", "/", "Edit filter")
 		default:
-			keys("Enter", "Consumers", "s", "Scope", "/", "Filter", "Ctrl+R", "Rescan", "?", "Keys")
+			keys("Enter", "Consumers", "s", "Scope", "/", "Filter", "Ctrl+R", "Rescan")
 		}
 		return
 	}
@@ -411,7 +415,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 				review := "Review"
 				if !r.run.Job.Action.IsState() {
 					review = fmt.Sprintf("Review G%d", r.run.Group)
-					if c.w >= 74 && (!m.timeline || c.w >= 88) {
+					if c.w >= 72 && (!m.timeline || c.w >= 88) {
 						pending := 0
 						for i := range m.snap.Runs {
 							if run := &m.snap.Runs[i]; run.Group == r.run.Group && run.Status == core.Pending {
@@ -424,11 +428,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 				if c.w < 68 {
 					pairs = append([]string{"Enter", "Inspect", "c", "Discard #" + r.id}, pairs...)
 				} else {
-					inspect := "Inspect"
-					if m.timeline && c.w < 88 {
-						inspect = "View"
-					}
-					pairs = append(pairs, "Enter", inspect, "a", review, "c", "Discard #"+r.id)
+					pairs = append([]string{"Enter", "Inspect", "a", review, "c", "Discard #" + r.id}, pairs...)
 				}
 			case r.run.Status == core.Queued || r.run.Status == core.Running:
 				if c.w < 68 {

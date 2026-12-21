@@ -137,6 +137,7 @@ module "worker" {
 	}
 	show("", "terrafin  "+strings.TrimPrefix(strings.TrimSpace(string(out)), "terrafin "))
 	show("", "PROJECTS ▶ harbor ▶")
+	show("", "? Help")
 	show(":", "Tab Complete")
 	show("m o Tab", "› :modules")
 	show("Enter", "Modules · 1")

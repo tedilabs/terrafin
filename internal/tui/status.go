@@ -12,7 +12,7 @@ import (
 
 func (m *model) header(c canvas) {
 	x := c.put(0, 0, 10, " terrafin ", teal.Bold(true).Reverse(true)) + 1
-	links := []string{"?", "Keys"}
+	var links []string
 	switch {
 	case m.dialog != nil || m.help:
 		links = []string{"Esc", "Back"}
@@ -22,14 +22,6 @@ func (m *model) header(c canvas) {
 		links = []string{"0–6", "Set"}
 		if m.picker.action {
 			links = []string{"1–3", "Toggle"}
-		}
-	case c.w >= 64:
-		links = append(links, "q", "Detach")
-		if c.w >= 80 {
-			links = append([]string{"/", "Find"}, links...)
-		}
-		if c.w >= 110 && len(m.snap.Catalog.Projects) > 0 {
-			links = append([]string{"1", "Explorer"}, links...)
 		}
 	}
 	right := c.w + 1

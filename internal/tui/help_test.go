@@ -28,7 +28,7 @@ func TestGuideFollowsFocusAndArchive(t *testing.T) {
 	}
 	m := parallelSample()
 	typeText(m, "t")
-	if v := render(t, m, 64, 18); !strings.Contains(v, "? Keys") {
+	if v := render(t, m, 64, 18); !strings.Contains(v, "? Help") {
 		t.Error(v)
 	}
 	check(m, 64, 18, []string{"Timeline", "Next failure", "Latest retry", "Retry", "Inspect one plan", "Compare", "Cancel", "PgDn"}, []string{"Refresh", "Destroy", "Replace"})
