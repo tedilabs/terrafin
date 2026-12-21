@@ -15,7 +15,8 @@
 | [0009](0009-concurrent-provider-init.md) | Initialize independent workspaces in parallel and coordinate shared cache writes | Accepted |
 | [0010](0010-module-inventory.md) | Group direct module declarations and list every workspace of the declaring projects | Accepted |
 | [0011](0011-terminal-shortcuts.md) | Reserve movement for navigation and use explicit commands for state recovery | Accepted |
-| [0012](0012-daemon-upgrades.md) | Offer to restart older daemons when the shared queue is idle | Accepted |
+| [0012](0012-daemon-upgrades.md) | Offer to restart older daemons when the shared queue is idle | Partly superseded by [0013](0013-recover-saved-plans.md) |
+| [0013](0013-recover-saved-plans.md) | Hand off intact saved plans without transferring approval rights | Accepted |
 
 Accepted records define agreed constraints. Proposed records describe choices
 to validate during development. Implementation status belongs in the release

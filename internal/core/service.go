@@ -105,10 +105,20 @@ func (a *Client) Close() {
 	a.scope = nil
 }
 
-func (c *Core) Idle() bool {
+// Stay available for automatic expiry while detached. During an explicit
+// upgrade the successor can take over the original saved-plan deadlines.
+func (c *Core) CanStop(restart bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.clients) == 0 && len(c.tasks) == 0 && len(c.reviews) == 0
+	if len(c.clients) != 0 || len(c.tasks) != 0 {
+		return false
+	}
+	for id := range c.reviews {
+		if !restart || c.run(id).plan == nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Core) Close() error {
@@ -118,8 +128,10 @@ func (c *Core) Close() error {
 		return errors.New("cannot stop during a run")
 	}
 	var err error
-	for _, v := range c.reviews {
-		err = errors.Join(err, v.Discard())
+	for id, v := range c.reviews {
+		if c.run(id).plan == nil {
+			err = errors.Join(err, v.Discard())
+		}
 	}
 	for a := range c.clients {
 		a.clearInventory("")

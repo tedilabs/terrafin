@@ -322,7 +322,7 @@ func serve(dir string, settings config.Settings, idle time.Duration, build Build
 		}
 		last = now
 		c.Tick(now)
-		if active.Load() != 0 || !c.Idle() {
+		if active.Load() != 0 || !c.CanStop(exitWhenIdle.Load()) {
 			quiet = time.Time{}
 			continue
 		}

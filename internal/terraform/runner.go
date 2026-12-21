@@ -65,7 +65,7 @@ type Outcome struct {
 	StateCache string
 }
 
-// Reviews never go into the history database. The core owns their lifetime.
+// The core owns review lifetimes. Only a PlanRecord can survive a restart.
 type Review struct {
 	Job                        Job
 	Body, Challenge            string
@@ -234,18 +234,29 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 	if err != nil {
 		return result, err
 	}
-	body, err := r.capture(ctx, w, t.Workspace, "show", "-no-color", file)
-	if err != nil {
+	v.Counts = result.Counts
+	if err = r.renderPlan(ctx, v); err != nil {
 		return result, err
 	}
-	v.Body = text(string(body))
-	v.Counts = result.Counts
 	v.Expires = time.Now().Add(time.Hour)
-	if j.Action == Destroy || v.Counts.RemovesBindings() {
-		v.Challenge = "apply " + t.Label()
-	}
 	result.Review = v
 	return result, nil
+}
+
+func (r Runner) renderPlan(ctx context.Context, v *Review) error {
+	t := v.Job.Target
+	body, err := r.capture(ctx, v.work, t.Workspace, "show", "-no-color", filepath.Join(v.work.dir, "plan.tfplan"))
+	if err != nil {
+		return err
+	}
+	v.Body = text(string(body))
+	if strings.TrimSpace(v.Body) == "" {
+		return errors.New("empty saved plan output. Plan again")
+	}
+	if v.Job.Action == Destroy || v.Counts.RemovesBindings() {
+		v.Challenge = "apply " + t.Label()
+	}
+	return nil
 }
 
 // CheckReviews verifies the acting terminal before consuming any member of

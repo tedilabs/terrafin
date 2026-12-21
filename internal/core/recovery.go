@@ -43,6 +43,13 @@ func (c *Core) restore() {
 		switch r.Status {
 		case Queued, Pending:
 			if r.Status == Pending {
+				if !r.Commit && r.Open() && r.Action == r.Job.Action && now.Before(r.Expires) &&
+					checkOwner(path, os.ModeDir|0700) == nil {
+					if v := r.plan.Restore(path, r.Job, r.Counts, r.Expires); v != nil {
+						c.reviews[r.ID] = v
+						continue
+					}
+				}
 				r.Status, r.Result = Expired, "Review expired on daemon restart"
 			} else {
 				r.Status, r.Result = Canceled, "Queued run canceled on daemon restart"

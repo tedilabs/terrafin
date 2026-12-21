@@ -280,7 +280,7 @@ resource "terraform_data" "other" {
 		if run.StateCache != want {
 			t.Fatalf("%s: want %s, got %+v", req, want, run)
 		}
-		d, err := a.Inspect(id)
+		d, err := a.Inspect(t.Context(), id)
 		if err != nil || len(d.Resources) != 2 || !strings.Contains(d.Resources[0].Details, "(sensitive)") || !strings.Contains(d.Resources[1].Details, "DETAIL_SECRET") {
 			t.Fatal("incorrect masked state view", err)
 		}

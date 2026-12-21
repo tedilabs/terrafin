@@ -39,7 +39,7 @@ type Details struct {
 	Resources       []tf.Resource
 }
 
-func (a *Client) Inspect(id int) (Details, error) {
+func (a *Client) Inspect(ctx context.Context, id int) (Details, error) {
 	c := a.core
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -51,6 +51,25 @@ func (a *Client) Inspect(id int) (Details, error) {
 		return Details{}, errors.New("run details unavailable")
 	}
 	if v := c.reviews[id]; v != nil && time.Now().Before(v.Expires) {
+		if r.plan != nil && v.Body == "" {
+			record, revision := r.plan, r.Revision
+			runner := tf.Runner{Data: c.dir, Env: a.env, Timeout: a.scope.Settings.LockTimeout}
+			c.mu.Unlock()
+			reopened, err := runner.Reopen(ctx, v, record)
+			c.mu.Lock()
+			r = c.run(id)
+			if a.scope == nil || r == nil || r.Revision != revision || c.reviews[id] != v || !time.Now().Before(v.Expires) {
+				return Details{}, errors.New("review changed. Inspect it again")
+			}
+			if err != nil {
+				if errors.Is(err, tf.ErrPlanInvalid) {
+					c.drop(id, Expired, err.Error(), time.Now())
+				}
+				return Details{}, err
+			}
+			v = reopened
+			c.reviews[id] = v
+		}
 		a.seen[id] = r.Revision
 		return Details{Body: v.Body, Challenge: v.Challenge, Revision: r.Revision}, nil
 	}

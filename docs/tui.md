@@ -136,12 +136,18 @@ and the client build. This also works with `-a` and `--resume`.
 - **Keep running** is selected initially. Press `Enter` or `Esc` to use the
   existing daemon. Terrafin asks again on the next launch if it is still older.
 - Press `Tab` then `Enter` to choose **Restart**. Let queued and running jobs
-  finish. Resolve pending reviews and press `q` in the other terminals.
+  finish. Resolve state previews and press `q` in the other terminals.
   Once idle, the daemon exits and this terminal reconnects automatically.
   A **Legacy build** needs about 30 idle seconds before it exits.
 - While waiting, press `Esc` to reconnect, for example to inspect a plan.
   Press `q` to leave without waiting for a replacement. Neither key interrupts
   Terraform. A confirmed request can still shorten the next idle timeout.
+
+An intact [saved plan](adr/0013-recover-saved-plans.md) keeps its original
+one-hour deadline across a compatible restart. Open it again in Runs with
+the original inputs and credentials before approving it. Daemons that
+predate verification records must finish, discard or expire their reviews
+before a graceful restart.
 
 The [build comparison and shutdown rules](adr/0012-daemon-upgrades.md)
 preserve shared run history. The starting terminal sets the new run limit.

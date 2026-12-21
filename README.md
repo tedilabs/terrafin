@@ -128,7 +128,8 @@ or set `nerd-font: true` in the configuration file. Standard Unicode is the defa
 
 **Installed a newer build?** Terrafin [offers to restart an older daemon](docs/tui.md#restart-an-older-daemon)
 on startup. Press `Enter` to keep it running or `Tab` then `Enter` to
-restart when idle. Existing runs and reviews can finish first.
+restart when idle. Compatible daemons hand off saved plans with their
+original deadlines. Inspect each one again before applying it.
 
 **Upgrading from sessions?** Finish reviews, wait for running jobs and detach
 all older clients. The first new daemon [backs up and migrates history](docs/architecture.md#upgrading-from-sessions)
