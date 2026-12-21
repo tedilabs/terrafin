@@ -88,7 +88,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 			} else if targetIssue("untaint", rows) == "" {
 				hints = append(hints, "u", "Untaint")
 			}
-			c.footerKeys(append(hints, "Ctrl+G", "Graph", "m", "Move", ":forget", "Unbind", "d", "Destroy", "p", "Target", "e", "Replace", "Esc", "Back", "s", "Reload")...)
+			c.footerKeys(append(hints, "b", "Targets", "Ctrl+G", "Graph", "m", "Move", ":forget", "Unbind", "d", "Destroy", "p", "Target", "e", "Replace", "Esc", "Back", "s", "Reload")...)
 		}
 	case m.view == projects || m.view == workspaces:
 		m.targetFooter(c, r)
@@ -161,7 +161,7 @@ func (m *model) explorerFooter(c canvas) {
 	}
 	pairs := []string{"p", plan, "a", review, "Enter", "Browse", "Esc", "List"}
 	if node.kind == workspaces {
-		pairs = append(pairs, "s", "State")
+		pairs = append(pairs, "s", "State", "b", "Targets")
 	}
 	c.footerKeys(append(pairs, "Ctrl+G", "Graph", "d", "Destroy", "r", "Refresh", "m", "Modules", "o", "Providers", "←→", "Expand")...)
 }
@@ -191,7 +191,11 @@ func (m *model) targetFooter(c canvas, r row) {
 			plan += fmt.Sprintf(" %d", n)
 		}
 	}
-	pairs := []string{"Enter", action, "Space", "Select", "p", plan, "a", "Review", "Ctrl+G", "Graph", "Ctrl+L", "Reload"}
+	pairs := []string{"Enter", action, "Space", "Select", "p", plan, "a", "Review"}
+	if m.view == workspaces {
+		pairs = append(pairs, "b", "Targets")
+	}
+	pairs = append(pairs, "Ctrl+G", "Graph", "Ctrl+L", "Reload")
 	if c.w < 110 {
 		pairs = append(pairs, "1", "Explorer")
 	}
@@ -298,12 +302,17 @@ func (m *model) reviewHints(r row, w int, pairs []string) []string {
 					pending++
 				}
 			}
-			review += fmt.Sprintf(" (%d pending)", pending)
+			if pending > 1 || w >= 88 {
+				review += fmt.Sprintf(" (%d pending)", pending)
+			}
 		}
 	}
 	hints := []string{"Enter", "Inspect"}
 	if w >= 68 {
 		hints = append(hints, "a", review)
+	}
+	if canPickPlan(r.run) {
+		hints = append(hints, "b", "Targets")
 	}
 	hints = append(hints, "c", "Discard #"+r.id)
 	return append(hints, pairs...)

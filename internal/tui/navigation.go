@@ -120,7 +120,7 @@ func (m *model) open(r row) {
 			return
 		}
 		if r.run.Job.Action.IsState() && (r.run.Status == core.Pending || r.run.Job.Action == tf.State && r.run.Status == core.Succeeded && slices.Contains(m.snap.StateReads, r.run.ID)) {
-			m.inspectState(r.run)
+			m.inspectState(r.run, false)
 			return
 		}
 		if r.run.Status == "review" && !r.run.Job.Action.IsState() {

@@ -124,6 +124,10 @@ func (m *model) targetAction(key string) bool {
 		}
 		return false
 	}
+	if key == "b" && view == stateView {
+		m.stateTargets()
+		return true
+	}
 	if view == stateView && key == "s" {
 		m.startState(tf.Job{Target: m.state.target, Action: tf.State})
 		return true
@@ -259,6 +263,10 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		return
 	}
 	action := jobs[0].Action
+	var source *targetPicker
+	if m.dialog != nil {
+		source = m.dialog.targets
+	}
 	var items []reviewItem
 	var create []tf.Job
 	var lines []string
@@ -311,7 +319,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		}
 		line = fmt.Sprintf("%d.  %s  ·  %s\n    %s", len(items), note, line, location(t))
 		if len(j.Addresses) > 0 {
-			line += "\n    " + strings.Join(j.Addresses, ", ")
+			line += "\n    " + strings.Join(j.Addresses, "\n    ")
 		}
 		if r.id != 0 {
 			if warning := m.inputWarning(m.snap.Run(r.id)); warning != "" {
@@ -326,6 +334,10 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		return
 	}
 	proceed := func(string) {
+		if source != nil && !m.validTargets(source) {
+			m.dialog.error = "Source changed · reopen Targets"
+			return
+		}
 		if all && m.focus != explorer {
 			m.root = jobs[0].Target.Root
 			m.cursor[projects] = m.root
@@ -383,8 +395,9 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	if candidate {
 		note += " Confirm each candidate is a Terraform root module."
 	}
-	if len(jobs[0].Addresses) > 0 {
-		note += " Targeting can omit changes. Follow with a full plan."
+	if jobs[0].Targeted() {
+		scope = countLabel(len(jobs[0].Addresses), "target")
+		note += "\nTerraform may include dependencies. Follow with a full plan."
 	}
 	button := "Start " + countLabel(len(create), "plan")
 	if len(create) == 0 {
@@ -507,6 +520,10 @@ func (m *model) retryNeedsReload(r *core.Run) bool {
 }
 
 func (m *model) runAction(r *core.Run, key string) bool {
+	if key == "b" {
+		m.planTargets(r)
+		return true
+	}
 	if key != "c" && key != "a" && key != "r" && key != "!" && key != "unlock" {
 		return false
 	}
@@ -532,7 +549,7 @@ func (m *model) runAction(r *core.Run, key string) bool {
 		m.unlock(t, r)
 	case "a":
 		if r.Job.Action.IsState() && r.Status == core.Pending {
-			m.inspectState(r)
+			m.inspectState(r, false)
 			return true
 		}
 		if r.Job.Action.IsState() || r.Job.Action.Project() || r.Commit {

@@ -27,8 +27,8 @@ func progressStyle(state string) (string, tcell.Style) {
 	}
 }
 
-func (s *resourceStep) change() string {
-	switch s.action {
+func changeLabel(action string) string {
+	switch action {
 	case "create":
 		return "+ create"
 	case "delete":
@@ -46,7 +46,7 @@ func (s *resourceStep) change() string {
 	case "":
 		return "·"
 	default:
-		return s.action
+		return action
 	}
 }
 
@@ -248,7 +248,7 @@ func (p *progressView) table(c canvas, w, y, h, idx int, r *core.Run, now time.T
 			state = fmt.Sprintf("%s %d/2", state, min(2, s.complete+1))
 		}
 		c.put(status, y+i, change-status-1, state, style.Background(bg))
-		c.put(change, y+i, 10, s.change(), graphStyle(s.action).Background(bg))
+		c.put(change, y+i, 10, changeLabel(s.action), graphStyle(s.action).Background(bg))
 		if clock > 0 {
 			c.put(clock, y+i, 9, s.elapsed(r, now), muted.Background(bg))
 		}
@@ -263,7 +263,7 @@ func (p *progressView) details(c canvas, x, y, w, h int, row progressRow, r *cor
 	}
 	c.pane(x, y, w, h, title, p.info)
 	lines := []string{s.address}
-	what := s.change()
+	what := changeLabel(s.action)
 	if s.replacement() {
 		what = s.action
 	}

@@ -47,6 +47,7 @@ even when filters hide runs. On narrow screens `Σ` counts retained runs,
 | Review normal, destroy or refresh-only plans | `a`, `d` or `r` |
 | Prepare destroy plans without opening review | `:destroy-plan` |
 | Inspect one workspace's state | `s` or `Enter` on its row |
+| [Pick instances](#target-individual-instances) in one workspace | `b` |
 | Initialize or upgrade dependencies in the checkout with the backend disabled | `i` or `u` |
 | Format files in place or validate an isolated copy | `:fmt` or `v` |
 
@@ -79,6 +80,30 @@ For S3, automatic counts support environment credentials, shared profiles
 and a simple `assume_role` with `role_arn` and optional `session_name`.
 Unsupported options such as inline credentials or external IDs can leave
 counts unknown. Use `s` to request an explicit Terraform read.
+
+## Target individual instances
+
+Press **`b`** to choose exact addresses in one workspace.
+
+- In Workspaces or Explorer, select a workspace to load its state. In State,
+  the picker starts with the current filter and marks.
+- In Runs or comparison, choose a pending plan or destroy plan. The picker
+  lists changes, including new instances that have no state yet. Opening
+  this list leaves the original plan in Runs and grants no approval.
+
+Use `/` to filter by address or change, `Space` to toggle a row and `Ctrl+A`
+to add all visible rows. Marks persist across searches. The header counts
+hidden marks. `Enter` shows the full address and `0` clears every mark.
+
+Press `p` for a new plan, `a` to review changes or `d` to review destruction.
+Check the exact addresses. Review reuses only a pending plan with the same
+workspace, operation and address set. A new plan uses current inputs.
+The [approval process](#compare-and-apply) covers the complete saved plan.
+
+Use [Terraform targeting](https://developer.hashicorp.com/terraform/cli/commands/plan#resource-targeting)
+for exceptional cases. Terraform can include dependencies and omit other
+changes. Check **Additional changes** and the complete plan, then run a
+full plan after applying.
 
 ## Compare and apply
 
@@ -317,8 +342,7 @@ change state immediately after confirmation. Neither repairs or replaces
 infrastructure. Check the address and workspace, type the displayed phrase,
 then confirm with `Tab` and `Enter`. The status column updates on reload.
 
-Follow targeted operations with a full plan to catch omitted changes. For
-move and forget, check the dry run and exact addresses. Before moving,
+For move and forget, check the dry run and exact addresses. Before moving,
 forgetting, tainting or untainting an instance, Terrafin rechecks state and
 saves a [backup](architecture.md#storage). Coordinate with other writers
 because preview and mutation use separate lock windows.

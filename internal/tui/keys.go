@@ -33,6 +33,10 @@ func (m *model) key(e *tcell.EventKey) {
 		if !m.paste || m.runGraph.edit != nil {
 			m.progressKey(e)
 		}
+	case m.dialog != nil && m.dialog.targets != nil:
+		if !m.paste || m.dialog.targets.edit != nil {
+			m.targetKey(e)
+		}
 	case m.dialog != nil:
 		if k == tcell.KeyCtrlG {
 			if r := m.reviewGraphRun(); r != nil {

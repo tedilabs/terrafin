@@ -1,0 +1,263 @@
+package tui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/core"
+	d "github.com/tedilabs/terrafin/internal/daemon"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
+	"github.com/tedilabs/terrafin/internal/tui/key"
+)
+
+type targetChoice struct {
+	address, status string
+}
+
+// Explicit marks survive a filter change. An empty set must never turn a
+// targeted operation into an unscoped plan or destruction.
+type targetPicker struct {
+	listControls
+	target           tf.Target
+	state, plan      int
+	revision         uint64
+	choices, visible []targetChoice
+	marked           map[string]bool
+}
+
+func (m *model) stateTargets() {
+	if m.state.stale {
+		m.notice("State changed · s to reload")
+		return
+	}
+	if len(m.marked) != 0 && len(m.selection()) == 0 {
+		m.notice("Selection changed · Esc to clear and select again")
+		return
+	}
+	p := &targetPicker{target: m.state.target, state: m.state.run, marked: map[string]bool{}}
+	p.filter, p.cursor = m.filter, m.cursor[stateView]
+	for _, res := range m.state.resources {
+		p.choices = append(p.choices, targetChoice{res.Address, stateStatus(res)})
+		if _, ok := m.marked[res.Address]; ok {
+			p.marked[res.Address] = true
+		}
+	}
+	m.openTargets(p)
+}
+
+func canPickPlan(r *core.Run) bool {
+	return r != nil && r.Open() && r.Status == core.Pending && !r.Commit && (r.Job.Action == tf.Plan || r.Job.Action == tf.Destroy)
+}
+
+func (m *model) planTargets(r *core.Run) {
+	if !canPickPlan(r) || !r.Expires.After(m.now) {
+		m.notice("Choose a pending plan or destroy plan")
+		return
+	}
+	if m.needsLoad(r) {
+		m.openRecorded(r, func() { m.planTargets(r) })
+		return
+	}
+	p := &targetPicker{target: r.Job.Target, plan: r.ID, revision: r.Revision, marked: map[string]bool{}}
+	wait := m.progress("Reading planned changes")
+	// Reading the value-free projection never counts as inspecting a plan.
+	m.send(d.Request{Op: d.RunGraph, Run: r.ID}, func(out d.Response, err error) {
+		if m.dialog != wait {
+			return
+		}
+		m.dialog = wait.parent
+		if err != nil {
+			m.message("Cannot read planned changes", err.Error())
+			return
+		}
+		if !m.validTargets(p) {
+			m.message("Plan changed", "Reload workspaces and select a pending plan.")
+			return
+		}
+		seen := map[string]bool{}
+		for _, change := range out.RunGraph.Changes {
+			if change.Address != "" && !seen[change.Address] {
+				seen[change.Address] = true
+				p.choices = append(p.choices, targetChoice{change.Address, change.Action})
+			}
+		}
+		m.openTargets(p)
+	})
+}
+
+func (m *model) validTargets(p *targetPicker) bool {
+	if !slices.Contains(m.snap.Workspaces[p.target.Root], p.target) {
+		return false
+	}
+	if p.plan == 0 {
+		return !m.state.stale && m.state.run == p.state && m.state.target == p.target
+	}
+	r := m.snap.Run(p.plan)
+	return canPickPlan(r) && r.Revision == p.revision && r.Expires.After(m.now) && r.Job.Target == p.target
+}
+
+func (m *model) openTargets(p *targetPicker) {
+	if len(p.choices) == 0 {
+		m.message("No resource addresses", "Open State for existing instances or press b on a pending plan with resource changes.")
+		return
+	}
+	p.refilter()
+	m.dialog = &dialog{targets: p, parent: m.dialog}
+}
+
+func (p *targetPicker) refilter() {
+	p.visible = p.visible[:0]
+	query := strings.ToLower(p.filter)
+	for _, choice := range p.choices {
+		if query == "" || strings.Contains(strings.ToLower(choice.address), query) || strings.Contains(choice.status, query) {
+			p.visible = append(p.visible, choice)
+		}
+	}
+	p.move(0)
+}
+
+func (p *targetPicker) index() int {
+	return max(0, slices.IndexFunc(p.visible, func(v targetChoice) bool { return v.address == p.cursor }))
+}
+
+func (p *targetPicker) move(delta int) {
+	if len(p.visible) == 0 {
+		p.cursor = ""
+		return
+	}
+	p.cursor = p.visible[max(0, min(len(p.visible)-1, p.index()+delta))].address
+}
+
+func (m *model) targetKey(e *tcell.EventKey) {
+	panel := m.dialog
+	p := panel.targets
+	panel.error = ""
+	if p.edit != nil {
+		p.editFilter(e)
+		p.refilter()
+		return
+	}
+	if m.helpKey(e) {
+		return
+	}
+	k, ch := e.Key(), e.Rune()
+	switch {
+	case k == tcell.KeyEsc && p.filter != "":
+		p.filter = ""
+		p.refilter()
+	case k == tcell.KeyEsc || key.Quit(e):
+		m.closeDialog()
+	case m.w < 48 || m.h-1 < panel.minHeight(m.w):
+		return
+	case k == tcell.KeyEnter && p.cursor != "":
+		m.message("Resource address", p.cursor)
+	case k == tcell.KeyRune && ch == '/':
+		p.startFilter()
+	case k == tcell.KeyRune && ch == '0':
+		clear(p.marked)
+	case k == tcell.KeyCtrlA:
+		for _, v := range p.visible {
+			p.marked[v.address] = true
+		}
+	case k == tcell.KeyRune && ch == ' ' && p.cursor != "":
+		if p.marked[p.cursor] {
+			delete(p.marked, p.cursor)
+		} else {
+			p.marked[p.cursor] = true
+		}
+	case k == tcell.KeyRune && (ch == 'p' || ch == 'a' || ch == 'd'):
+		if len(p.marked) == 0 {
+			panel.error = "Select at least one address with Space"
+			return
+		}
+		if !m.validTargets(p) {
+			panel.error = "Source changed · reopen Targets"
+			return
+		}
+		job := tf.Job{Target: p.target, Action: actions[string(ch)]}
+		for addr := range p.marked {
+			job.Addresses = append(job.Addresses, addr)
+		}
+		slices.Sort(job.Addresses)
+		m.plan([]tf.Job{job}, ch != 'p', false)
+	default:
+		p.move(key.Motion(e, p.page))
+	}
+}
+
+func (m *model) drawTargets(c canvas, panel *dialog) {
+	p := panel.targets
+	source := "State"
+	if p.plan != 0 {
+		source = fmt.Sprintf("Plan #%d", p.plan)
+	}
+	c.pane(0, 1, c.w, c.h-2, "Targets  /  "+source+"  ·  "+m.label(p.target), true)
+	hidden := len(p.marked)
+	for _, v := range p.visible {
+		if p.marked[v.address] {
+			hidden--
+		}
+	}
+	counts := fmt.Sprintf("%d selected", len(p.marked))
+	if hidden > 0 {
+		counts += fmt.Sprintf(" · %d hidden", hidden)
+	}
+	counts += fmt.Sprintf("  /  %d visible", len(p.visible))
+	x := c.put(3, 2, c.w-6, counts, teal.Bold(true))
+	if p.filter != "" {
+		c.put(x+2, 2, c.w-x-5, "/"+p.filter, sky)
+	}
+	c.put(3, 3, c.w-6, "     RESOURCE ADDRESS", muted.Bold(true))
+	column := c.w - 14
+	label := "STATUS"
+	if p.plan != 0 {
+		label = "CHANGE"
+	}
+	c.put(column, 3, 11, label, muted.Bold(true))
+	p.page = c.h - 9
+	start := window(p.index(), len(p.visible), p.page)
+	if len(p.visible) == 0 {
+		c.put(3, 5, c.w-6, "No matches · Esc clears the filter", muted)
+	}
+	for i, v := range p.visible[start:min(len(p.visible), start+p.page)] {
+		y, bg := 4+i, ocean
+		if v.address == p.cursor {
+			bg = c.selectedRow(1, y, c.w-2, true)
+		}
+		marker, style := "[ ]", muted
+		if p.marked[v.address] {
+			marker, style = "[x]", teal.Bold(true)
+		}
+		c.put(4, y, 3, marker, style.Background(bg))
+		c.put(8, y, column-9, tail(v.address, column-9), bright.Background(bg))
+		text, style := v.status, color(v.status)
+		if p.plan != 0 {
+			text, style = changeLabel(v.status), graphStyle(v.status)
+		}
+		c.put(column, y, 11, text, style.Background(bg))
+	}
+	c.rule(2, c.h-5, c.w-4, border)
+	if width(p.cursor) > column-9 {
+		c.put(3, c.h-4, c.w-6, tail(p.cursor, c.w-6), bright)
+	} else {
+		c.keys(3, c.h-4, c.w-6, "Ctrl+A", "Add visible", "0", "Clear all", "Enter", "Show address")
+	}
+	hint := "Terraform may add dependencies. Review the entire plan."
+	if p.plan != 0 {
+		hint = "Plans use current inputs. The original stays in Runs."
+	}
+	issue := panel.error
+	if !m.validTargets(p) {
+		issue = "Source changed · reopen Targets"
+	}
+	if issue != "" {
+		c.put(3, c.h-3, c.w-6, issue, red)
+	} else {
+		c.put(3, c.h-3, c.w-6, hint, muted)
+	}
+	if !p.overlayFooter(c, teal) {
+		c.keys(1, c.h-1, c.w-10, "Space", "Mark", "/", "Filter", "p", "Plan", "a", "Review", "d", "Destroy", "Esc", "Back")
+	}
+}

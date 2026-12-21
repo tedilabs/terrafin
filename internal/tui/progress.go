@@ -107,7 +107,7 @@ func legacyResource(line string) tf.ResourceEvent {
 }
 
 type progressView struct {
-	graphControls
+	listControls
 	id               int
 	status           core.Status
 	steps            map[string]*resourceStep

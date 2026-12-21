@@ -22,6 +22,14 @@ the reviewed effects. Bind each approval to the exact saved file and target.
    Terraform can still reject a stale plan. Each apply has its own outcome
    and the group has no automatic rollback.
 
+## Targeted plans
+
+[Picking addresses](../tui.md#target-individual-instances) from state or a
+plan selects inputs to `terraform plan -target`. Editing a saved plan would
+bypass Terraform's dependency choices. Reuse requires the same workspace,
+operation and exact address set. Apply always uses the reviewed file, including
+any additional changes. A change list alone never satisfies inspection.
+
 ## Recovery after restart
 
 Record the plan digest, CLI version and a combined digest binding the job,

@@ -422,6 +422,13 @@ func (m *model) columns(w int, rows []row) []column {
 	}
 	cols := append(before, column{title, n, func(r row) string {
 		if r.kind == runs {
+			if r.run.Job.Targeted() {
+				label := " · " + countLabel(len(r.run.Job.Addresses), "target")
+				if n-width(label) < 12 {
+					label = fmt.Sprintf(" [%d]", len(r.run.Job.Addresses))
+				}
+				return runTarget(r, n-1-width(label)) + label
+			}
 			return runTarget(r, n-1)
 		}
 		return tail(r.name, n-1)
