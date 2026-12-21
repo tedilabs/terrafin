@@ -190,8 +190,8 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 		if next := m.nextAttempt(r.run.ID); next != "" && !strings.Contains(title, next) && len(info) < h-4 {
 			info = append(info, next)
 		}
-	} else if r.kind == modules {
-		title, lines = m.moduleDetails(r, w-6)
+	} else if isDependencyView(r.kind) {
+		title, lines = m.dependencyDetails(r, w-6)
 	} else {
 		var content string
 		if m.focus == list && len(m.marked) != 0 {
@@ -220,11 +220,11 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 			break
 		}
 		style := base
-		if r.kind == modules && r.module != nil {
+		if isDependencyView(r.kind) && r.dependency != nil {
 			switch {
 			case i+m.scroll == 0:
 				style = sky.Bold(true)
-			case strings.HasPrefix(line, "  module."):
+			case strings.HasPrefix(line, "  module."), strings.HasPrefix(line, "  provider."), strings.HasPrefix(line, "  Locked "):
 				style = muted
 			case strings.Contains(line, "Ctrl+L to retry"), strings.HasPrefix(line, "Latest unavailable"):
 				style = amber
@@ -312,24 +312,36 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		}
 		return
 	}
-	if m.view == modules && m.focus != explorer {
+	if isDependencyView(m.view) && m.focus != explorer {
 		switch {
 		case m.focus == preview:
 			keys("↑↓", "Scroll", "Esc", "List", "Ctrl+L", "Reload names")
-		case m.filter != "" && m.modules.choosing:
+		case m.filter != "" && m.dependencies.choosing:
 			keys("Esc", "Clear filter", "Enter", "Choose scope", "/", "Edit filter")
-		case m.modules.choosing:
+		case m.dependencies.choosing:
 			keys("Enter", "Choose scope", "/", "Filter", "Esc", "Back")
-		case m.missingModuleScope():
+		case m.missingDependencyScope():
 			keys("s", "Scope", "Ctrl+R", "Rescan")
+		case m.dependencies.err != "" || m.dependencies.loading:
+			keys("Esc", "Back", "Ctrl+R", "Rescan")
 		case m.filter != "" && r.kind != "":
 			keys("Esc", "Clear filter", "Enter", "Consumers", "s", "Scope", "/", "Edit filter")
-		case len(m.modules.issues) > 0:
+		case len(m.dependencies.issues) > 0 && r.kind == "":
+			keys("!", "Issues", "s", "Scope", "Ctrl+R", "Rescan")
+		case len(m.dependencies.issues) > 0:
 			keys("!", "Issues", "Enter", "Consumers", "s", "Scope", "/", "Filter", "Ctrl+R", "Rescan")
 		case m.filter != "" && r.kind == "":
 			keys("Esc", "Clear filter", "/", "Edit filter")
 		default:
-			keys("Enter", "Consumers", "s", "Scope", "/", "Filter", "Ctrl+R", "Rescan")
+			key := "o"
+			if m.view == providers {
+				key = "m"
+			}
+			if r.kind == "" {
+				keys("s", "Scope", key, titles[dependencyView(key)], "Ctrl+R", "Rescan", "Esc", "Back")
+			} else {
+				keys("Enter", "Consumers", "s", "Scope", "/", "Filter", key, titles[dependencyView(key)], "Ctrl+R", "Rescan")
+			}
 		}
 		return
 	}
@@ -376,7 +388,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		if node.kind == workspaces {
 			pairs = append(pairs, "s", "State")
 		}
-		keys(append(pairs, "d", "Destroy", "r", "Refresh", "m", "Modules", "←→", "Expand")...)
+		keys(append(pairs, "d", "Destroy", "r", "Refresh", "m", "Modules", "o", "Providers", "←→", "Expand")...)
 		return
 	}
 	if changed {
@@ -515,7 +527,7 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		if c.w < 110 {
 			pairs = append(pairs, "1", "Explorer")
 		}
-		keys(append(pairs, "m", "Modules", "Ctrl+A", "All visible", "d", "Destroy", "r", "Refresh")...)
+		keys(append(pairs, "m", "Modules", "o", "Providers", "Ctrl+A", "All visible", "d", "Destroy", "r", "Refresh")...)
 		return
 	}
 	keys(":", "Views", "/", "Filter", "Enter", action, "1", "Explorer", "Tab", "Focus")

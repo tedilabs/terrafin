@@ -50,7 +50,7 @@ module "dynamic_version" {
 	if err == nil || strings.Contains(fmt.Sprint(calls, err), "secret") {
 		t.Fatal("partial scan exposed credentials or hid unresolved calls")
 	}
-	want := map[string]ModuleCall{
+	want := map[string]Dependency{
 		"vpc":  {Name: "vpc", Source: "team/network/aws//modules/vpc", Version: "~> 1.2, < 1.5", Installed: "1.3.4"},
 		"db":   {Name: "db", Source: "team/database/aws", Version: "2.1.0"},
 		"repo": {Name: "repo", Source: "git::https://git.example.org/app.git//modules/http", Version: "v1.2.3"},

@@ -26,8 +26,9 @@ It starts inside a nested Git directory at 80×24, compares the header to
 `--version`, checks the view and scope in the footer, opens the command menu,
 completes `:modules`,
 checks an offline registry response and two calls grouped into one row,
-opens the scope picker and returns
-to Projects. It checks the empty inventory, marks `dev`, moves to `prod`,
+opens the scope picker and presses `o` to check the built-in provider and
+a registry requirement, alias and lock. It returns through Modules to
+Projects. It checks the empty inventory, marks `dev`, moves to `prod`,
 visits details, edits an empty filter, returns to `:workspaces`, rescans
 and verifies that the plan prompt still names only `dev`.
 It backs out with `Ctrl+C`, checks the full scope with `1 h p`, cancels,
@@ -122,6 +123,21 @@ an empty directory. Check that each archive contains one executable named
 `terrafin`, that its CPU and OS match the filename, and that the native
 binary reports the expected version. Repeat `make dist` with the same
 toolchain and checkout and compare manifests.
+
+## Provider consumers on 2026-12-21
+
+In a fresh demo, `:providers` showed the built-in provider across three
+projects and 12 workspaces. Selecting `api` with `s` in Modules and pressing
+`o` showed just its four workspaces. In a separate Git fixture, the
+[Providers capture](images/providers.png) shows synthetic lock selections
+and public registry metadata. Two versions of AWS share the same constraint.
+The TUI counted ten workspaces in the selected group, including four in
+a project with an alias. A loopback proxy failure left the table usable.
+Connecting to an older daemon offered a restart and kept Modules available.
+
+Tests cover HCL and JSON, overrides, implicit providers, missing and invalid
+locks, stale lock entries, private registry endpoints, deduplicated requests,
+scope transitions and sorting help at 38, 80 and 118 columns.
 
 ## Module consumers on 2026-12-21
 

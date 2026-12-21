@@ -26,15 +26,15 @@ func moduleFixture(t *testing.T) (*model, *[]string) {
 	m.view = projects
 	m.snap.Catalog.Projects = nil
 	var lookups []string
-	shared := project.ModuleCall{Name: "vpc", Source: "team/network/aws", Version: "1.0.0", Installed: "1.0.0"}
+	shared := project.Dependency{Name: "vpc", Source: "team/network/aws", Version: "1.0.0", Installed: "1.0.0"}
 	other := shared
 	other.Name = "mirror"
 	newer := shared
 	newer.Version = "2.0.0"
-	all := []core.ModuleProject{
-		{Root: "/infra/apps/api", Calls: []project.ModuleCall{shared, other, newer}, Listed: true, Workspaces: []string{"default", "dev"}},
-		{Root: "/infra/apps/www", Calls: []project.ModuleCall{shared}, Listed: true, Workspaces: []string{"default", "prod"}},
-		{Root: "/infra/apps-old/api", Calls: []project.ModuleCall{shared}},
+	all := []core.DependencyProject{
+		{Root: "/infra/apps/api", Calls: []project.Dependency{shared, other, newer}, Listed: true, Workspaces: []string{"default", "dev"}},
+		{Root: "/infra/apps/www", Calls: []project.Dependency{shared}, Listed: true, Workspaces: []string{"default", "prod"}},
+		{Root: "/infra/apps-old/api", Calls: []project.Dependency{shared}},
 	}
 	for _, p := range all {
 		m.snap.Catalog.Projects = append(m.snap.Catalog.Projects, project.Project{Path: p.Root, Name: strings.TrimPrefix(p.Root, "/infra/")})
@@ -111,11 +111,11 @@ func TestModuleBrowser(t *testing.T) {
 	}
 	press(m, tcell.KeyEsc)
 	typeText(m, "V")
-	if m.rows(false)[0].module.version != "1.0.0" {
+	if m.rows(false)[0].dependency.version != "1.0.0" {
 		t.Fatal("version sort")
 	}
 	typeText(m, "V")
-	if m.rows(false)[0].module.version != "2.0.0" {
+	if m.rows(false)[0].dependency.version != "2.0.0" {
 		t.Fatal("reverse version sort")
 	}
 }
@@ -145,8 +145,8 @@ func TestModuleScopeExcludesSiblingPrefixes(t *testing.T) {
 
 func TestPartialModuleScanStaysVisible(t *testing.T) {
 	m, _ := moduleFixture(t)
-	m.modules.projects[0].Problem = "dynamic module source"
-	m.groupModules()
+	m.dependencies.projects[0].Problem = "dynamic module source"
+	m.groupDependencies()
 	v := render(t, m, 38, 9)
 	if !strings.Contains(v, "!1 partial") {
 		t.Fatal(v)
@@ -200,7 +200,7 @@ func TestModulesNoCheckoutAndPlainSearch(t *testing.T) {
 	m, _ := moduleFixture(t)
 	typeText(m, "/12!MVLPW")
 	press(m, tcell.KeyEnter)
-	if m.filter != "12!MVLPW" || m.modules.column != 0 || m.dialog != nil {
+	if m.filter != "12!MVLPW" || m.dependencies.column != 0 || m.dialog != nil {
 		t.Fatal("query changed actions")
 	}
 	press(m, tcell.KeyEsc)
@@ -221,10 +221,10 @@ func TestModulesNoCheckoutAndPlainSearch(t *testing.T) {
 
 func TestModuleSortKeepsConsumerDetails(t *testing.T) {
 	m, _ := moduleFixture(t)
-	p := m.modules.projects[0]
+	p := m.dependencies.projects[0]
 	p.Calls = p.Calls[2:]
 	p.Listed, p.Workspaces = false, nil
-	m.groupModules()
+	m.groupDependencies()
 	base := m.send
 	m.send = func(req d.Request, reply func(d.Response, error)) {
 		if req.Op == d.ModuleWorkspaces {
@@ -238,7 +238,7 @@ func TestModuleSortKeepsConsumerDetails(t *testing.T) {
 	render(t, m, 80, 24)
 	id := m.cursor[modules]
 	press(m, tcell.KeyEnter)
-	if r, ok := m.current(false); !ok || r.id != id || r.module.version != "2.0.0" || r.module.count() != "4" || m.rows(false)[1].id != id {
+	if r, ok := m.current(false); !ok || r.id != id || r.dependency.version != "2.0.0" || r.dependency.count() != "4" || m.rows(false)[1].id != id {
 		t.Fatal("opening details changed the selected module")
 	}
 }
@@ -261,16 +261,16 @@ func TestModuleRegistryScopeAndRetry(t *testing.T) {
 	m := sample()
 	m.view = projects
 	m.cursor[projects] = m.root
-	a := project.ModuleCall{Name: "net", Source: "team/network/aws", Version: "~> 1.0"}
-	b := project.ModuleCall{Name: "dns", Source: a.Source + "//modules/dns", Version: "2.0.0"}
-	c := project.ModuleCall{Name: "b", Source: "other/team/aws", Version: "2.9.0"}
-	local := project.ModuleCall{Name: "labels", Source: "/infra/lib", Version: "local"}
+	a := project.Dependency{Name: "net", Source: "team/network/aws", Version: "~> 1.0"}
+	b := project.Dependency{Name: "dns", Source: a.Source + "//modules/dns", Version: "2.0.0"}
+	c := project.Dependency{Name: "b", Source: "other/team/aws", Version: "2.9.0"}
+	local := project.Dependency{Name: "labels", Source: "/infra/lib", Version: "local"}
 	base := m.send
 	m.send = func(req d.Request, accept func(d.Response, error)) {
 		if req.Op == d.Modules {
-			accept(d.Response{Modules: []core.ModuleProject{
-				{Root: m.root, Calls: []project.ModuleCall{a, b, local}, Listed: true},
-				{Root: "/infra/서울", Calls: []project.ModuleCall{a, c}, Listed: true},
+			accept(d.Response{Modules: []core.DependencyProject{
+				{Root: m.root, Calls: []project.Dependency{a, b, local}, Listed: true},
+				{Root: "/infra/서울", Calls: []project.Dependency{a, c}, Listed: true},
 			}}, nil)
 			return
 		}
@@ -301,11 +301,11 @@ func TestModuleRegistryScopeAndRetry(t *testing.T) {
 	}
 	complete(other, "2.9.0", nil)
 	typeText(m, "L")
-	if m.rows(false)[0].module.source != c.Source {
+	if m.rows(false)[0].dependency.source != c.Source {
 		t.Fatal("latest version order")
 	}
 	typeText(m, "L")
-	if !strings.HasPrefix(m.rows(false)[0].module.source, a.Source) {
+	if !strings.HasPrefix(m.rows(false)[0].dependency.source, a.Source) {
 		t.Fatal("reverse latest order")
 	}
 	typeText(m, "/2.10.0")
@@ -315,7 +315,7 @@ func TestModuleRegistryScopeAndRetry(t *testing.T) {
 	}
 	press(m, tcell.KeyEsc)
 	before, stale := ctx, complete
-	m.loadModules(moduleScope{}, projects)
+	m.loadDependencies(dependencyScope{}, projects)
 	if before.Err() == nil {
 		t.Fatal("prior registry query not canceled on rescan")
 	}
@@ -336,16 +336,16 @@ func TestModuleRegistryScopeAndRetry(t *testing.T) {
 func TestModuleVersionSortUsesNumericComponents(t *testing.T) {
 	for _, prefix := range []string{"v", "~> ", ">= ", ""} {
 		m, _ := moduleFixture(t)
-		p := m.modules.projects[0]
+		p := m.dependencies.projects[0]
 		p.Calls = nil
 		for _, v := range []string{"1.10.0", "10.0.0", "1.2.0", "2.0.1", "1.9.0"} {
-			p.Calls = append(p.Calls, project.ModuleCall{Name: "vpc", Source: "team/network/aws", Version: prefix + v})
+			p.Calls = append(p.Calls, project.Dependency{Name: "vpc", Source: "team/network/aws", Version: prefix + v})
 		}
-		m.modules.projects = m.modules.projects[:1]
-		m.groupModules()
+		m.dependencies.projects = m.dependencies.projects[:1]
+		m.groupDependencies()
 		typeText(m, "V")
 		for i, v := range []string{"1.2.0", "1.9.0", "1.10.0", "2.0.1", "10.0.0"} {
-			if got := m.rows(false)[i].module.version; got != prefix+v {
+			if got := m.rows(false)[i].dependency.version; got != prefix+v {
 				t.Fatalf("row %d: got %s, expected %s", i, got, prefix+v)
 			}
 		}
@@ -360,7 +360,7 @@ func TestModuleRescanKeepsQueryOrderAndMissingScope(t *testing.T) {
 	typeText(m, "VV/mirror")
 	press(m, tcell.KeyEnter)
 	m.scanned(d.Response{Snapshot: m.snap}, nil)
-	if m.filter != "mirror" || m.modules.column != 'V' || !m.modules.descending || len(m.rows(false)) != 1 {
+	if m.filter != "mirror" || m.dependencies.column != 'V' || !m.dependencies.descending || len(m.rows(false)) != 1 {
 		t.Fatal("lost query or sort order")
 	}
 	next := m.snap
@@ -384,8 +384,8 @@ func TestModuleRescanKeepsQueryOrderAndMissingScope(t *testing.T) {
 
 func TestCompactModulesKeepFilterAndSelectedCountVisible(t *testing.T) {
 	m, _ := moduleFixture(t)
-	m.modules.scope = moduleScope{"Directory", "/infra/a/very/long/path/green"}
-	m.snap.Catalog.Projects = append(m.snap.Catalog.Projects, project.Project{Path: m.modules.scope.path + "/api"})
+	m.dependencies.scope = dependencyScope{"Directory", "/infra/a/very/long/path/green"}
+	m.snap.Catalog.Projects = append(m.snap.Catalog.Projects, project.Project{Path: m.dependencies.scope.path + "/api"})
 	typeText(m, "/network")
 	press(m, tcell.KeyEnter)
 	for _, key := range []string{"P", "W"} {
@@ -408,13 +408,13 @@ func TestCompactModulesKeepFilterAndSelectedCountVisible(t *testing.T) {
 
 func TestConsumerWorkspaceSearchAndNarrowScroll(t *testing.T) {
 	m, _ := moduleFixture(t)
-	p := m.modules.projects[2]
+	p := m.dependencies.projects[2]
 	p.Listed = true
 	p.Workspaces = []string{"default", "long-payments-workers-prod", "long-payments-workers-stage"}
-	m.groupModules()
+	m.groupDependencies()
 	typeText(m, "/workers-stage")
 	press(m, tcell.KeyEnter)
-	if rows := m.rows(false); len(rows) != 1 || rows[0].module.count() != "7" {
+	if rows := m.rows(false); len(rows) != 1 || rows[0].dependency.count() != "7" {
 		t.Fatal("workspace search must keep the whole consumer group")
 	}
 	press(m, tcell.KeyEnter)
@@ -434,7 +434,7 @@ func TestConsumerWorkspaceSearchAndNarrowScroll(t *testing.T) {
 
 func TestWideConsumerWithLongProject(t *testing.T) {
 	m, _ := moduleFixture(t)
-	p := m.modules.projects[0]
+	p := m.dependencies.projects[0]
 	m.projectNames = map[string]string{p.Root: strings.Repeat("region-", 9) + "orders"}
 	if got := render(t, m, 80, 24); !strings.Contains(got, "orders") || !strings.Contains(got, "dev") {
 		t.Fatal(got)
@@ -443,19 +443,19 @@ func TestWideConsumerWithLongProject(t *testing.T) {
 
 func TestModuleWorkspaceCommandUsesTheDisplayedProject(t *testing.T) {
 	for _, tc := range []struct {
-		scope moduleScope
+		scope dependencyScope
 		want  string
 	}{
-		{moduleScope{"Project", "/infra/apps/www"}, "/infra/apps/www"},
-		{moduleScope{}, "/infra/apps-old/api"},
-		{moduleScope{"Project", "/infra/removed"}, ""},
-		{moduleScope{"Directory", "/infra/apps"}, ""},
+		{dependencyScope{"Project", "/infra/apps/www"}, "/infra/apps/www"},
+		{dependencyScope{}, "/infra/apps-old/api"},
+		{dependencyScope{"Project", "/infra/removed"}, ""},
+		{dependencyScope{"Directory", "/infra/apps"}, ""},
 	} {
 		m, _ := moduleFixture(t)
 		m.root = "/infra/apps-old/api"
 		m.cursor[workspaces] = "dev"
-		m.modules.scope = tc.scope
-		m.groupModules()
+		m.dependencies.scope = tc.scope
+		m.groupDependencies()
 		var load string
 		base := m.send
 		m.send = func(req d.Request, reply func(d.Response, error)) {

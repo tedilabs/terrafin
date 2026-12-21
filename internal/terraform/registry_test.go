@@ -42,6 +42,53 @@ func TestRegistryPackage(t *testing.T) {
 	}
 }
 
+func TestProviderRegistry(t *testing.T) {
+	for source, want := range map[string]string{
+		"hashicorp/aws":                       "registry.terraform.io/hashicorp/aws",
+		"registry.terraform.io/HashiCorp/aws": "registry.terraform.io/hashicorp/aws",
+		"private.example.org/org/tool":        "private.example.org/org/tool",
+		"terraform.io/builtin/terraform":      "",
+		"https://secret@example.org/org/tool": "",
+		"../local":                            "", "team/name?token=x": "", "org/name/aws": "",
+		"registry.terraform.io/example.org/org/wrong": "",
+	} {
+		if got := ProviderPackage(source); got != want {
+			t.Errorf("%q got %q want %q", source, got, want)
+		}
+	}
+	r := Runner{Env: []string{"TF_TOKEN_private_example_org=private"}, transport: registryTransport(func(req *http.Request) (int, string) {
+		want := ""
+		switch req.URL.Host + req.URL.Path {
+		case "private.example.org/.well-known/terraform.json":
+			if req.Header.Get("Authorization") != "" {
+				t.Error("credentials sent during discovery")
+			}
+			return 200, `{"modules.v1":"/wrong/","providers.v1":"/tf/providers/"}`
+		case "private.example.org/tf/providers/org/tool/versions":
+			want = "Bearer private"
+		case "registry.terraform.io/v1/providers/hashicorp/aws/versions":
+		default:
+			t.Errorf("unexpected URL %v", req.URL)
+		}
+		if req.Header.Get("Authorization") != want {
+			t.Error("wrong registry authorization")
+		}
+		return 200, `{"versions":[{"version":"2.0.0-rc1"},{"version":"1.10.0"},{"version":"1.9.0"}]}`
+	})}
+	for _, pkg := range []string{"registry.terraform.io/hashicorp/aws", "private.example.org/org/tool"} {
+		var version string
+		r.LatestProviders(t.Context(), []string{pkg}, func(name, v string, err error) {
+			if name != pkg || err != nil {
+				t.Error(name, err)
+			}
+			version = v
+		})
+		if version != "1.10.0" {
+			t.Error(pkg, version)
+		}
+	}
+}
+
 func TestRegistryStableVersions(t *testing.T) {
 	home := t.TempDir()
 	write(t, home, ".terraformrc", `credentials_helper "tfvault" {}`)

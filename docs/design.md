@@ -152,6 +152,15 @@ honor an explicit project scope. If a broader scope excludes the prior
 project, ask the user to select a project before loading any workspace.
 Keep partial counts visible while remote names are unknown. [ADR 0010](adr/0010-module-inventory.md) defines consumer identity.
 
+## Provider inventory
+
+[Providers](tui.md#browse-providers) uses the same scope and consumer rules.
+Group direct requirements by provider address and declared version constraint.
+Compare each group with the stable registry release and highlight differences
+between projects' lock selections. Keep exact selections and aliases beside
+the consuming workspaces in details. [ADR 0016](adr/0016-provider-inventory.md)
+defines which references count and how missing locks appear.
+
 ## Configuration
 
 **Explicit flags override environment variables, which override YAML and

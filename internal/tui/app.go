@@ -32,6 +32,7 @@ const (
 const (
 	projects   = "projects"
 	modules    = "modules"
+	providers  = "providers"
 	workspaces = "workspaces"
 	runs       = "runs"
 	stateView  = "state"
@@ -60,7 +61,7 @@ type model struct {
 
 	view, root       string
 	state            stateTable
-	modules          *modulePage
+	dependencies     *dependencyPage
 	lookupVersions   func(context.Context, []string, func(string, string, error))
 	focus            pane
 	cursor           map[string]string
@@ -145,15 +146,19 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, nerdFon
 			}
 		}()
 	}
-	// Registry metadata lives only while browsing Modules. Use this
+	// Registry metadata lives only while browsing dependencies. Use this
 	// terminal's environment and cancel helper processes before detaching.
 	var lookups sync.WaitGroup
 	defer lookups.Wait()
-	defer m.closeModules()
+	defer m.closeDependencies()
 	m.lookupVersions = func(ctx context.Context, packages []string, apply func(string, string, error)) {
+		runner := tf.Runner{Env: os.Environ()}
+		lookup := runner.LatestModules
+		if m.view == providers {
+			lookup = runner.LatestProviders
+		}
 		lookups.Go(func() {
-			runner := tf.Runner{Env: os.Environ()}
-			runner.LatestModules(ctx, packages, func(pkg, version string, err error) {
+			lookup(ctx, packages, func(pkg, version string, err error) {
 				select {
 				case answers <- func() { apply(pkg, version, err) }:
 				case <-ctx.Done():
@@ -496,13 +501,13 @@ func (m *model) scanned(out d.Response, err error) {
 	// Keep marked identities. A missing or rebound target blocks the batch
 	// until the operator clears the selection or selects the visible set.
 	m.notice("Projects reloaded")
-	if m.view == modules {
+	if isDependencyView(m.view) {
 		m.focus = list
-		if m.modules.choosing {
-			m.filter, m.cursor[modules] = m.modules.savedFilter, m.modules.savedID
+		if m.dependencies.choosing {
+			m.filter, m.cursor[m.view] = m.dependencies.savedFilter, m.dependencies.savedID
 		}
-		m.loadModules(m.modules.scope, m.modules.back)
-		if m.missingModuleScope() {
+		m.loadDependencies(m.dependencies.scope, m.dependencies.back)
+		if m.missingDependencyScope() {
 			m.notice("Scope missing · s Scope")
 		}
 		return

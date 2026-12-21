@@ -34,6 +34,12 @@ type Config struct {
 }
 
 func rootBlocks(dir string) (hcl.Blocks, error) {
+	return configBlocks(dir, []hcl.BlockHeaderSchema{
+		{Type: "terraform"}, {Type: "module", LabelNames: []string{"name"}},
+	})
+}
+
+func configBlocks(dir string, blocksToRead []hcl.BlockHeaderSchema) (hcl.Blocks, error) {
 	var blocks hcl.Blocks
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -56,9 +62,7 @@ func rootBlocks(dir string) (hcl.Blocks, error) {
 		if d.HasErrors() {
 			return nil, fmt.Errorf("cannot parse %s: %s", e.Name(), d[0].Summary)
 		}
-		root, _, d := f.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
-			{Type: "terraform"}, {Type: "module", LabelNames: []string{"name"}},
-		}})
+		root, _, d := f.Body.PartialContent(&hcl.BodySchema{Blocks: blocksToRead})
 		if d.HasErrors() {
 			return nil, fmt.Errorf("invalid root in %s", e.Name())
 		}

@@ -41,7 +41,7 @@ func (t Target) Label() string {
 	return filepath.Base(t.Root) + "/" + t.Workspace
 }
 
-func (r Runner) ModuleCalls(root string) ([]project.ModuleCall, error) {
+func (r Runner) ModuleCalls(root string) ([]project.Dependency, error) {
 	return project.ReadModules(root, r.sourceDataDir(root))
 }
 

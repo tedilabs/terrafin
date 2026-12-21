@@ -132,11 +132,11 @@ func TestExplorerMissingTargetDoesNotPlanAnotherProject(t *testing.T) {
 }
 
 func TestExplorerActionsIgnoreBackgroundView(t *testing.T) {
-	for _, view := range []string{projects, workspaces, runs, modules, stateView} {
+	for _, view := range []string{projects, workspaces, runs, modules, providers, stateView} {
 		t.Run(view, func(t *testing.T) {
 			m := sample()
 			m.view = view
-			m.modules = &modulePage{}
+			m.dependencies = &dependencyPage{}
 			m.state.target = m.snap.Workspaces[m.root][0]
 			m.state.resources = []tf.Resource{{Address: "terraform_data.old"}}
 			m.snap.Runs = []core.Run{{ID: 1, Status: core.Failed, Action: tf.Plan, Job: tf.Job{Target: m.state.target, Action: tf.Plan}}}

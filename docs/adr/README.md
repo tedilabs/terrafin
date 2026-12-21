@@ -19,6 +19,7 @@
 | [0013](0013-recover-saved-plans.md) | Hand off intact saved plans without transferring approval rights | Accepted |
 | [0014](0014-forced-restarts.md) | Show shutdown blockers and require explicit confirmation to force a daemon restart | Accepted |
 | [0015](0015-explorer-actions.md) | Target the highlighted explorer node independently of list selections | Accepted |
+| [0016](0016-provider-inventory.md) | Group provider requirements and compare per-project lock selections | Accepted |
 
 Accepted records define agreed constraints. Proposed records describe choices
 to validate during development. Implementation status belongs in the release

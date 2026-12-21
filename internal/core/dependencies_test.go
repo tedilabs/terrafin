@@ -9,7 +9,7 @@ import (
 	"github.com/tedilabs/terrafin/internal/config"
 )
 
-func TestModulesDoNotLoadInventoryOrAuthorizeTargets(t *testing.T) {
+func TestDependenciesDoNotLoadInventoryOrAuthorizeTargets(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -18,7 +18,8 @@ func TestModulesDoNotLoadInventoryOrAuthorizeTargets(t *testing.T) {
 	if err = os.MkdirAll(filepath.Join(root, "terraform.tfstate.d", "dev"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(root, "main.tf"), []byte(`module "network" { source="../network" }`), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(root, "main.tf"), []byte(`module "network" { source="../network" }
+provider "random" {}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	settings := config.Defaults()
@@ -43,6 +44,13 @@ func TestModulesDoNotLoadInventoryOrAuthorizeTargets(t *testing.T) {
 		if _, err := other.ModuleWorkspaces(t.Context(), root); err == nil {
 			t.Fatal("foreign root listed")
 		}
+	}
+	providers, err := a.Providers(t.Context())
+	if err != nil || len(providers) != 1 || len(providers[0].Calls) != 1 || providers[0].Calls[0].Source != "hashicorp/random" || !slices.Equal(providers[0].Workspaces, []string{"default", "dev"}) {
+		t.Fatal(providers, err)
+	}
+	if got, err := b.Providers(t.Context()); err != nil || len(got) > 0 {
+		t.Fatal("providers leaked to an unrelated terminal", got, err)
 	}
 	list, err := a.Modules(t.Context())
 	if err != nil || len(list) != 1 || len(list[0].Calls) != 1 || !list[0].Listed || !slices.Equal(list[0].Workspaces, []string{"default", "dev"}) {

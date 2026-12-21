@@ -28,6 +28,7 @@ const (
 	Rescan           Operation = "rescan"
 	Load             Operation = "load"
 	Modules          Operation = "modules"
+	Providers        Operation = "providers"
 	ModuleWorkspaces Operation = "module-workspaces"
 	Submit           Operation = "submit"
 	Inspect          Operation = "inspect"
@@ -55,13 +56,14 @@ type Request struct {
 }
 
 type Response struct {
-	Snapshot core.Snapshot
-	Blocked  *core.Blocked
-	Events   []core.Event
-	IDs      []int
-	Details  core.Details
-	Modules  []core.ModuleProject
-	Names    []string
+	Snapshot  core.Snapshot
+	Blocked   *core.Blocked
+	Events    []core.Event
+	IDs       []int
+	Details   core.Details
+	Modules   []core.DependencyProject
+	Providers []core.DependencyProject
+	Names     []string
 }
 
 type Client struct {
@@ -140,6 +142,8 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 		err = a.Load(h.ctx, r.Root)
 	case Modules:
 		out.Modules, err = a.Modules(h.ctx)
+	case Providers:
+		out.Providers, err = a.Providers(h.ctx)
 	case ModuleWorkspaces:
 		out.Names, err = a.ModuleWorkspaces(h.ctx, r.Root)
 	case Submit:

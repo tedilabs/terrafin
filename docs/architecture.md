@@ -35,11 +35,15 @@ protocol. The daemon deduplicates submissions by request ID and intent.
 It resolves run IDs to private plan files. A client cannot supply a plan
 path or arbitrary shell command.
 
-The [module inventory](adr/0010-module-inventory.md) belongs to one
+The [module](adr/0010-module-inventory.md) and
+[provider](adr/0016-provider-inventory.md) inventories belong to one
 terminal. The core reads declarations on demand for that connection's
 catalog and accepts workspace lookups only for roots in it. These lookups
 share the bounded metadata request pool. They neither authorize execution
 nor add entries to the run journal or periodic snapshots.
+The terminal queries registry versions independently of core discovery.
+Changing views cancels outstanding lookups. Older protocol 2 daemons
+can continue serving existing operations until a restart enables Providers.
 
 ## Terminal and daemon lifetime
 

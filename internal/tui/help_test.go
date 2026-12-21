@@ -101,6 +101,13 @@ func TestGuideMapsEachSortKeyToItsColumn(t *testing.T) {
 	if v := render(t, m, 80, 24); strings.Contains(v, "Shift+") {
 		t.Fatal("scope picker does not sort", v)
 	}
+	m, _ = providerFixture(t)
+	command(m, "providers")
+	providerKeys := map[string]string{"N": "Provider name", "V": "Version constraint", "K": "Locked version", "L": "Latest", "P": "Projects", "W": "Workspaces"}
+	check(m, providerKeys)
+	typeText(m, "/not-found")
+	press(m, tcell.KeyEnter)
+	check(m, providerKeys)
 }
 
 func TestGuideExplainsHowToRecoverAnEmptyList(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-var views = []string{projects, workspaces, modules, runs}
+var views = []string{projects, workspaces, modules, providers, runs}
 
 type input struct {
 	prefix                    rune
@@ -77,13 +77,16 @@ func (m *model) commandIssue(cmd string) string {
 func (m *model) matches(value string) []string {
 	var result []string
 	value = strings.ToLower(value)
+	// Keep the original :p shortcut. :proj and :prov are unique prefixes.
+	if value == "p" {
+		return []string{projects}
+	}
 	for _, cmd := range views {
 		if strings.HasPrefix(cmd, value) {
 			result = append(result, cmd)
 		}
 	}
-	// Preserve :p for Projects. :pa completes the limit command.
-	if value != "p" && strings.HasPrefix("parallel", value) {
+	if strings.HasPrefix("parallel", value) {
 		result = append(result, "parallel")
 	}
 	for _, cmd := range m.commands() {
@@ -198,8 +201,8 @@ func (m *model) edit(e *tcell.EventKey) {
 				m.targetAction(choices[0])
 				return
 			}
-			if choices[0] == workspaces && m.view == modules && m.focus != explorer && len(m.snap.Catalog.Projects) > 0 {
-				if p, ok := m.moduleWorkspaceProject(); ok {
+			if choices[0] == workspaces && isDependencyView(m.view) && m.focus != explorer && len(m.snap.Catalog.Projects) > 0 {
+				if p, ok := m.dependencyWorkspaceProject(); ok {
 					m.open(p)
 				} else {
 					m.switchTo(projects)
@@ -259,10 +262,10 @@ func (m *model) edit(e *tcell.EventKey) {
 	}
 }
 func (m *model) switchTo(view string) {
-	m.switchToScope(view, moduleScope{})
+	m.switchToScope(view, dependencyScope{})
 }
 
-func (m *model) switchToScope(view string, scope moduleScope) {
+func (m *model) switchToScope(view string, scope dependencyScope) {
 	if view == workspaces {
 		if p, ok := m.current(m.focus == explorer); ok && (m.view == projects || m.view == runs || m.focus == explorer) {
 			root := p.project.Path
@@ -295,16 +298,20 @@ func (m *model) switchToScope(view string, scope moduleScope) {
 	back := m.view
 	m.view = view
 	m.filter = ""
-	if view == modules {
-		if back == modules {
-			back = m.modules.back
+	if isDependencyView(view) {
+		if isDependencyView(back) {
+			sameView := back == view
+			back = m.dependencies.back
+			if !sameView {
+				m.closeDependencies()
+			}
 		}
 		if back == stateView {
 			back = workspaces
 		}
-		m.loadModules(scope, back)
+		m.loadDependencies(scope, back)
 	} else {
-		m.closeModules()
+		m.closeDependencies()
 	}
 	if view != runs {
 		m.jumpRun = 0
@@ -379,12 +386,12 @@ func (m *model) openRecorded(r *core.Run, next func()) {
 
 func (m *model) open(r row) {
 	switch r.kind {
-	case modules:
-		if m.modules.choosing {
-			m.modules.scope = moduleScope{r.status, r.details}
-			m.modules.choosing = false
-			m.filter, m.cursor[modules] = "", ""
-			m.groupModules()
+	case modules, providers:
+		if m.dependencies.choosing {
+			m.dependencies.scope = dependencyScope{r.status, r.details}
+			m.dependencies.choosing = false
+			m.filter, m.cursor[m.view] = "", ""
+			m.groupDependencies()
 			return
 		}
 		m.setFocus(preview)
@@ -443,8 +450,8 @@ func (m *model) setFocus(next pane) {
 		}
 	}
 	m.focus = next
-	if m.view == modules && next == preview {
-		m.moduleWorkspaces(false)
+	if isDependencyView(m.view) && next == preview {
+		m.dependencyWorkspaces(false)
 	}
 	m.scroll = 0
 	m.follow = true
@@ -461,11 +468,11 @@ func (m *model) escape() {
 		m.marked = nil
 	case m.filter != "":
 		m.filter = ""
-	case m.view == modules && m.modules.choosing:
-		m.modules.choosing = false
-		m.cursor[modules], m.filter = m.modules.savedID, m.modules.savedFilter
-	case m.view == modules:
-		m.switchTo(m.modules.back)
+	case isDependencyView(m.view) && m.dependencies.choosing:
+		m.dependencies.choosing = false
+		m.cursor[m.view], m.filter = m.dependencies.savedID, m.dependencies.savedFilter
+	case isDependencyView(m.view):
+		m.switchTo(m.dependencies.back)
 	case m.view == runs && m.timeline:
 		m.timelineKey('t')
 	case m.view == workspaces && m.snap.All:
@@ -646,8 +653,8 @@ func (m *model) key(e *tcell.EventKey) {
 	case tcell.KeyCtrlR:
 		m.rescan()
 	case tcell.KeyCtrlL, tcell.KeyCtrlW:
-		if m.view == modules && m.focus != explorer {
-			m.moduleWorkspaces(true)
+		if isDependencyView(m.view) && m.focus != explorer {
+			m.dependencyWorkspaces(true)
 			return
 		}
 		if m.view == runs && m.focus != explorer {
