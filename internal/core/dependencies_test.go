@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tedilabs/terrafin/internal/config"
+	"github.com/tedilabs/terrafin/internal/project"
 )
 
 func TestDependenciesDoNotLoadInventoryOrAuthorizeTargets(t *testing.T) {
@@ -45,14 +46,16 @@ provider "random" {}`), 0600); err != nil {
 			t.Fatal("foreign root listed")
 		}
 	}
-	providers, err := a.Providers(t.Context())
+	providerQuery := project.DependencyQuery{Providers: true}
+	moduleQuery := project.DependencyQuery{}
+	providers, err := a.Dependencies(t.Context(), providerQuery)
 	if err != nil || len(providers) != 1 || len(providers[0].Calls) != 1 || providers[0].Calls[0].Source != "hashicorp/random" || !slices.Equal(providers[0].Workspaces, []string{"default", "dev"}) {
 		t.Fatal(providers, err)
 	}
-	if got, err := b.Providers(t.Context()); err != nil || len(got) > 0 {
+	if got, err := b.Dependencies(t.Context(), providerQuery); err != nil || len(got) > 0 {
 		t.Fatal("providers leaked to an unrelated terminal", got, err)
 	}
-	list, err := a.Modules(t.Context())
+	list, err := a.Dependencies(t.Context(), moduleQuery)
 	if err != nil || len(list) != 1 || len(list[0].Calls) != 1 || !list[0].Listed || !slices.Equal(list[0].Workspaces, []string{"default", "dev"}) {
 		t.Fatal(list, err)
 	}
@@ -69,7 +72,7 @@ provider "random" {}`), 0600); err != nil {
 	if err = a.Rescan(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	list, err = a.Modules(t.Context())
+	list, err = a.Dependencies(t.Context(), moduleQuery)
 	if err != nil || len(list) != 1 || len(list[0].Calls) != 1 || list[0].Problem == "" || !slices.Equal(list[0].Workspaces, ws) {
 		t.Fatal("unresolved sibling hid a static call's consumers", list, err)
 	}
@@ -79,7 +82,7 @@ provider "random" {}`), 0600); err != nil {
 	if err = a.Load(t.Context(), root); err == nil {
 		t.Fatal("module lookup bypassed normal project validation")
 	}
-	if list, err := b.Modules(t.Context()); err != nil || len(list) > 0 {
+	if list, err := b.Dependencies(t.Context(), moduleQuery); err != nil || len(list) > 0 {
 		t.Fatal(list, err)
 	}
 	s, err := a.Snapshot()

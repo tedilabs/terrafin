@@ -18,19 +18,15 @@ import (
 
 const BuiltinTerraform = "terraform.io/builtin/terraform"
 
-// ReadProviders reads only the root module. A lock can contain transitive
-// dependencies or stale entries, so it never introduces a new consumer.
-func ReadProviders(root string) ([]Dependency, error) {
-	blocks, err := configBlocks(root, []hcl.BlockHeaderSchema{
-		{Type: "terraform"}, {Type: "provider", LabelNames: []string{"name"}},
-		{Type: "resource", LabelNames: []string{"type", "name"}},
-		{Type: "data", LabelNames: []string{"type", "name"}},
-		{Type: "ephemeral", LabelNames: []string{"type", "name"}},
-		{Type: "action", LabelNames: []string{"type", "name"}},
-	})
-	if err != nil {
-		return nil, err
-	}
+var providerBlocks = []hcl.BlockHeaderSchema{
+	{Type: "provider", LabelNames: []string{"name"}},
+	{Type: "resource", LabelNames: []string{"type", "name"}},
+	{Type: "data", LabelNames: []string{"type", "name"}},
+	{Type: "ephemeral", LabelNames: []string{"type", "name"}},
+	{Type: "action", LabelNames: []string{"type", "name"}},
+}
+
+func providerDeclarations(blocks hcl.Blocks) ([]Dependency, error) {
 	// Apply overrides last. A required_providers override replaces just
 	// the requirement for that local name, including its source.
 	required := map[string]hcl.Expression{}
@@ -43,6 +39,8 @@ func ReadProviders(root string) ([]Dependency, error) {
 				continue
 			}
 			switch b.Type {
+			case "module":
+				continue
 			case "terraform":
 				body, _, d := b.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: "required_providers"}}})
 				if d.HasErrors() {
@@ -92,13 +90,6 @@ func ReadProviders(root string) ([]Dependency, error) {
 			refs[ref] = ""
 		}
 	}
-	if len(refs) == 0 {
-		return nil, errors.Join(issues...)
-	}
-	locked, err := providerLocks(root)
-	if err != nil {
-		issues = append(issues, err)
-	}
 	var deps []Dependency
 	for _, ref := range slices.Sorted(maps.Keys(refs)) {
 		name, _, _ := strings.Cut(ref, ".")
@@ -136,7 +127,7 @@ func ReadProviders(root string) ([]Dependency, error) {
 		default:
 			version = normalizeVersion(version)
 		}
-		deps = append(deps, Dependency{Name: ref, Source: source, Version: version, Locked: locked[source]})
+		deps = append(deps, Dependency{Name: ref, Source: source, Version: version})
 	}
 	return deps, errors.Join(issues...)
 }

@@ -55,7 +55,7 @@ ephemeral "tls_private_key" "key" {}
 provider "registry.terraform.io/team/unused" { version = "0.2.0" }
 `,
 	})
-	got, err := ReadProviders(root)
+	got, err := (DependencyQuery{Providers: true}).Read(t.Context(), root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestProviderJSONAndOverrides(t *testing.T) {
 `,
 		"provider.tf": `provider "time" {version = "~>0.10"}`,
 	})
-	got, err := ReadProviders(root)
+	got, err := (DependencyQuery{Providers: true}).Read(t.Context(), root, "")
 	want := []Dependency{
 		{Name: "cloud", Source: "custom/two", Version: ">= 2"},
 		{Name: "cloud.eu", Source: "custom/two", Version: ">= 2"},
@@ -114,7 +114,7 @@ provider "computed" {}
 resource "bad_key" "this" {}
 `,
 	})
-	got, err := ReadProviders(root)
+	got, err := (DependencyQuery{Providers: true}).Read(t.Context(), root, "")
 	if err == nil || len(got) != 1 || got[0].Source != "team/okay" || strings.Contains(fmt.Sprint(got, err), "credential") {
 		t.Fatal(got, err)
 	}
@@ -134,7 +134,7 @@ data "http" "index" {}
 data "http" "index" { provider = cloud.east }
 `,
 	})
-	got, err := ReadProviders(root)
+	got, err := (DependencyQuery{Providers: true}).Read(t.Context(), root, "")
 	if err != nil || len(got) != 3 || got[0].Name != "cloud" || got[1].Name != "cloud.east" || got[2].Name != "cloud.west" {
 		t.Fatal("overrides invented unused providers", got, err)
 	}
@@ -151,7 +151,7 @@ func TestProviderLocksAreAdvisory(t *testing.T) {
 		} else if err := os.WriteFile(path, []byte(lock), 0600); err != nil {
 			t.Fatal(err)
 		}
-		got, err := ReadProviders(root)
+		got, err := (DependencyQuery{Providers: true}).Read(t.Context(), root, "")
 		if err == nil || len(got) != 1 || got[0].Locked != "" || !strings.Contains(err.Error(), ".terraform.lock.hcl") || strings.Contains(err.Error(), "credential") {
 			t.Fatal(got, err)
 		}

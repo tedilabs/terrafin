@@ -41,8 +41,8 @@ press `Ctrl+L` to open its recorded project.
 | --- | --- | --- |
 | `:projects` | Roots, backend, readiness and managed counts for opened projects | Browse workspaces |
 | `:workspaces` | Managed instances, state versions, variables and activity | Read state |
-| [`:modules`](#browse-modules) | Module sources, versions, latest releases and consumer counts | List the declaring projects and all their workspaces |
-| [`:providers`](#browse-providers) | Provider requirements, lock selections, latest releases and consumer counts | Inspect per-project locks, aliases and workspaces |
+| [`:modules`](#browse-modules) | Module sources, types, versions, latest releases and consumer counts | Follow call paths to projects and their workspaces |
+| [`:providers`](#browse-providers) | Provider requirements, types, locks, latest releases and consumer counts | Inspect paths, per-project locks, aliases and workspaces |
 | `:runs` | Shared work across projects, newest first | Inspect a pending plan, open an available state result or focus the log |
 
 - Press `1` for the explorer, `2` for the list and `3` for details. `Tab` and
@@ -232,6 +232,35 @@ index. An unsupported or unreadable state leaves the count unknown. An
 explicit `s` still requests a full state view. See the
 [cache design and privacy limits](adr/0007-state-cache.md).
 
+## Trace a dependency
+
+Open `:modules` or `:providers` and look at **TYPE**. The label describes
+where the reference appears in the selected projects.
+
+| TYPE | Example in Consumers | Meaning |
+| --- | --- | --- |
+| EXPLICIT | `module.vpc` | A project root calls this module |
+| IMPLICIT | `module.platform.module.ingress` | A child module calls this dependency |
+| EXPLICIT+IMPLICIT | `provider.aws` and `module.platform.provider.aws` | Both paths occur in this group, possibly in different projects |
+
+Press `Shift+T` to sort by type. Narrow tables use **E**, **I** or **E+I**.
+Type `/implicit` and press `Enter` to include every group with a nested
+reference. A mixed group also matches `/explicit`. Search for
+`/module.platform` to follow one path across the table. Press `Enter` on
+a result to see every path under its consuming project. Press `Esc` to
+return to the list. Filtering keeps all consumers of a matching group.
+Choosing a scope with `s` recomputes the types and totals.
+
+Terrafin follows local modules and packages already installed in
+`TF_DATA_DIR` (normally `.terraform`). **!1 partial** means one project
+has an incomplete scan. Press `!` to identify the affected paths.
+For a missing or stale installation, review the project and use `i` in
+Projects to install dependencies in `.terraform`. For a custom data
+directory, use your normal Terraform initialization with that directory.
+Return and press `Ctrl+R`. Browsing never installs packages. If you see **direct only**,
+reopen Terrafin and choose **Restart** at the daemon upgrade prompt.
+See [ADR 0017](adr/0017-transitive-dependencies.md) for discovery limits.
+
 ## Browse modules
 
 Before upgrading a module, find the projects that declare it. Start
@@ -242,8 +271,8 @@ press `Ctrl+L` on a run to open its recorded project.
 
 ![Modules compares two VPC declarations to the same latest release. The selected constraint covers ten workspaces in three projects.](images/modules.png)
 
-Here, `apps/api` declares both `module.vpc` and `module.peer` with
-`~> 5.0`. Its four workspaces count once. The other two projects contribute
+Here, `apps/api` has both `module.vpc` and `module.platform.module.vpc`
+with `~> 5.0`. Its four workspaces count once. The other two projects contribute
 three each. The row for `4.0.0` has its own consumers. Each project counts
 all of its workspaces, including empty ones and those where `count = 0`.
 
@@ -253,9 +282,9 @@ all of its workspaces, including empty ones and those where `count = 0`.
 | `o` in Modules | Open Providers in the same scope |
 | `:workspaces` | Open the project named in the command menu. An exact project scope takes priority. Wider scopes return to the previous project if it is in scope, otherwise you choose a project |
 | `s`, then `Enter` | Choose all projects, a directory and its descendants, or one exact project |
-| `/` | Filter by source, version, latest release, last installed version, call name, project path or known workspace name. Use it inside the scope picker too |
-| `M`, `V`, `L`, `P`, `W` | Sort by module, version, latest release, project count or known workspace count. `D` also sorts by version. Repeat to reverse |
-| `Enter` or `3` | Expand consumers, fetch missing workspace names and scroll with the arrows |
+| `/` | Filter by source, type, version, latest release, last installed version, call path, project path or known workspace name. Use it inside the scope picker too |
+| `M`, `T`, `V`, `L`, `P`, `W` | Sort by module, [type](#trace-a-dependency), version, latest release, project count or known workspace count. `D` also sorts by version. Repeat to reverse |
+| `Enter` or `3` | Expand consumers and paths, fetch missing workspace names and scroll with the arrows |
 | `Ctrl+L` | Reload names for the selected module, including failed lookups |
 | `!` | Show projects with an incomplete scan and the reason |
 | `Ctrl+R` | Rescan projects and declarations, then refresh registry versions |
@@ -276,7 +305,8 @@ a Git ref (`HEAD` if omitted), `local` for a local directory or `—` for
 other unversioned downloads. **Last init** comes from a local Terraform
 manifest and can be stale. Sorting compares numeric version components,
 including a leading `v` on a Git tag and the first bound of a constraint.
-Each distinct declaration keeps its own row.
+Each source and constraint has one row. A relative call inside an installed
+package uses its package version and subdirectory.
 
 **LATEST** shows the highest stable version published in the registry.
 It can fall outside the constraint in VERSION. Opening Modules queries
@@ -286,7 +316,7 @@ unavailable release. Select the row to see the reason and press `Ctrl+R`
 to retry. Private registries can invoke your [Terraform credentials helper](adr/0006-credentials-helpers.md).
 See [ADR 0010](adr/0010-module-inventory.md) for the lookup and grouping rules.
 
-Opening the table reads direct declarations and reuses known workspace
+Opening the table follows module calls and reuses known workspace
 names. A `?` means a list is missing. A count such as `≥4` means at least
 four are known. Focusing details can contact the selected projects'
 backends to list names. If an S3 configuration needs Terraform initialization
@@ -303,13 +333,14 @@ workspace in the list or explorer to start with just that project.
 
 Here `apps/api` and `apps/workers` lock AWS at `6.70.0`. The observability
 project locks `6.63.0`. All three declare `~> 6.0`, so they appear in one
-row with **mixed** in the lock column. The `aws.west` alias on `apps/api`
-leaves its four workspaces counted once. The older `~> 5.0` requirement
-has its own row.
+row with **mixed** in the lock column. The `aws.west` alias and the nested
+`module.platform.provider.aws` reference on `apps/api` leave its four
+workspaces counted once. The older `~> 5.0` requirement has its own row.
 
 | Column | Meaning | Sort |
 | --- | --- | --- |
 | PROVIDER | Registry address, with the public hostname omitted | `Shift+N` |
+| TYPE | [Root, nested or both](#trace-a-dependency). A root resource that implies a provider still counts as EXPLICIT | `Shift+T` |
 | VERSION | Declared constraint, `any` if omitted or `built-in` for Terraform itself | `Shift+V` |
 | LOCKED | Selection in `.terraform.lock.hcl`. A dash means no selection. `mixed` includes groups where some projects have no selection | `Shift+K` |
 | LATEST | Highest stable release, even outside the declared constraint. A dash marks the built-in provider, `…` a pending lookup and `!` a failed lookup | `Shift+L` |
@@ -326,10 +357,11 @@ that scope. `Ctrl+R` rescans files and refreshes releases. Press `!` to
 inspect incomplete scans. If an older daemon cannot serve Providers,
 open Terrafin again and choose **Restart** at the upgrade prompt.
 
-The [provider inventory](adr/0016-provider-inventory.md) reads root
-configuration and advisory lock data. It skips lock-only entries, child
-module internals and state. Registry queries may use your credentials
-helper for private hosts. No provider is installed or upgraded by browsing.
+The [provider inventory](adr/0016-provider-inventory.md) resolves names
+and constraints in each module. Only the root lock file supplies **LOCKED**,
+even for nested references. The scan skips lock-only entries and state.
+Registry queries may use your credentials helper for private hosts.
+No provider is installed or upgraded by browsing.
 
 ## Choose the scope
 

@@ -135,7 +135,9 @@ func (m *model) draw(s tcell.Screen) {
 			if m.dependencies.choosing {
 				title = "2 Scope · " + strconv.Itoa(len(rows))
 			}
-			if n := len(m.dependencies.issues); n > 0 {
+			if m.dependencies.directOnly {
+				title += " · ! direct only"
+			} else if n := len(m.dependencies.issues); n > 0 {
 				title += fmt.Sprintf(" · !%d partial", n)
 			}
 			scope, query := m.dependencyScopeName(), ""
@@ -514,6 +516,10 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			case "KIND":
 				if r.project.Problem != "" {
 					st = amber
+				}
+			case "TYPE":
+				if r.dependency.implicit {
+					st = teal
 				}
 			case "VERSION":
 				st = sky

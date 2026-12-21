@@ -1,6 +1,9 @@
 # ADR 0010 · Count module consumers from declarations
 
-2026-12-21 · Accepted · [Index](README.md) · [Terminal guide](../tui.md#browse-modules)
+2026-12-21 · Partly superseded by [ADR 0017](0017-transitive-dependencies.md) · [Index](README.md) · [Terminal guide](../tui.md#browse-modules)
+
+ADR 0017 extends discovery to child modules and checks the installed
+version against its constraint. The consumer and registry rules still apply.
 
 ## Context
 

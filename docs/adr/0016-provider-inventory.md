@@ -1,6 +1,9 @@
 # ADR 0016 · Compare provider requirements and lock selections
 
-2026-12-21 · Accepted · [Index](README.md) · [Terminal guide](../tui.md#browse-providers)
+2026-12-21 · Partly superseded by [ADR 0017](0017-transitive-dependencies.md) · [Index](README.md) · [Terminal guide](../tui.md#browse-providers)
+
+ADR 0017 extends discovery to child modules. Each project still supplies
+the lock selections for its entire dependency tree.
 
 ## Context
 

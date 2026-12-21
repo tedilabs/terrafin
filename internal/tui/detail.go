@@ -224,7 +224,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 			switch {
 			case i+m.scroll == 0:
 				style = sky.Bold(true)
-			case strings.HasPrefix(line, "  module."), strings.HasPrefix(line, "  provider."), strings.HasPrefix(line, "  Locked "):
+			case strings.HasPrefix(line, "  EXPLICIT "), strings.HasPrefix(line, "  IMPLICIT "), strings.HasPrefix(line, "  Last init "), strings.HasPrefix(line, "  Locked "):
 				style = muted
 			case strings.Contains(line, "Ctrl+L to retry"), strings.HasPrefix(line, "Latest unavailable"):
 				style = amber
@@ -313,6 +313,10 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		return
 	}
 	if isDependencyView(m.view) && m.focus != explorer {
+		key := "o"
+		if m.view == providers {
+			key = "m"
+		}
 		switch {
 		case m.focus == preview:
 			keys("↑↓", "Scroll", "Esc", "List", "Ctrl+L", "Reload names")
@@ -327,16 +331,12 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		case m.filter != "" && r.kind != "":
 			keys("Esc", "Clear filter", "Enter", "Consumers", "s", "Scope", "/", "Edit filter")
 		case len(m.dependencies.issues) > 0 && r.kind == "":
-			keys("!", "Issues", "s", "Scope", "Ctrl+R", "Rescan")
+			keys("!", "Issues", "s", "Scope", key, titles[dependencyView(key)], "Ctrl+R", "Rescan")
 		case len(m.dependencies.issues) > 0:
-			keys("!", "Issues", "Enter", "Consumers", "s", "Scope", "/", "Filter", "Ctrl+R", "Rescan")
+			keys("!", "Issues", "Enter", "Consumers", "s", "Scope", "/", "Filter", key, titles[dependencyView(key)], "Ctrl+R", "Rescan")
 		case m.filter != "" && r.kind == "":
 			keys("Esc", "Clear filter", "/", "Edit filter")
 		default:
-			key := "o"
-			if m.view == providers {
-				key = "m"
-			}
 			if r.kind == "" {
 				keys("s", "Scope", key, titles[dependencyView(key)], "Ctrl+R", "Rescan", "Esc", "Back")
 			} else {

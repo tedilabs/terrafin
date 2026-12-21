@@ -41,9 +41,15 @@ terminal. The core reads declarations on demand for that connection's
 catalog and accepts workspace lookups only for roots in it. These lookups
 share the bounded metadata request pool. They neither authorize execution
 nor add entries to the run journal or periodic snapshots.
+Each inventory request can opt into [recursive discovery](adr/0017-transitive-dependencies.md).
+The core uses the terminal's `TF_DATA_DIR` to resolve installed packages,
+parses shared directories once per root and returns the declaring module
+address with each reference. An empty address represents the project root.
+Provider lock selections always come from the consuming root. Protocol 2
+clients that omit the option still receive direct declarations. If the
+daemon does not echo the option, the terminal labels the result **direct only**.
 The terminal queries registry versions independently of core discovery.
-Changing views cancels outstanding lookups. Older protocol 2 daemons
-can continue serving existing operations until a restart enables Providers.
+Changing views cancels outstanding lookups.
 
 ## Terminal and daemon lifetime
 

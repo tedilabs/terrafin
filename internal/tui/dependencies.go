@@ -52,6 +52,7 @@ type dependencyProject struct {
 type dependencyUse struct {
 	project   *dependencyProject
 	calls     []string
+	nested    []string
 	installed []string
 	locked    string
 }
@@ -73,7 +74,18 @@ func (release *dependencyRelease) label() string {
 type dependencyGroup struct {
 	latest                  *dependencyRelease
 	source, version, locked string
+	explicit, implicit      bool
 	uses                    []dependencyUse
+}
+
+func (g *dependencyGroup) kind() string {
+	if g.explicit && g.implicit {
+		return "EXPLICIT+IMPLICIT"
+	}
+	if g.implicit {
+		return "IMPLICIT"
+	}
+	return "EXPLICIT"
 }
 
 type dependencyPage struct {
@@ -84,6 +96,7 @@ type dependencyPage struct {
 	scope                      dependencyScope
 	back, savedFilter, savedID string
 	loading, choosing          bool
+	directOnly                 bool
 	column                     rune
 	descending                 bool
 	rows                       []row
@@ -114,7 +127,7 @@ func (m *model) loadDependencies(scope dependencyScope, back string) {
 	if m.view == providers {
 		op = d.Providers
 	}
-	m.send(d.Request{Op: op}, func(out d.Response, err error) {
+	m.send(d.Request{Op: op, Nested: true}, func(out d.Response, err error) {
 		if m.dependencies != page {
 			return
 		}
@@ -126,6 +139,7 @@ func (m *model) loadDependencies(scope dependencyScope, back string) {
 			}
 			return
 		}
+		page.directOnly = !out.Nested
 		entries := out.Modules
 		if op == d.Providers {
 			entries = out.Providers
@@ -149,6 +163,9 @@ func (m *model) groupDependencies() {
 	page := m.dependencies
 	page.rows = nil
 	page.issues = nil
+	if page.directOnly {
+		page.issues = append(page.issues, "Direct declarations only · Restart the daemon to include child modules.")
+	}
 	index := map[string]*dependencyGroup{}
 	packageFor := tf.RegistryPackage
 	if m.view == providers {
@@ -194,17 +211,25 @@ func (m *model) groupDependencies() {
 				}
 			}
 			last := &g.uses[len(g.uses)-1]
-			last.calls = append(last.calls, dependencyName(m.view)+"."+call.Name)
+			address := dependencyName(m.view) + "." + call.Name
+			if call.Parent == "" {
+				g.explicit = true
+				last.calls = append(last.calls, address)
+			} else {
+				g.implicit = true
+				last.nested = append(last.nested, call.Parent+"."+address)
+			}
 			if call.Installed != "" && !slices.Contains(last.installed, call.Installed) {
 				last.installed = append(last.installed, call.Installed)
 			}
 		}
 	}
 	for i, r := range page.rows {
-		parts := []string{r.name, r.dependency.source, r.dependency.version, r.dependency.locked}
+		parts := []string{r.name, r.dependency.source, r.dependency.version, r.dependency.locked, r.dependency.kind()}
 		for _, use := range r.dependency.uses {
 			parts = append(parts, use.project.Root, use.locked)
 			parts = append(parts, use.calls...)
+			parts = append(parts, use.nested...)
 			parts = append(parts, use.installed...)
 		}
 		page.rows[i].details = strings.ToLower(strings.Join(parts, " "))
@@ -241,6 +266,8 @@ func (page *dependencyPage) sortRows() {
 		x, y := a.dependency, b.dependency
 		var order int
 		switch page.column {
+		case 'T':
+			order = cmp.Compare(x.kind(), y.kind())
 		case 'V':
 			order = cmp.Or(semver.Compare(dependencyVersionKey(x.version), dependencyVersionKey(y.version)), cmp.Compare(x.version, y.version))
 		case 'K', 'L':
@@ -383,16 +410,20 @@ func (m *model) dependencyScopeName() string {
 
 func (m *model) dependencyKey(ch rune) bool {
 	page := m.dependencies
-	sortKeys := "MDVLPW"
+	sortKeys := "MTDVLPW"
 	if m.view == providers {
-		sortKeys = "NVKLPW"
+		sortKeys = "NTVKLPW"
 	}
 	switch {
 	case !page.choosing && (ch == 'o' && m.view == modules || ch == 'm' && m.view == providers):
 		m.switchToScope(dependencyView(string(ch)), page.scope)
 		return true
 	case ch == '!' && len(page.issues) > 0:
-		m.message("Incomplete "+dependencyName(m.view)+" scan", strings.Join(page.issues, "\n\n")+"\n\nCheck declarations and press Ctrl+R to rescan.")
+		message := strings.Join(page.issues, "\n\n")
+		if !page.directOnly {
+			message += "\n\nCheck the source and installation. Use i in Projects to install missing packages in .terraform, then Ctrl+R to rescan."
+		}
+		m.message("Incomplete "+dependencyName(m.view)+" scan", message)
 		return true
 	case ch == 's' && !page.choosing:
 		page.choosing = true
@@ -489,6 +520,7 @@ func (m *model) dependencyColumns(w int) []column {
 		}
 	}
 	version, latest, longest, locked := 10, 10, 0, 0
+	kw := 10
 	if m.view == providers && (w >= 62 || m.dependencies.column == 'K') {
 		locked = 10
 	}
@@ -499,31 +531,41 @@ func (m *model) dependencyColumns(w int) []column {
 			locked = max(locked, width(r.dependency.locked)+2)
 		}
 		longest = max(longest, width(r.name)+1)
+		if r.dependency.explicit && r.dependency.implicit && w >= 84 {
+			kw = 19
+		}
 	}
 	version = min(version, max(10, w/5))
 	latest = min(latest, max(10, w/6))
 	locked = min(locked, max(10, w/6))
-	proj, pw, ws, ww := "PROJECTS", 11, "WORKSPACES", 13
-	if w < 76 || longest+version+locked+latest+pw+ww+4 > w {
-		proj, pw, ws, ww = "PROJ", 7, "WS", 6
-	}
 	if w < 56 {
-		pw = 0
+		kw = 6
 	}
-	if w < 56 && m.dependencies.column == 'P' {
-		pw, ww = 6, 0
-	}
-	if w < 44 {
+	if w < 46 {
+		version, latest = 9, 8
 		if m.dependencies.column == 'W' || m.dependencies.column == 'P' {
-			version, latest = 9, 8
-		} else {
-			ww = 0
+			latest = 0
 		}
 	}
 	if locked > 0 && w < 62 {
 		version = 0
 	}
-	remaining := w - 4 - version - locked - latest - pw - ww
+	// Fit the counts in the space left after versions. Keep the selected
+	// sort visible even when the other count would obscure the name.
+	room := w - 4 - kw - version - locked - latest
+	proj, pw, ws, ww := "PROJECTS", 11, "WORKSPACES", 13
+	if w < 76 || longest+pw+ww > room {
+		proj, pw, ws, ww = "PROJ", 7, "WS", 6
+	}
+	if room < 27 {
+		pw = 0
+		if m.dependencies.column == 'P' {
+			pw, ww = 6, 0
+		} else if room < 20 && m.dependencies.column != 'W' {
+			ww = 0
+		}
+	}
+	remaining := room - pw - ww
 	name := func(r row) string {
 		if r.kind == providers {
 			// Keep the provider type intact when shortening its namespace.
@@ -536,13 +578,25 @@ func (m *model) dependencyColumns(w int) []column {
 		return tail(r.name, remaining-1)
 	}
 	cols := []column{{strings.ToUpper(dependencyName(m.view)), remaining, name}}
+	cols = append(cols, column{"TYPE", kw, func(r row) string {
+		g := r.dependency
+		if kw < 19 && g.explicit && g.implicit {
+			return "E+I"
+		}
+		if kw < 10 {
+			return g.kind()[:1]
+		}
+		return g.kind()
+	}})
 	if version > 0 {
 		cols = append(cols, column{"VERSION", version, func(r row) string { return r.dependency.version }})
 	}
 	if locked > 0 {
 		cols = append(cols, column{"LOCKED", locked, func(r row) string { return cmp.Or(r.dependency.locked, "—") }})
 	}
-	cols = append(cols, column{"LATEST", latest, func(r row) string { return r.dependency.latest.label() }})
+	if latest > 0 {
+		cols = append(cols, column{"LATEST", latest, func(r row) string { return r.dependency.latest.label() }})
+	}
 	if pw > 0 {
 		cols = append(cols, column{proj, pw, func(r row) string { return strconv.Itoa(len(r.dependency.uses)) }})
 	}
@@ -569,7 +623,7 @@ func (m *model) dependencyDetails(r row, w int) (string, []string) {
 	if width(title) > w-2 {
 		title = fmt.Sprintf("Consumers · %d proj · %s ws", len(g.uses), g.count())
 	}
-	lines := []string{r.name + "  ·  " + g.version}
+	lines := []string{r.name + "  ·  " + g.version + "  ·  " + g.kind()}
 	if g.locked == "mixed" {
 		lines[0] += "  ·  Locks vary by project"
 	} else if g.locked != "" {
@@ -622,14 +676,20 @@ func (m *model) dependencyDetails(r row, w int) (string, []string) {
 			}
 		}
 		if m.focus == preview {
-			calls := strings.Join(use.calls, ", ")
+			var paths []string
+			if len(use.calls) > 0 {
+				paths = append(paths, "  EXPLICIT  "+strings.Join(use.calls, ", "))
+			}
+			for _, path := range use.nested {
+				paths = append(paths, "  IMPLICIT  "+path)
+			}
 			if len(use.installed) > 0 {
-				calls += "  ·  Last init " + strings.Join(use.installed, ", ")
+				paths = append(paths, "  Last init "+strings.Join(use.installed, ", "))
 			}
 			if r.kind == providers && g.latest != nil {
-				calls += "  ·  Locked " + cmp.Or(use.locked, "—")
+				paths = append(paths, "  Locked "+cmp.Or(use.locked, "—"))
 			}
-			lines = append(lines, wrapText("  "+calls, w, true)...)
+			lines = append(lines, wrapText(strings.Join(paths, "\n"), w, true)...)
 		} else if g.locked == "mixed" {
 			lines = append(lines, "  Locked "+cmp.Or(use.locked, "—"))
 		}

@@ -94,18 +94,19 @@ workspace or `h` then `p` to check the entire project's scope. Use `a`
 to review plans and choose which to apply. Press `2` to return to the
 list and its own selection.
 
-Use [`:modules`](docs/tui.md#browse-modules) across the checkout or press
-`m` on a project or workspace to see its direct dependencies. Each source
-and declared version appears once. Compare **VERSION** from your code
-with the registry's latest stable release in **LATEST**. Every workspace
-in a declaring project counts, including ones where a condition disables
-the module.
+Open [`:modules`](docs/tui.md#browse-modules) or [`:providers`](docs/tui.md#browse-providers)
+to trace dependencies across the checkout. Use `m` or `o` on a project or
+workspace to narrow the scope. **EXPLICIT** means a reference in the root.
+**IMPLICIT** means a reference inside a child module at any depth.
+Type `/implicit` and press `Enter` to filter. Press `Enter` again on a row
+to see the call paths. Use `Shift+T` to sort by type.
 
-Open [`:providers`](docs/tui.md#browse-providers) or press `o` on a
-project or workspace. Compare the declared **VERSION** with **LOCKED**
-from each project's lock file and **LATEST** from the registry.
-Type `/mixed` to find projects sharing a constraint with different locks.
-Press `Enter` to see the exact versions, aliases and workspace names.
+Each source and declared **VERSION** appears once, even when both types
+apply. Every workspace in a consuming project counts once, including ones
+where a condition disables the call. Compare **LATEST** from the registry
+with the declaration and, for providers, **LOCKED** from each root.
+Use `/mixed` to find different locks. Terrafin reads local and installed
+modules. If a package is missing, press `!` to inspect the incomplete scan.
 
 Opening a project checks each loaded workspace in the background.
 [Managed counts and state revisions](docs/tui.md#read-the-workspace-list)
