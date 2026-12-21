@@ -16,6 +16,7 @@ type stateTable struct {
 	run       int
 	resources []tf.Resource
 	cache     string
+	version   string
 	stale     bool
 }
 
@@ -153,8 +154,16 @@ func (m *model) startState(j tf.Job) {
 
 func (m *model) stateRun(j tf.Job, pick bool) {
 	p, _ := m.snap.Project(j.Target.Root)
+	batch := core.Batch{Jobs: []tf.Job{j}, Confirmed: true}
+	if j.Action.EditsInstance() {
+		if m.state.version == "" {
+			m.message("State version unavailable", "Restart the daemon with this build and reload state before editing an instance.")
+			return
+		}
+		batch.StateRead = m.state.run
+	}
 	submit := func(string) {
-		m.submit(core.Batch{Jobs: []tf.Job{j}, Confirmed: true}, func(ids []int) { m.watch(ids[0], pick) })
+		m.submit(batch, func(ids []int) { m.watch(ids[0], pick) })
 	}
 	if p.Candidate {
 		m.dialog = nil
@@ -256,9 +265,9 @@ func (m *model) inspectState(r *core.Run, pick bool) {
 		if j.Action == tf.State {
 			m.root = t.Root
 			m.cursor[workspaces] = t.Workspace
-			next := stateTable{target: t, run: r.ID, resources: out.Details.Resources, cache: r.StateCache}
+			next := stateTable{target: t, run: r.ID, resources: out.Details.Resources, cache: r.StateCache, version: out.Details.StateVersion}
 			if m.view == stateView && m.state.target == t {
-				if len(m.marked) > 0 && (m.state.stale || !slices.Equal(m.state.resources, next.resources)) {
+				if len(m.marked) > 0 && (m.state.stale || m.state.version != next.version || !slices.Equal(m.state.resources, next.resources)) {
 					m.marked = nil
 					m.message("Selection cleared", "State changed while you were browsing. Check the new state and select instances again.")
 				}

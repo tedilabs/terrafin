@@ -21,6 +21,7 @@ type Batch struct {
 	Confirmed     bool
 	Retry         int
 	RetryRevision uint64
+	StateRead     int `json:",omitempty"`
 }
 type Choice struct {
 	ID            int
@@ -38,6 +39,7 @@ type Details struct {
 	Body, Challenge string
 	Revision        uint64
 	Resources       []tf.Resource
+	StateVersion    string
 }
 
 func (a *Client) Inspect(ctx context.Context, id int) (Details, error) {
@@ -74,8 +76,8 @@ func (a *Client) Inspect(ctx context.Context, id int) (Details, error) {
 		a.seen[id] = r.Revision
 		return Details{Body: v.Body, Challenge: v.Challenge, Revision: r.Revision}, nil
 	}
-	if rows, ok := a.resources[id]; ok {
-		return Details{Resources: rows, Revision: r.Revision}, nil
+	if read, ok := a.resources[id]; ok {
+		return Details{Resources: read.Resources, StateVersion: read.Version, Revision: r.Revision}, nil
 	}
 	return Details{}, errors.New("details unavailable. Reload state or prepare a new plan")
 }
@@ -205,10 +207,20 @@ func (a *Client) Submit(ctx context.Context, b Batch) ([]int, error) {
 				return nil, errors.New("workspace or queue busy. Check running jobs")
 			}
 		}
+		if j.Action.EditsInstance() {
+			read, ok := a.resources[b.StateRead]
+			if !ok || b.Retry != 0 || c.run(b.StateRead).Job.Target != j.Target {
+				return nil, errors.New("reload state in this terminal and select the instance again")
+			}
+			var err error
+			if j, err = read.Bind(j); err != nil {
+				return nil, err
+			}
+		}
 		j.SourceHash = ""
 		j.Addresses = slices.Clone(j.Addresses)
 		j.MovedFrom = maps.Clone(j.MovedFrom)
-		tasks = append(tasks, &task{job: j, parent: b.Retry})
+		tasks = append(tasks, &task{job: j, parent: b.Retry, stateRead: b.StateRead})
 	}
 	if action := tasks[0].job.Action; !action.IsState() && !action.Project() {
 		// Hash once per root, outside the scheduler lock. Recheck ownership,

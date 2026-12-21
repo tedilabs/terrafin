@@ -54,7 +54,7 @@ func (p probe) step(ctx context.Context, j tf.Job, commit bool, log tf.Log) (tf.
 			return tf.Outcome{}, err
 		}
 		if j.Action == tf.State {
-			return tf.Outcome{Resources: []tf.Resource{{Address: "x.y", Details: "SECRET"}}}, nil
+			return tf.Outcome{StateRead: tf.StateRead{Resources: []tf.Resource{{Address: "terraform_data.first", Details: "SECRET"}}, Version: "SECRET-VERSION"}}, nil
 		}
 		v := &tf.Review{Job: j, Body: "PRIVATE", Expires: time.Now().Add(time.Hour)}
 		if j.Action == tf.Unlock || j.Action == tf.Destroy {
@@ -589,22 +589,60 @@ func TestMoveEventsIncludeBothAddresses(t *testing.T) {
 	a := z.client("ONE", 1)
 	j := z.job(0, tf.Move)
 	j.Addresses, j.Destination = []string{"terraform_data.first"}, "terraform_data.second"
-	z.send(a, "preview", j)
+	z.send(a, "read", z.job(0, tf.State))
 	z.next().done <- nil
-	z.wait(a, 1, Pending)
-	detail, err := a.Inspect(t.Context(), 1)
+	z.wait(a, 1, Succeeded)
+	if _, err := a.Submit(t.Context(), Batch{Request: "preview", StateRead: 1, Jobs: []tf.Job{j}}); err != nil {
+		t.Fatal(err)
+	}
+	z.next().done <- nil
+	z.wait(a, 2, Pending)
+	detail, err := a.Inspect(t.Context(), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Approve(t.Context(), Approval{Request: "commit", Confirmed: true, Items: []Choice{{ID: 1, Revision: detail.Revision}}}); err != nil {
+	if _, err := a.Approve(t.Context(), Approval{Request: "commit", Confirmed: true, Items: []Choice{{ID: 2, Revision: detail.Revision}}}); err != nil {
 		t.Fatal(err)
 	}
 	z.next().done <- nil
-	z.wait(a, 2, Succeeded)
-	for _, id := range []int{1, 2} {
+	z.wait(a, 3, Succeeded)
+	for _, id := range []int{2, 3} {
 		ev, err := a.Events(id, 0)
 		if err != nil || len(ev) == 0 || !strings.Contains(ev[0].Line, "terraform_data.first → terraform_data.second") {
 			t.Errorf("run #%d events %v, %v", id, ev, err)
+		}
+	}
+}
+
+func TestStateEditsRequireCurrentRead(t *testing.T) {
+	z := setup(t)
+	a := z.client("ONE", 1)
+	b := z.client("TWO", 1)
+	z.send(a, "read", z.job(0, tf.State))
+	z.next().done <- nil
+	z.wait(a, 1, Succeeded)
+	for _, action := range []tf.Action{tf.Move, tf.Forget, tf.Taint, tf.Untaint} {
+		j := z.job(0, action)
+		j.Addresses = []string{"terraform_data.first"}
+		if action == tf.Move {
+			j.Destination = "terraform_data.second"
+		}
+		request := Batch{Request: string(action), Jobs: []tf.Job{j}, Confirmed: true}
+		if _, err := a.Submit(t.Context(), request); err == nil {
+			t.Fatal("accepted an edit without supplying a state read", action)
+		}
+		request.StateRead = 1
+		if _, err := b.Submit(t.Context(), request); err == nil {
+			t.Fatal("accepted another terminal's state read", action)
+		}
+		request.Jobs[0].Target = z.job(1, action).Target
+		if _, err := a.Submit(t.Context(), request); err == nil {
+			t.Fatal("accepted a read from a different workspace", action)
+		}
+		request.Jobs[0].Target = j.Target
+		request.Jobs[0].Addresses = []string{"terraform_data.absent"}
+		if _, err := a.Submit(t.Context(), request); err == nil {
+			t.Fatal("accepted an address absent from the read", action)
 		}
 	}
 }

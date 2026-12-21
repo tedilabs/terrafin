@@ -273,7 +273,7 @@ resource "terraform_data" "other" {
 	}
 	z := rig{T: t, Core: c, root: root}
 	job := tf.Job{Target: snap.Workspaces[root][0], Action: tf.State}
-	read := func(req, want string) {
+	read := func(req, want string) int {
 		t.Helper()
 		id := z.send(a, req, job)[0]
 		run := z.wait(a, id, Succeeded)
@@ -281,7 +281,7 @@ resource "terraform_data" "other" {
 			t.Fatalf("%s: want %s, got %+v", req, want, run)
 		}
 		d, err := a.Inspect(t.Context(), id)
-		if err != nil || len(d.Resources) != 2 || !strings.Contains(d.Resources[0].Details, "(sensitive)") || !strings.Contains(d.Resources[1].Details, "DETAIL_SECRET") {
+		if err != nil || d.StateVersion == "" || len(d.Resources) != 2 || !strings.Contains(d.Resources[0].Details, "(sensitive)") || !strings.Contains(d.Resources[1].Details, "DETAIL_SECRET") {
 			t.Fatal("incorrect masked state view", err)
 		}
 		events, err := a.Events(id, 0)
@@ -293,9 +293,10 @@ resource "terraform_data" "other" {
 				t.Fatal("leaked data or initialized on cache hit")
 			}
 		}
+		return id
 	}
 	read("first", "encrypted locally")
-	read("second", "verified cache")
+	cached := read("second", "verified cache")
 	if err = os.WriteFile(filepath.Join(root, "main.tf"), []byte(main+"\n# provider inputs changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -309,6 +310,22 @@ resource "terraform_data" "other" {
 	if err = os.WriteFile(path, append(f, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
+	rejectChange := func(req string, id int) {
+		t.Helper()
+		change := tf.Job{Target: job.Target, Action: tf.Taint, Addresses: []string{"terraform_data.example"}}
+		ids, err := a.Submit(t.Context(), Batch{Request: req, StateRead: id, Jobs: []tf.Job{change}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := z.wait(a, ids[0], Failed)
+		if out.Result != tf.ErrStateSelection.Error() || out.Backup != "" {
+			t.Fatal("did not reject stale preview", out.Result)
+		}
+		if _, err := a.Inspect(t.Context(), id); err == nil {
+			t.Fatal("stale read remained available")
+		}
+	}
+	rejectChange("same serial", cached)
 	read("external", "encrypted locally")
 	read("after replacement", "verified cache")
 	ring.mu.Lock()
@@ -323,7 +340,16 @@ resource "terraform_data" "other" {
 	if attempts != 1 {
 		t.Errorf("denied key prompted %d times for one inspection", attempts)
 	}
-	read("unlocked", "verified cache")
+	id := read("unlocked", "verified cache")
+	cmd := exec.CommandContext(t.Context(), bin, "apply", "-auto-approve", "-input=false", "-replace=terraform_data.example")
+	cmd.Dir, cmd.Env = root, env
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	rejectChange("same address", id)
+	if data, err := os.ReadFile(path); err != nil || bytes.Contains(data, []byte("tainted")) {
+		t.Fatal("replacement unexpectedly tainted", err)
+	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*.db*"))
 	for _, file := range files {
 		b, e := os.ReadFile(file)

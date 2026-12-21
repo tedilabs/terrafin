@@ -34,6 +34,25 @@ func (a Action) IsState() bool {
 	return false
 }
 
+func (a Action) EditsInstance() bool {
+	return a == Move || a == Forget || a == Taint || a == Untaint
+}
+
+type StateRead struct {
+	Resources []Resource
+	Version   string
+}
+
+func (s StateRead) Bind(j Job) (Job, error) {
+	if s.Version == "" || len(j.Addresses) != 1 || !slices.ContainsFunc(s.Resources, func(r Resource) bool {
+		return r.Address == j.Addresses[0]
+	}) {
+		return Job{}, errors.New("reload state and select one instance")
+	}
+	j.stateVersion = s.Version
+	return j, nil
+}
+
 type Resource struct {
 	Address, Details, Mode string
 	Tainted                bool
@@ -106,6 +125,59 @@ func masked(v any) bool {
 	return true
 }
 
+var ErrStateSelection = errors.New("state changed or unverified. Reload state and select again")
+
+func (s StateSource) revision() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.Key+"\x00"+s.Version)))
+}
+
+// Some backend configurations only support reads through Terraform. Compare
+// the complete unmasked CLI output in that case, never the display rows.
+func showRevision(data []byte) string {
+	return fmt.Sprintf("show/%x", sha256.Sum256(data))
+}
+
+func (r Runner) readState(ctx context.Context, v *Review, source StateSource, binding string) (Outcome, error) {
+	t := v.Job.Target
+	b, err := r.capture(ctx, v.work, t.Workspace, "show", "-json")
+	defer clear(b)
+	if err != nil {
+		return Outcome{}, err
+	}
+	rows, err := resources(b)
+	if err != nil || len(rows) == 0 {
+		return Outcome{}, err
+	}
+	out := Outcome{StateRead: StateRead{Resources: rows}, StateCache: "memory only"}
+	var after StateSource
+	if source.Version != "" {
+		after, err = (&Discovery{Runner: r}).StateSource(ctx, t)
+	}
+	if source.Version == "" || err != nil {
+		out.Version = showRevision(b)
+		return out, nil
+	}
+	if source.Key != after.Key || source.Version != after.Version {
+		return Outcome{}, errStateChanged
+	}
+	out.Version = source.revision()
+	if binding != "" && r.Details.StoreDetails(ctx, after, binding, rows) {
+		out.StateCache = "encrypted locally"
+	}
+	return out, nil
+}
+
+func (r Runner) matchesStateRead(ctx context.Context, v *Review) bool {
+	j := v.Job
+	if strings.HasPrefix(j.stateVersion, "show/") {
+		b, err := r.capture(ctx, v.work, j.Target.Workspace, "show", "-json")
+		defer clear(b)
+		return err == nil && j.stateVersion == showRevision(b)
+	}
+	s, err := (&Discovery{Runner: r}).StateSource(ctx, j.Target)
+	return err == nil && s.Version != "" && j.stateVersion == s.revision()
+}
+
 var ErrUnlockUncertain = errors.New("unlock may be partial. Check both locks in S3 and DynamoDB before continuing")
 
 var remoteID = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
@@ -115,14 +187,6 @@ func (r Runner) prepareState(ctx context.Context, v *Review) (Outcome, error) {
 	t := j.Target
 	w := v.work
 	v.Expires = time.Now().Add(10 * time.Minute)
-	if j.Action == State {
-		b, err := r.capture(ctx, w, t.Workspace, "show", "-json")
-		if err != nil {
-			return Outcome{}, err
-		}
-		rows, err := resources(b)
-		return Outcome{Resources: rows}, err
-	}
 	if j.Action == Unlock {
 		if t.Backend != "s3" || !remoteID.MatchString(j.Destination) {
 			return Outcome{}, errors.New("a remote workspace and exact lock ID are required")
@@ -165,6 +229,9 @@ func (r Runner) prepareState(ctx context.Context, v *Review) (Outcome, error) {
 		return Outcome{}, err
 	}
 	defer clear(state)
+	if !r.matchesStateRead(ctx, v) {
+		return Outcome{}, ErrStateSelection
+	}
 	v.stateHash = fmt.Sprintf("%x", sha256.Sum256(state))
 	if j.Action == Taint || j.Action == Untaint {
 		// Neither command offers a dry run. Read the same snapshot that

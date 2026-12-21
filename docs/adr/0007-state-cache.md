@@ -24,6 +24,15 @@ For a hosted state download, send the token only to the configured HTTPS
 host and port at `/api/state-versions/<version-id>/hosted_state` for the
 requested version. Strip authorization and referrer headers on redirects.
 
+## Editing a displayed instance
+
+Match the address and workspace to a read in the requesting terminal.
+Recheck the backend revision before offering a move, forget, taint or
+untaint preview. If only the CLI can read state, compare a digest of the
+full `terraform show -json` output in memory. Masked values cannot identify
+an instance. At confirmation, compare the complete `state pull` snapshot
+with the preview again. A mismatch requires a new selection.
+
 ## What persists
 
 - **Plaintext** includes backend identity, version metadata, serial, lineage,

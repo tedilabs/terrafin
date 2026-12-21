@@ -639,6 +639,10 @@ func (m *model) runAction(r *core.Run, key string) bool {
 			m.notice("Retry a failed or canceled run")
 			return true
 		}
+		if r.Job.Action.EditsInstance() {
+			m.startState(tf.Job{Action: tf.State, Target: r.Job.Target})
+			return true
+		}
 		if next := m.snap.Run(m.snap.Retries[r.ID]); next != nil && next.NeedsAttention() {
 			m.goToRun(next.ID)
 			return true

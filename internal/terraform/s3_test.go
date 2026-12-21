@@ -394,6 +394,14 @@ func TestS3ParallelApplyAndBindingChange(t *testing.T) {
 	if j.Target.Workspace != "dev" {
 		t.Fatal("unexpected workspace", j.Target)
 	}
+	read, err := r.Prepare(t.Context(), Job{Action: State, Target: j.Target}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err = read.Bind(j)
+	if err != nil {
+		t.Fatal(err)
+	}
 	review, err := r.Prepare(t.Context(), j, log)
 	if err != nil {
 		t.Fatal(err)
