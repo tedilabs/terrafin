@@ -2,55 +2,32 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
-## Context
+State can live remotely even when the operator needs local credentials,
+tools and approval. Run the [selected Terraform CLI](../architecture.md#terraform-cli-selection)
+on the operator's machine for every supported backend. Delegating execution
+would introduce a second queue and approval process.
 
-State storage and execution location are independent. Depending on the
-[server's execution mode](https://developer.hashicorp.com/terraform/cloud-docs/workspaces/settings),
-a CLI invocation could delegate planning and applying to a remote worker.
-Terrafin manages only local execution.
-
-## Decision
-
-A Go core starts the user's Terraform CLI. Support local files, S3, HCP
-Terraform and Terraform Enterprise (TFE) in Local mode. Never change a
-workspace's mode or start a remote run.
-
-| Configuration | CLI workspace | State location |
+| Configuration | CLI workspace | State file, object key or server workspace |
 | --- | --- | --- |
-| `local`, default paths | `dev` | Original `terraform.tfstate.d/dev/terraform.tfstate` |
-| `s3` with `key = "net.tfstate"` | `default` / `dev` | `net.tfstate` / `env:/dev/net.tfstate` with default prefix |
-| `cloud` with `workspaces.name = "network-dev"` | `network-dev` | Server workspace `network-dev` |
-| `cloud` with `workspaces.tags = ["network"]` | `network-dev` | Matching `network-dev` in scope |
-| `backend "remote"` with `workspaces.name = "network-dev"` | `default` | Server workspace `network-dev` |
-| `backend "remote"` with `workspaces.prefix = "network-"` | `dev` | Server workspace `network-dev` |
+| Local with default paths | `dev` | `terraform.tfstate.d/dev/terraform.tfstate` |
+| S3 with `key = "net.tfstate"` | `default` | `net.tfstate` |
+| Same S3 backend with the default prefix | `dev` | `env:/dev/net.tfstate` |
+| `cloud` selecting `network-dev` by name or tags | `network-dev` | `network-dev` |
+| `remote` with `workspaces.name = "network-dev"` | `default` | `network-dev` |
+| `remote` with `workspaces.prefix = "network-"` | `dev` | `network-dev` |
 
-Resolve [`cloud` blocks](https://developer.hashicorp.com/terraform/language/terraform) and
-[`remote` backends](https://developer.hashicorp.com/terraform/language/backend/remote)
-separately. Show ambiguous mappings and prevent duplicate runs.
+The CLI name determines the extra variable file. For the last two examples,
+use `default.tfvars` and `dev.tfvars` respectively. The full server name
+appears in the location and confirmation.
 
-### HCP and TFE preflight
+## HCP and TFE preflight
 
-1. Resolve the configured hostname, organization, project and workspace
-   selector. Follow [Workspaces API](https://developer.hashicorp.com/terraform/cloud-docs/api-docs/workspaces)
-   pagination and confirm the immutable ID, full name and effective mode.
-2. Check identity and Local mode before initialization and execution. Block
-   Remote, Agent, inaccessible and unknown modes, missing targets and a new
-   ID under the same name. Do not create or retag workspaces during discovery.
-3. Guard against mode changes between preflight and execution. Terraform 1.16.3's
-   [cloud](https://github.com/hashicorp/terraform/blob/v1.16.3/internal/cloud/backend.go)
-   and [remote](https://github.com/hashicorp/terraform/blob/v1.16.3/internal/backend/remote/backend.go)
-   implementations recognize `TF_FORCE_LOCAL_BACKEND=1`. This is internal
-   behavior. Permit execution only for tested combinations, setting the
-   variable on child processes only. Otherwise offer diagnostics.
-4. Follow [ADR 0006](0006-credentials-helpers.md) for hosted credentials.
-   Keep the project scan static. Opening a hosted workspace list can invoke
-   the user's configured helper. Replan after a credential change.
-5. Supply variables locally. Workspace variables and variable sets are not
-   injected by Terrafin. Disable deletion for fixed-name mappings.
+Use [local credentials](0006-credentials-helpers.md) to resolve the host,
+organization, project and workspace selector. Verify the permanent workspace
+ID and Local execution mode before initialization and execution. Reject
+ambiguous mappings, changed identities, unknown modes, Remote and Agent
+execution. Never switch the server's mode or create a missing workspace.
 
-## Alternatives and consequences
-
-Remote execution introduces a second queue and approval and cancellation
-semantics. Embedding Terraform internals makes matching project-specific CLI
-versions harder. Keep the CLI as the execution engine and record version
-compatibility in the [verification guide](../verification.md).
+For hosted runs, require Terraform 1.16.3 and set `TF_FORCE_LOCAL_BACKEND=1`
+on Terraform children. This relies on version-specific CLI behavior. Supply
+inputs locally. Terrafin does not inject server variables or variable sets.
