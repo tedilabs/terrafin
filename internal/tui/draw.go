@@ -52,6 +52,10 @@ func (m *model) draw(s tcell.Screen) {
 		m.helpPanel(c)
 		return
 	}
+	if m.runGraph != nil {
+		m.drawProgress(c)
+		return
+	}
 	if m.view == runs && m.focus == list {
 		n := m.quickBar(c)
 		c.top += n
@@ -211,6 +215,9 @@ func (m *model) draw(s tcell.Screen) {
 			}
 		}
 		c.pane(split, 1, c.w-split, mid, title, m.focus == list)
+		if m.focus == list && current.run != nil && current.run.HasRunGraph() && m.view == runs && width(title)+20 <= c.w-split {
+			c.put(c.w-15, 1, 13, " v Run graph ", sky.Bold(true))
+		}
 		if timeline && len(rows) > 0 && mid >= 6 {
 			m.drawTimeline(c, mid, rows, idx)
 		} else {

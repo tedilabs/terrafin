@@ -14,7 +14,7 @@ func (m *model) header(c canvas) {
 	x := c.put(0, 0, 10, " terrafin ", teal.Bold(true).Reverse(true)) + 1
 	var links []string
 	switch {
-	case m.dialog != nil || m.help || m.graph != nil:
+	case m.dialog != nil || m.help || m.graph != nil || m.runGraph != nil:
 		links = []string{"Esc", "Back"}
 	case m.input != nil:
 		links = []string{"Esc", "Cancel"}
@@ -80,6 +80,8 @@ func (m *model) statusBar(c canvas) {
 		if m.graph.target.Root == "" {
 			scope = "Module calls"
 		}
+	} else if m.runGraph != nil {
+		scope = fmt.Sprintf("Graph #%d", m.runGraph.id)
 	} else if m.view == runs {
 		scope = "All projects"
 		if c.w < 50 {
@@ -108,7 +110,7 @@ func (m *model) statusBar(c canvas) {
 		left = c.put(left, y, width(label), label, bright.Background(surface))
 		left = c.put(left, y, 1, arrow, muted.Background(surface))
 	}
-	if m.dialog != nil || m.help || m.graph != nil {
+	if m.dialog != nil || m.help || m.graph != nil || m.runGraph != nil {
 		return
 	}
 	hint := ""

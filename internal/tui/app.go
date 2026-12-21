@@ -63,6 +63,7 @@ type model struct {
 	state            stateTable
 	dependencies     *dependencyPage
 	graph            *graphViewer
+	runGraph         *progressView
 	graphID          uint64
 	lookupVersions   func(context.Context, []string, func(string, string, error))
 	focus            pane
@@ -339,6 +340,7 @@ func (m *model) setSnapshot(s core.Snapshot) {
 	}
 	m.snap = s
 	m.checkGraph()
+	m.syncProgress()
 	m.rememberReview()
 	m.runList = runList{}
 	m.workspaceRuns = nil
@@ -422,6 +424,9 @@ func (m *model) readLog() {
 			return
 		}
 		m.events = append(m.events, out.Events...)
+		if m.runGraph != nil {
+			m.runGraph.observe(out.Events)
+		}
 		if len(out.Events) == 500 {
 			m.readLog()
 		} else {

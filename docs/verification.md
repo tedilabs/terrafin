@@ -36,6 +36,9 @@ visits details, edits an empty filter, returns to `:workspaces`, rescans
 and verifies that the plan prompt still names only `dev`.
 It backs out with `Ctrl+C`, checks the full scope with `1 h p`, cancels,
 returns to the original mark with `2` and plans all three from Projects.
+It opens the run graph with `v` and checks planned changes and field
+names. After detach and resume, it opens a completed apply graph and
+inspects an individual instance.
 It checks the default run limit of 10, edits 20 to 2 with Left and Delete,
 confirms a shared limit of two and opens the Runs comparison. From there
 it opens Plan and Links for the saved run and returns to zero included

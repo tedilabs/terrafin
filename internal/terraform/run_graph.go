@@ -78,12 +78,12 @@ func (d resourceDelta) fields() []string {
 	delta := d.Change
 	changed := map[string]bool{}
 	for name, before := range delta.Before {
-		if !bytes.Equal(before, delta.After[name]) {
+		if after := delta.After[name]; after == nil && string(before) != "null" {
 			changed[name] = true
 		}
 	}
 	for name, after := range delta.After {
-		if !bytes.Equal(after, delta.Before[name]) {
+		if before := delta.Before[name]; !bytes.Equal(after, before) && (before != nil || string(after) != "null") {
 			changed[name] = true
 		}
 	}
@@ -192,13 +192,15 @@ func projectRunGraph(data []byte) *RunGraph {
 	g := &RunGraph{}
 	visible := map[string]string{}
 	for _, d := range plan.Changes {
-		action := d.action()
-		if d.Address == "" || action == "no-op" {
+		if d.Address == "" {
 			continue
 		}
-		g.Changes = append(g.Changes, ResourceChange{d.Address, action, d.fields()})
+		// Refreshed but unchanged blocks can connect two reported steps.
 		block := BlockAddress(d.Address)
 		visible[block] = block
+		if action := d.action(); action != "no-op" {
+			g.Changes = append(g.Changes, ResourceChange{d.Address, action, d.fields()})
+		}
 	}
 	deps := map[string][]string{}
 	plan.Config.Root.references("", deps)

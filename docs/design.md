@@ -84,6 +84,8 @@ creates one group. Each apply points to the specific plan the operator
 reviewed. A retry has a new number and points to the previous attempt.
 
 The run table and timeline share a selection and filter in this terminal.
+Press `v` to [follow a single run](tui.md#follow-a-run-graph) by resource.
+The graph stays on that run even if it leaves the active filter.
 Moving between groups follows the same workspace when possible. Detaching
 closes the explorer and discards unfinished selections. Submitted jobs
 continue. A second terminal can [open shared Runs](tui.md#open-shared-runs)
