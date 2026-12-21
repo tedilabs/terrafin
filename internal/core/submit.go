@@ -330,6 +330,11 @@ func (a *Client) Approve(ctx context.Context, b Approval) ([]int, error) {
 		return nil, err
 	}
 	if check != nil {
+		var failed *tf.PlanCheckError
+		if errors.As(check, &failed) {
+			id := b.Items[failed.Index].ID
+			return nil, &Blocked{id, fmt.Sprintf("Plan #%d · %s", id, failed)}
+		}
 		return nil, check
 	}
 	return a.enqueue(b.Request, digest, tasks)

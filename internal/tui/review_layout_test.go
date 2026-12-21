@@ -218,6 +218,40 @@ func TestRejectedBatchRestoresReviewWithInputWarning(t *testing.T) {
 	}
 }
 
+func TestRejectedPlanFocusesOnlyTheAffectedRow(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 3)
+	m.view, m.cursor[runs] = runs, "3"
+	typeText(m, "a")
+	p := m.dialog
+	for _, i := range []int{0, 2} {
+		item := &p.review.items[i]
+		item.seen, item.included = true, true
+	}
+	send := m.send
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op == d.Approve {
+			reply(d.Response{}, &core.Blocked{ID: 1, Message: "Plan #1 local state changed"})
+			return
+		}
+		send(req, reply)
+	}
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if m.dialog == nil || !strings.Contains(m.dialog.body, "#1") || m.dialog.submit != nil {
+		t.Fatal("stale approval must return to comparison without jumping to Runs")
+	}
+	press(m, tcell.KeyEsc)
+	if m.dialog != p || p.focused || p.review.cursor != 0 || !p.review.items[0].included {
+		t.Fatal("missing checked stale plan")
+	}
+	typeText(m, " ")
+	choices, _, _ := m.choices(p.review)
+	if len(choices) != 1 || choices[0].ID != 3 {
+		t.Fatal("excluded the wrong plan", choices)
+	}
+}
+
 func TestFinishedPlanGroupFocusesRequestedAttempt(t *testing.T) {
 	m := sample()
 	addPlans(m, tf.Plan, 2)

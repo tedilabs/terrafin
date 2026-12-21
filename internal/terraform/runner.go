@@ -342,6 +342,14 @@ func (v *Review) checkLocalState() error {
 	return nil
 }
 
+// PlanCheckError identifies the failed entry in the submitted approval order.
+type PlanCheckError struct {
+	Index   int
+	Message string
+}
+
+func (e *PlanCheckError) Error() string { return e.Message }
+
 // CheckReviews verifies the acting terminal before consuming any member of
 // a batch. Each worker still rechecks its inputs and backend before writing.
 func (r Runner) CheckReviews(ctx context.Context, reviews []*Review) error {
@@ -350,7 +358,7 @@ func (r Runner) CheckReviews(ctx context.Context, reviews []*Review) error {
 		credential  [32]byte
 	}
 	roots := map[string]input{}
-	for _, v := range reviews {
+	for i, v := range reviews {
 		t := v.Job.Target
 		current, ok := roots[t.Root]
 		if !ok {
@@ -377,14 +385,14 @@ func (r Runner) CheckReviews(ctx context.Context, reviews []*Review) error {
 		}
 		if !v.Job.Action.IsState() {
 			if len(reviews) > 1 && t.Backend == "local" && v.stateHash == "" {
-				return fmt.Errorf("%s missing local state check. Plan again before group approval", t.Label())
+				return &PlanCheckError{i, t.Label() + " missing local state check. Plan again before group approval"}
 			}
 			if err := v.checkLocalState(); err != nil {
-				return fmt.Errorf("%w.\nNo apply started. Reviews kept.", err)
+				return &PlanCheckError{i, err.Error() + ".\nNo apply started. Reviews kept"}
 			}
 			sum, err := digest(filepath.Join(v.work.dir, "plan.tfplan"))
 			if err != nil || sum != v.planHash {
-				return fmt.Errorf("%s saved plan missing or changed", t.Label())
+				return &PlanCheckError{i, t.Label() + " saved plan missing or changed"}
 			}
 		}
 	}
