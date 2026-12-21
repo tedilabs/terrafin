@@ -319,15 +319,7 @@ func (p *progressView) details(c canvas, x, y, w, h int, row progressRow, r *cor
 
 func (p *progressView) footer(c canvas) {
 	y := c.h - 1
-	if p.edit != nil {
-		c.fill(0, y, c.w, base.Background(surface))
-		c.put(1, y, 1, "/", teal.Background(surface))
-		p.edit.caret.draw(c, 2, y, c.w-4, p.filter, true)
-		return
-	}
-	c.keys(c.w-7, y, 6, "?", "Help")
-	if p.info {
-		c.keys(1, y, c.w-10, "↑↓", "Scroll", "Esc", "Back")
+	if p.overlayFooter(c, teal) {
 		return
 	}
 	follow := "Follow"

@@ -169,8 +169,10 @@ after resume, including when the original checkout is unavailable.
 - A plan shows checks and proposed changes. `?` marks a declared block with
   no reported instance yet. It may produce zero or many instances.
 - An apply starts from reviewed changes when available. `○` means waiting,
-  `▶` running, `✓` complete and `×` failed or incomplete. Replacements
-  require both creation and deletion. Some runs have only event data.
+  `▶` running, `✓` complete and `×` failed or incomplete. On a finished
+  apply, `?` means Terraform reported no conclusive result for that change.
+  Replacements require both creation and deletion. Some runs have only
+  event data.
 - Lines represent references between configuration blocks. They can omit
   links and cannot predict execution order. For a pending plan's changed
   instances and dependencies, use [`Ctrl+G`](#explore-graphs) from Runs.

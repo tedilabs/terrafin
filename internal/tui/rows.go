@@ -314,10 +314,6 @@ func (m *model) current(tree bool) (row, bool) {
 }
 
 func (m *model) move(delta int) {
-	if m.help {
-		m.helpPos = min(m.helpMax, max(0, m.helpPos+delta))
-		return
-	}
 	if m.focus == preview {
 		if m.follow {
 			m.pausedAt = len(m.events)

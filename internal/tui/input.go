@@ -2,64 +2,86 @@ package tui
 
 import (
 	"strings"
-	"unicode"
 
 	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/uniseg"
+	"github.com/tedilabs/terrafin/internal/tui/key"
 )
 
-// The zero value is at the end, including for prefilled text. Store the
-// number of bytes to the right and move by complete grapheme clusters.
-type caret int
+type input struct {
+	prefix                    rune
+	value, previous, original string
+	log                       bool
+	marked                    marks
+	matches                   []string
+	choice                    int
+	caret                     key.Caret
+}
 
-func (pos *caret) edit(value *string, e *tcell.EventKey) bool {
-	at := len(*value) - int(*pos)
-	left, right := (*value)[:at], (*value)[at:]
-	switch e.Key() {
-	case tcell.KeyRune:
-		if unicode.IsPrint(e.Rune()) {
-			left += string(e.Rune())
-		}
-	case tcell.KeyCtrlU:
-		left, right = "", ""
-	case tcell.KeyCtrlW:
-		left = strings.TrimRightFunc(left, unicode.IsSpace)
-		left = strings.TrimRightFunc(left, func(r rune) bool { return !unicode.IsSpace(r) })
-	case tcell.KeyHome:
-		left, right = "", *value
-	case tcell.KeyEnd:
-		left, right = *value, ""
-	case tcell.KeyLeft, tcell.KeyBackspace, tcell.KeyBackspace2:
-		start := 0
-		g := uniseg.NewGraphemes(left)
-		for g.Next() {
-			start, _ = g.Positions()
-		}
-		if e.Key() == tcell.KeyLeft {
-			right = left[start:] + right
-		}
-		left = left[:start]
-	case tcell.KeyRight, tcell.KeyDelete:
-		g := uniseg.NewGraphemes(right)
-		if g.Next() {
-			_, end := g.Positions()
-			if e.Key() == tcell.KeyRight {
-				left += right[:end]
-			}
-			right = right[end:]
-		}
-	default:
-		return false
+func (m *model) startFilter() {
+	if m.view == runs && m.focus == preview {
+		m.input = &input{prefix: '/', log: true, value: m.logFilter, previous: m.logFilter}
+		return
 	}
-	*pos = caret(len(right))
-	*value = left + right
-	return true
+	m.setFocus(list)
+	m.input = &input{prefix: '/', previous: m.filter, value: m.filter, original: m.cursor[m.view], marked: m.marked}
+}
+
+func (m *model) edit(e *tcell.EventKey) {
+	i := m.input
+	switch e.Key() {
+	case tcell.KeyEsc, tcell.KeyCtrlC:
+		if i.log {
+			m.logFilter = i.previous
+		} else if i.prefix == '/' {
+			m.filter = i.previous
+			m.marked = i.marked
+			m.cursor[m.view] = i.original
+			if m.view == runs {
+				m.readLog()
+			}
+		}
+		m.input = nil
+		return
+	case tcell.KeyEnter:
+		if i.prefix == ':' {
+			m.executeCommand()
+			return
+		}
+		if len(i.marked) > 0 && !strings.EqualFold(i.previous, i.value) {
+			m.notice("Filter applied · " + countLabel(len(i.marked), "mark") + " cleared")
+		}
+		m.input = nil
+		return
+	case tcell.KeyTab, tcell.KeyBacktab, tcell.KeyDown, tcell.KeyUp:
+		if i.prefix == ':' {
+			m.cycleCommand(e.Key() == tcell.KeyBacktab || e.Key() == tcell.KeyUp)
+		}
+		return
+	}
+	before := i.value
+	if !i.caret.Edit(&i.value, e) || before == i.value {
+		return
+	}
+	i.matches = nil
+	if i.log {
+		m.logFilter = i.value
+		m.scroll = 0
+	} else if i.prefix == '/' {
+		m.marked = nil
+		if strings.EqualFold(i.previous, i.value) {
+			m.marked, m.cursor[m.view] = i.marked, i.original
+		}
+		m.filter = i.value
+		m.scroll = 0
+		if m.view == runs {
+			m.readLog()
+		}
+	}
 }
 
 // Leave a cell for the cursor at the end and show the text being edited.
-func (pos caret) draw(c canvas, x, y, n int, value string, active bool) int {
-	at := len(value) - int(pos)
-	before, after := value[:at], value[at:]
+func (c canvas) drawInput(pos key.Caret, x, y, n int, value string, active bool) int {
+	before, after := pos.Split(value)
 	room := n - 1
 	if width(value) > room {
 		before = tail(before, room-min(width(after), room/3))

@@ -11,6 +11,7 @@ import (
 	"github.com/tedilabs/terrafin/internal/core"
 	d "github.com/tedilabs/terrafin/internal/daemon"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
+	"github.com/tedilabs/terrafin/internal/tui/key"
 )
 
 type reviewItem struct {
@@ -308,7 +309,7 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 		p.focused = false
 		m.include(p, item)
 	default:
-		c.cursor = max(0, min(c.cursor+motion(e, p.page), len(c.items)-1))
+		c.cursor = max(0, min(c.cursor+key.Motion(e, p.page), len(c.items)-1))
 	}
 }
 

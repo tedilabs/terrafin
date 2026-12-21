@@ -30,6 +30,13 @@ func dependencyView(key string) string {
 	return modules
 }
 
+func (m *model) otherDependency() (rune, string) {
+	if m.view == providers {
+		return 'm', modules
+	}
+	return 'o', providers
+}
+
 type dependencyScope struct{ kind, path string }
 
 func (s dependencyScope) includes(root string) bool {
@@ -410,13 +417,11 @@ func (m *model) dependencyScopeName() string {
 
 func (m *model) dependencyKey(ch rune) bool {
 	page := m.dependencies
-	sortKeys := "MTDVLPW"
-	if m.view == providers {
-		sortKeys = "NTVKLPW"
-	}
+	column := sortKey(m.view, ch)
+	key, other := m.otherDependency()
 	switch {
-	case !page.choosing && (ch == 'o' && m.view == modules || ch == 'm' && m.view == providers):
-		m.switchToScope(dependencyView(string(ch)), page.scope)
+	case !page.choosing && ch == key:
+		m.switchToScope(other, page.scope)
 		return true
 	case ch == '!' && len(page.issues) > 0:
 		message := strings.Join(page.issues, "\n\n")
@@ -437,12 +442,9 @@ func (m *model) dependencyKey(ch rune) bool {
 		}
 		m.scroll = 0
 		return true
-	case !page.choosing && strings.ContainsRune(sortKeys, ch):
-		if ch == 'D' {
-			ch = 'V'
-		}
-		page.descending = page.column == ch && !page.descending
-		page.column = ch
+	case !page.choosing && column != 0:
+		page.descending = page.column == column && !page.descending
+		page.column = column
 		page.sortRows()
 		return true
 	}

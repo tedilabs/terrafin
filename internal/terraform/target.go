@@ -244,6 +244,22 @@ func checkS3(c project.Config) error {
 	return nil
 }
 
+func localStatePath(root string, c project.Config, ws string) string {
+	file, dir := c.LocalPaths(root)
+	if ws != "default" {
+		file = filepath.Join(dir, ws, "terraform.tfstate")
+	}
+	return canonical(file)
+}
+
+func s3StateLocation(c project.Config, ws string) string {
+	key := c.Key
+	if ws != "default" {
+		key = path.Join(c.Prefix, ws, key)
+	}
+	return c.Bucket + "/" + key
+}
+
 func targetFor(root string, c project.Config, ws string) (Target, error) {
 	t := Target{Root: root, Workspace: ws, Backend: c.Kind}
 	if !project.ValidName(ws) {
@@ -251,21 +267,13 @@ func targetFor(root string, c project.Config, ws string) (Target, error) {
 	}
 	switch c.Kind {
 	case "local":
-		file, dir := c.LocalPaths(root)
-		if ws != "default" {
-			file = filepath.Join(dir, ws, "terraform.tfstate")
-		}
-		t.Location = canonical(file)
+		t.Location = localStatePath(root, c, ws)
 		t.Key = "local:" + t.Location
 	case "s3":
 		if err := checkS3(c); err != nil {
 			return t, err
 		}
-		key := c.Key
-		if ws != "default" {
-			key = path.Join(c.Prefix, ws, key)
-		}
-		t.Location = "s3://" + c.Bucket + "/" + key
+		t.Location = "s3://" + s3StateLocation(c, ws)
 		t.Key = t.Location
 	default:
 		return t, errors.New("unresolved backend")

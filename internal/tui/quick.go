@@ -102,7 +102,7 @@ func (m *model) archiveQuery() core.ArchiveQuery {
 	return query
 }
 
-func (m *model) runKey(ch rune) bool {
+func (m *model) quickKey(ch rune) bool {
 	switch ch {
 	case 'v':
 		m.openProgress()
@@ -127,11 +127,13 @@ func (m *model) runKey(ch rune) bool {
 		return true
 	case '0':
 		m.quick, m.filters = openRuns, core.RunFilter{}
-	case 'I', 'G', 'T', 'A', 'S':
-		m.descending = m.sortColumn == ch && !m.descending
-		m.sortColumn = ch
 	default:
-		return false
+		column := sortKey(runs, ch)
+		if column == 0 {
+			return false
+		}
+		m.descending = m.sortColumn == column && !m.descending
+		m.sortColumn = column
 	}
 	m.archiveLimit = 0
 	m.refresh()

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/tedilabs/terrafin/internal/core"
+	"github.com/tedilabs/terrafin/internal/tui/key"
 )
 
 type dialog struct {
@@ -22,7 +23,7 @@ type dialog struct {
 	parent                   *dialog
 	offset, limit, page      int
 	challenge, answer        string
-	caret                    caret
+	caret                    key.Caret
 	prompt                   string
 	ownerCheck, checked      bool
 	error                    string
@@ -139,7 +140,7 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 		p.focused = false
 		return
 	}
-	if p.typing() && p.caret.edit(&p.answer, e) {
+	if p.typing() && p.caret.Edit(&p.answer, e) {
 		return
 	}
 	switch {
@@ -151,7 +152,7 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 }
 
 func (p *dialog) scroll(e *tcell.EventKey) {
-	p.offset = max(0, min(p.offset+motion(e, p.page), p.limit))
+	p.offset = max(0, min(p.offset+key.Motion(e, p.page), p.limit))
 }
 
 func (m *model) drawDialog(c canvas) {
@@ -205,7 +206,7 @@ func (m *model) drawDialog(c canvas) {
 	}
 	if label := p.label(); label != "" {
 		c.fill(3, bottom, c.w-6, base.Background(surface))
-		p.caret.draw(c, 3, bottom, c.w-6, p.answer, p.typing())
+		c.drawInput(p.caret, 3, bottom, c.w-6, p.answer, p.typing())
 		bottom--
 		lines := wrap(label, c.w-6)
 		for i, line := range lines {

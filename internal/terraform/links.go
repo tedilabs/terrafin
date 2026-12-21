@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,13 +21,9 @@ type destination struct{ backend, namespace, location string }
 func (r Runner) destination(root, ws string, c project.Config) destination {
 	switch c.Kind {
 	case "local":
-		file, dir := c.LocalPaths(root)
-		if ws != "default" {
-			file = filepath.Join(dir, ws, "terraform.tfstate")
-		}
-		return destination{"local", "", canonical(file)}
+		return destination{"local", "", localStatePath(root, c, ws)}
 	case "s3":
-		if c.S3.Unsupported || c.Bucket == "" || c.Key == "" {
+		if c.S3.Unsupported || checkS3Location(c) != nil {
 			return destination{}
 		}
 		endpoint := c.S3.Endpoint
@@ -38,11 +33,7 @@ func (r Runner) destination(root, ws string, c project.Config) destination {
 		if endpoint == "" {
 			endpoint = r.get("AWS_ENDPOINT_URL")
 		}
-		key := c.Key
-		if ws != "default" {
-			key = path.Join(c.Prefix, ws, key)
-		}
-		return destination{"s3", strings.TrimSuffix(endpoint, "/"), c.Bucket + "/" + key}
+		return destination{"s3", strings.TrimSuffix(endpoint, "/"), s3StateLocation(c, ws)}
 	case "remote":
 		host := strings.ToLower(c.Host)
 		if host == "" {

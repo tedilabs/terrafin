@@ -107,6 +107,7 @@ func legacyResource(line string) tf.ResourceEvent {
 }
 
 type progressView struct {
+	graphControls
 	id               int
 	status           core.Status
 	steps            map[string]*resourceStep
@@ -117,13 +118,10 @@ type progressView struct {
 	requested, ready bool
 	notice           string
 
-	rows                []progressRow
-	in, out             map[string][]string
-	dirty               bool
-	cursor, filter      string
-	edit                *input
-	follow, info        bool
-	scroll, limit, page int
+	rows    []progressRow
+	in, out map[string][]string
+	dirty   bool
+	follow  bool
 }
 
 func (p *progressView) step(addr string) *resourceStep {

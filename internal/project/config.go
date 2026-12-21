@@ -39,13 +39,23 @@ func rootBlocks(dir string) (hcl.Blocks, error) {
 	})
 }
 
+// ParseFile chooses the syntax for Terraform sources, variable files and
+// CLI configuration. Callers control file access and diagnostic disclosure.
+func ParseFile(path string) (*hcl.File, hcl.Diagnostics) {
+	parser := hclparse.NewParser()
+	if strings.HasSuffix(path, ".json") {
+		return parser.ParseJSONFile(path)
+	}
+	return parser.ParseHCLFile(path)
+}
+
 func configBlocks(dir string, blocksToRead []hcl.BlockHeaderSchema) (hcl.Blocks, error) {
 	var blocks hcl.Blocks
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	parser := hclparse.NewParser()
+	found := false
 	for _, e := range entries {
 		if e.IsDir() || !IsConfig(e.Name()) {
 			continue
@@ -53,12 +63,8 @@ func configBlocks(dir string, blocksToRead []hcl.BlockHeaderSchema) (hcl.Blocks,
 		if !e.Type().IsRegular() {
 			return nil, fmt.Errorf("%s is not a regular file", e.Name())
 		}
-		file := filepath.Join(dir, e.Name())
-		parse := parser.ParseHCLFile
-		if strings.HasSuffix(file, ".json") {
-			parse = parser.ParseJSONFile
-		}
-		f, d := parse(file)
+		found = true
+		f, d := ParseFile(filepath.Join(dir, e.Name()))
 		if d.HasErrors() {
 			return nil, fmt.Errorf("cannot parse %s: %s", e.Name(), d[0].Summary)
 		}
@@ -68,7 +74,7 @@ func configBlocks(dir string, blocksToRead []hcl.BlockHeaderSchema) (hcl.Blocks,
 		}
 		blocks = append(blocks, root.Blocks...)
 	}
-	if len(parser.Files()) == 0 {
+	if !found {
 		return nil, errNoConfig
 	}
 	return blocks, nil

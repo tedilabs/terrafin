@@ -177,11 +177,7 @@ func (m *model) draw(s tcell.Screen) {
 		}
 		if m.view == runs && m.sortColumn != 0 {
 			sortName := map[rune]string{'I': "Run", 'G': "Group", 'T': "Target", 'A': "Action", 'S': "Status"}[m.sortColumn]
-			arrow := "↑"
-			if m.descending {
-				arrow = "↓"
-			}
-			title += " · " + sortName + arrow
+			title += " · " + sortName + sortArrow(m.descending)
 		}
 		if timeline && mid < 6 && current.run != nil {
 			title += " / " + laneIdentity(current.run)
@@ -467,20 +463,8 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 	pos := x + offset
 	for _, col := range cols {
 		label, st := col.title, muted.Bold(true)
-		if m.view == runs && m.sortColumn != 0 && (rune(col.title[0]) == m.sortColumn && col.title != "TIME" || col.title == "RUN" && m.sortColumn == 'I') {
-			if m.descending {
-				label += "↓"
-			} else {
-				label += "↑"
-			}
-			st = teal.Bold(true)
-		}
-		if isDependencyView(m.view) && !m.dependencies.choosing && m.dependencies.column == dependencySortKey(col.title) {
-			if m.dependencies.descending {
-				label += "↓"
-			} else {
-				label += "↑"
-			}
+		if arrow := m.columnArrow(col.title); arrow != "" {
+			label += arrow
 			st = teal.Bold(true)
 		}
 		c.put(pos, y-1, col.size-1, label, st)

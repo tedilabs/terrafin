@@ -143,6 +143,53 @@ func TestGraphShortcutKeepsWorkspaceAndCallingSelection(t *testing.T) {
 	}
 }
 
+func TestGraphOverlaysConsumeKeysBeforeTheViewer(t *testing.T) {
+	for _, view := range []string{"dependencies", "progress"} {
+		t.Run(view, func(t *testing.T) {
+			m := parallelSample()
+			if view == "dependencies" {
+				graphFixture(m)
+				press(m, tcell.KeyCtrlG)
+			} else {
+				m.cursor[runs] = "1"
+				m.send = func(req d.Request, reply func(d.Response, error)) {
+					switch req.Op {
+					case d.RunGraph:
+						reply(d.Response{RunGraph: tf.RunGraph{Changes: []tf.ResourceChange{{Address: "test.db", Action: "create"}}}}, nil)
+					case d.Events:
+						reply(d.Response{}, nil)
+					default:
+						t.Fatal(req.Op)
+					}
+				}
+				typeText(m, "v")
+			}
+			before := render(t, m, 80, 24)
+			typeText(m, "/")
+			m.paste = true
+			typeText(m, "?qv")
+			press(m, tcell.KeyEnter)
+			press(m, tcell.KeyEsc)
+			m.paste = false
+			if v := render(t, m, 80, 24); !strings.Contains(v, "/?qv") {
+				t.Fatal("paste escaped the graph filter", v)
+			}
+			press(m, tcell.KeyCtrlC)
+			if v := render(t, m, 80, 24); v != before {
+				t.Fatal("canceling search changed the graph selection", v)
+			}
+			typeText(m, "i?q")
+			if v := render(t, m, 80, 24); !strings.Contains(v, "↑↓ Scroll  Esc Back") {
+				t.Fatal("closing help also closed details", v)
+			}
+			typeText(m, "q")
+			if v := render(t, m, 80, 24); v != before || m.quit {
+				t.Fatal("closing details also closed the graph", v)
+			}
+		})
+	}
+}
+
 func TestGraphFromExplorerStateAndCallSite(t *testing.T) {
 	m := sample()
 	graphFixture(m)
