@@ -75,26 +75,11 @@ func (r Runner) ResourceGraph(ctx context.Context, t Target) (g Graph, err error
 // PlanGraph never records an inspection, consumes the review or extends
 // its lifetime. The plan path is derived from a verified daemon record.
 func (r Runner) PlanGraph(ctx context.Context, saved *Review, p *PlanRecord) (Graph, error) {
-	if p == nil || saved == nil || saved.consumed.Load() || !time.Now().Before(saved.Expires) {
-		return Graph{}, ErrPlanInvalid
-	}
-	v, err := r.checkedPlan(ctx, saved, p)
-	if err != nil {
-		return Graph{}, err
-	}
-	file := filepath.Join(v.work.dir, "plan.tfplan")
-	raw, err := r.capture(ctx, v.work, v.Job.Target.Workspace, "graph", "-no-color", "-plan="+file)
-	if err != nil {
-		return Graph{}, err
-	}
-	data, err := r.capture(ctx, v.work, v.Job.Target.Workspace, "show", "-json", file)
+	raw, data, err := r.planData(ctx, saved, p, true)
 	if err != nil {
 		return Graph{}, err
 	}
 	defer clear(data)
-	if saved.consumed.Load() || !time.Now().Before(v.Expires) || !p.matches(v.work.dir) {
-		return Graph{}, ErrPlanInvalid
-	}
 	// Ignore all values, including sensitive outputs and provider settings.
 	var plan struct {
 		Changes []struct {
@@ -122,4 +107,32 @@ func (r Runner) PlanGraph(ctx context.Context, saved *Review, p *PlanRecord) (Gr
 		}
 	}
 	return dependencyGraph(raw, changes)
+}
+
+func (r Runner) planData(ctx context.Context, saved *Review, p *PlanRecord, wantGraph bool) ([]byte, []byte, error) {
+	if p == nil || saved == nil || saved.consumed.Load() || !time.Now().Before(saved.Expires) {
+		return nil, nil, ErrPlanInvalid
+	}
+	v, err := r.checkedPlan(ctx, saved, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	file := filepath.Join(v.work.dir, "plan.tfplan")
+	var raw []byte
+	if wantGraph {
+		raw, err = r.capture(ctx, v.work, v.Job.Target.Workspace, "graph", "-no-color", "-plan="+file)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	data, err := r.capture(ctx, v.work, v.Job.Target.Workspace, "show", "-json", file)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if saved.consumed.Load() || !time.Now().Before(v.Expires) || !p.matches(v.work.dir) {
+		clear(data)
+		return nil, nil, ErrPlanInvalid
+	}
+	return raw, data, nil
 }

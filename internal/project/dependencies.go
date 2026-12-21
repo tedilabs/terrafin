@@ -25,6 +25,7 @@ type DependencyQuery struct {
 
 type declarations struct {
 	modules, providers []Dependency
+	blocks             hcl.Blocks
 	err                error
 }
 
@@ -37,18 +38,23 @@ type dependencyTree struct {
 	result        []Dependency
 	issues        []error
 	visits        int
+	onModule      func(string, string, hcl.Blocks)
 }
 
 // Read follows the call graph without running Terraform or scanning unrelated
 // directories in an installation. Only the consuming root selects providers.
 func (q DependencyQuery) Read(ctx context.Context, root, dataDir string) ([]Dependency, error) {
+	return q.read(ctx, root, dataDir, nil)
+}
+
+func (q DependencyQuery) read(ctx context.Context, root, dataDir string, onModule func(string, string, hcl.Blocks)) ([]Dependency, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if dataDir == "" {
 		dataDir = filepath.Join(root, ".terraform")
 	}
-	tree := dependencyTree{DependencyQuery: q, root: root, dataDir: dataDir,
+	tree := dependencyTree{DependencyQuery: q, root: root, dataDir: dataDir, onModule: onModule,
 		parsed: map[string]declarations{}, active: map[string]bool{}}
 	if !q.Providers || q.Nested {
 		tree.manifest = moduleManifest(root, dataDir)
@@ -78,15 +84,21 @@ func (tree *dependencyTree) directory(dir string) declarations {
 		return declarations{err: errors.New("module directory missing or linked")}
 	}
 	schema := []hcl.BlockHeaderSchema{{Type: "module", LabelNames: []string{"name"}}}
-	if tree.Providers {
+	if tree.Providers || tree.onModule != nil {
 		schema = append(schema, hcl.BlockHeaderSchema{Type: "terraform"})
 		schema = append(schema, providerBlocks...)
+	}
+	if tree.onModule != nil {
+		schema = append(schema, hcl.BlockHeaderSchema{Type: "variable", LabelNames: []string{"name"}}, hcl.BlockHeaderSchema{Type: "locals"})
 	}
 	blocks, err := configBlocks(dir, schema)
 	if err != nil {
 		return declarations{err: err}
 	}
 	var d declarations
+	if tree.onModule != nil {
+		d.blocks = blocks
+	}
 	if tree.Nested || !tree.Providers {
 		d.modules, d.err = moduleCalls(dir, blocks)
 	}
@@ -129,6 +141,9 @@ func (tree *dependencyTree) visit(ctx context.Context, loc moduleLocation) {
 		tree.issue(loc.key, d.err)
 	}
 	parent := moduleAddress(loc.key)
+	if tree.onModule != nil {
+		tree.onModule(parent, loc.dir, d.blocks)
+	}
 	for _, dep := range d.providers {
 		dep.Parent = parent
 		tree.result = append(tree.result, dep)

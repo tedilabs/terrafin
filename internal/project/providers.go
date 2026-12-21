@@ -39,7 +39,7 @@ func providerDeclarations(blocks hcl.Blocks) ([]Dependency, error) {
 				continue
 			}
 			switch b.Type {
-			case "module":
+			case "module", "variable", "locals":
 				continue
 			case "terraform":
 				body, _, d := b.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: "required_providers"}}})
