@@ -66,6 +66,13 @@ Change to a trusted Terraform directory and choose a scope.
 | `terrafin -a` or `terrafin --all` | Projects under the Git root, or under the current directory outside Git |
 | `terrafin --resume` | Shared Runs immediately, without scanning a checkout |
 
+**Which Terraform runs?** Terrafin uses an external `terraform` executable
+from the submitting terminal's PATH. A [mise shim](https://mise.jdx.dev/dev-tools/shims.html)
+can select a different CLI in each project, including within one `-a`
+invocation. A version-specific binary earlier on PATH takes precedence.
+Check the [selection guide](docs/architecture.md#terraform-cli-selection)
+for wrappers, version constraints and how to verify the CLI in a plan log.
+
 **Every terminal shares one run list.** Each keeps its own explorer, filters
 and credentials. Live work, pending reviews and unresolved writes bring you
 straight to Runs. Press `q` to detach. A terminal opened later can follow the

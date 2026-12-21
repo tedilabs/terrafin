@@ -52,6 +52,24 @@ Allow about a minute.
 If a run fails with a live daemon, inspect the temporary path
 in the failure message before removing any files.
 
+### Terraform CLI selection
+
+`TestTerraformSelectionPerProject` stages two roots in parallel and checks
+the original working directory, the isolated `-chdir` argument and the
+order of two test executables on PATH. It runs without mise.
+
+In a separate local check, two temporary projects used `terraform_data`
+and pinned Terraform 1.16.3 and 1.17.0 in their respective `mise.toml`
+files. With the mise shim first, one `terrafin -a` batch logged 1.16.3
+and 1.17.0. With the 1.16.3 binary first, both logged 1.16.3. A wrapper
+that restored a shim-first PATH also selected each project's own version.
+
+Two further checks changed the version after inspecting a saved plan.
+Editing the project's own `mise.toml` stopped approval at the input
+check. Editing an inherited `mise.toml` outside the staged project made
+the runner detect a different Terraform version before invoking apply.
+Neither case wrote local state. See [CLI selection](architecture.md#terraform-cli-selection).
+
 ### Daemon upgrades
 
 Run the [upgrade](adr/0012-daemon-upgrades.md) checks with a local Terraform

@@ -86,6 +86,49 @@ pending review or unresolved write descended from the requested run. A
 second terminal receives the existing run ID. A retry of an apply always
 creates a new plan that requires separate inspection and approval.
 
+## Terraform CLI selection
+
+Terrafin ships without Terraform. For each CLI invocation, the runner uses
+the first executable named `terraform` in an absolute directory on the
+submitting terminal's PATH. The daemon keeps that terminal's environment
+with its queued work. Shell aliases, functions and directory-change hooks
+do not participate. Relaunch the TUI to pick up a changed PATH.
+
+The child process starts in the original project root with `PWD` set to
+that root. A wrapper or [mise shim](https://mise.jdx.dev/dev-tools/shims.html)
+can therefore select a tool for that specific directory. For an isolated
+plan Terraform then follows [`-chdir`](https://developer.hashicorp.com/terraform/cli/commands#switching-working-directory-with-chdir)
+to the staged copy. Explicit in-place maintenance uses the original root.
+
+| First executable on PATH | Effect with `terrafin -a` |
+| --- | --- |
+| Version-specific Terraform binary | Every root uses that binary |
+| mise shim | mise resolves the version from each root's configuration and environment |
+| Repository wrapper | The wrapper decides which binary to invoke and must preserve Terrafin's arguments |
+
+In the launch shell, inspect `type -a terraform`. In each project, compare
+`mise which terraform` and `terraform version`. For an existing run, open
+`:runs`, select its plan, press `3` and search the log with `/Terraform `.
+The version logged before initialization identifies the CLI for that plan.
+
+For a checkout that uses mise directly, this one-shot command gives
+the default shim directory priority without editing a shell profile.
+
+```sh
+PATH="$HOME/.local/share/mise/shims:$PATH" terrafin -a
+```
+
+If the repository needs a wrapper, keep it first. Check the PATH that
+the wrapper passes to Terraform and make sure it can reach the shim
+without re-entering the wrapper. Avoid adding a second `-chdir` argument.
+
+Terraform enforces [`required_version`](https://developer.hashicorp.com/terraform/language/terraform#required_version)
+after selection. The [provider lock file](adr/0016-provider-inventory.md)
+selects plugins separately. Terrafin requires Terraform 1.16.3 for HCP
+Terraform and Terraform Enterprise Local plans. Before applying a saved
+plan, the runner checks the environment and queries the CLI version again.
+A changed version requires a fresh plan.
+
 ## Scheduling example
 
 `network/prod` maps to the same object in terminals A and B. `network/dev`
