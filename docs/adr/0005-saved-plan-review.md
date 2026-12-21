@@ -34,7 +34,9 @@ any additional changes. A change list alone never satisfies inspection.
 
 A forced replacement (`-replace`) plans the full workspace. Show changes
 outside the selected addresses for both operations and distinguish the
-scope at approval.
+scope at approval. A move can cause Terraform to ignore a replacement
+request. Verify both a create and a delete at every requested address
+in the saved plan before offering replacement approval, including on reopen.
 
 ## Recovery after restart
 

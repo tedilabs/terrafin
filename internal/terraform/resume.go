@@ -68,7 +68,9 @@ func (r Runner) Reopen(ctx context.Context, saved *Review, p *PlanRecord) (*Revi
 		return nil, err
 	}
 	if len(v.Job.Addresses) > 0 {
-		v.addSelectionSummary(r.runGraph(ctx, v, filepath.Join(v.work.dir, "plan.tfplan")))
+		if err := v.checkSelection(r.runGraph(ctx, v, filepath.Join(v.work.dir, "plan.tfplan"))); err != nil {
+			return nil, err
+		}
 	}
 	return v, nil
 }

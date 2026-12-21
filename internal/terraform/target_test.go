@@ -98,6 +98,12 @@ resource "terraform_data" "unrelated" {}
 			t.Fatal("missing full workspace replacement scope")
 		}
 	}
+	// Model a saved plan produced when the CLI ignored one -replace flag.
+	v.Job.Addresses = []string{east, west}
+	record = v.Record()
+	if _, err := r.Reopen(ctx, record.Restore(v.work.dir, v.Job, v.Counts, v.Expires), record); err == nil || !strings.Contains(err.Error(), west) {
+		t.Fatal("reopened plan omitted a replacement", err)
+	}
 	destroy := prepare(Destroy, east)
 	if destroy.Review == nil || destroy.Review.Challenge == "" || destroy.Counts.Remove != 1 {
 		t.Fatal("expected one reviewed destruction")
@@ -151,6 +157,15 @@ moved {
   to   = terraform_data.replica["west.renamed"]
 }
 `)
+	for _, addresses := range [][]string{{old}, {unchanged, old}} {
+		out, err := r.Prepare(ctx, Job{Target: target, Action: Replace, Addresses: addresses}, log)
+		if out.Review != nil {
+			_ = out.Review.Discard()
+		}
+		if err == nil || out.Review != nil || !strings.Contains(err.Error(), old) {
+			t.Fatal("accepted a replacement omitted by Terraform", addresses, err)
+		}
+	}
 	full := prepare(Plan)
 	if full.RunGraph == nil || len(full.RunGraph.Changes) != 2 {
 		t.Fatal("missing moved instance and create")
@@ -181,5 +196,35 @@ moved {
 	slices.Sort(addresses)
 	if !slices.Equal(addresses, []string{"terraform_data.first", unchanged, next}) || prepare(Plan).Counts.Add != 1 {
 		t.Fatal("move scope leaked", addresses)
+	}
+}
+
+func TestVerifyEveryRequestedReplacement(t *testing.T) {
+	const a, b = "a.one", "a.two"
+	job := Job{Action: Replace, Addresses: []string{a, b}}
+	for _, actions := range [][]string{{"delete/create", "create/delete"}, {"create/delete", "delete/create"}} {
+		g := &RunGraph{Changes: []ResourceChange{
+			{Address: a, Action: actions[0]},
+			{Address: b, Action: actions[1]},
+			{Address: "a.other", Action: "delete/create"},
+		}}
+		v := &Review{Job: job}
+		if err := v.checkSelection(g); err != nil || !strings.Contains(v.Body, "Additional changes (1)") {
+			t.Fatal("both replacement orders must be accepted", err)
+		}
+		for _, action := range []string{"move", "read", "update", "create", "delete", "create/forget", "unknown"} {
+			g.Changes[1].Action = action
+			if err := v.checkSelection(g); err == nil || !strings.Contains(err.Error(), b) {
+				t.Fatal("unrelated replacement masked", action)
+			}
+		}
+	}
+	v := &Review{Job: job}
+	if v.checkSelection(nil) == nil {
+		t.Fatal("unverified replacement")
+	}
+	v.Job.Action = Plan
+	if err := v.checkSelection(nil); err != nil || !strings.Contains(v.Body, "unavailable") {
+		t.Fatal("ordinary targeted plan lost fallback", err)
 	}
 }
