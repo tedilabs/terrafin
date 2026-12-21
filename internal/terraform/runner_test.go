@@ -359,7 +359,7 @@ func TestInputFailureIsUsefulWithoutEchoingValues(t *testing.T) {
 {"type":"change_summary","changes":{"add":0,"change":0,"remove":0}}
 {"type":"diagnostic","diagnostic":{"severity":"error","summary":"` + summary + `","detail":"DO-NOT-LOG","range":{"filename":"private/prod.tfvars","start":{"line":3}}}}`
 		var lines []string
-		_, err := readEvents(strings.NewReader(raw), func(line string) { lines = append(lines, line) }, &Outcome{})
+		_, err := readEvents(strings.NewReader(raw), func(line string) { lines = append(lines, line) }, &Outcome{}, nil)
 		log := strings.Join(lines, "\n")
 		if err == nil || !strings.Contains(err.Error(), label) || !strings.Contains(log, "prod.tfvars:3") || strings.Contains(log, "DO-NOT-LOG") || strings.Contains(log, "private/") || strings.Contains(log, "+0") {
 			t.Fatalf("wrong input failure for %q", summary)
@@ -376,11 +376,11 @@ func TestIncompletePlanStreamCannotAuthorizeApply(t *testing.T) {
 		version + summary + "\n" + summary,
 		strings.Replace(version, "1.3", "2.0", 1) + summary,
 	} {
-		if verified, _ := readEvents(strings.NewReader(raw), func(string) {}, &Outcome{}); verified {
+		if verified, _ := readEvents(strings.NewReader(raw), func(string) {}, &Outcome{}, nil); verified {
 			t.Errorf("accepted unverified summary %s", raw)
 		}
 	}
-	if valid, err := readEvents(strings.NewReader(version+summary), func(string) {}, &Outcome{}); !valid || err != nil {
+	if valid, err := readEvents(strings.NewReader(version+summary), func(string) {}, &Outcome{}, nil); !valid || err != nil {
 		t.Fatalf("rejected valid stream %v", err)
 	}
 }

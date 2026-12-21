@@ -62,7 +62,7 @@ func TestGraphWorkspaceAndSavedReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := ts[1]
-	g, err := r.ResourceGraph(ctx, target)
+	g, err := r.ResourceGraph(ctx, target, "")
 	if err != nil || len(g.Nodes) != 2 || !slices.Contains(g.Edges, GraphEdge{From: "terraform_data.first", To: "terraform_data.viewer"}) {
 		t.Fatal(g, err)
 	}
@@ -70,12 +70,22 @@ func TestGraphWorkspaceAndSavedReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := r.ResourceGraph(ctx, target, "different"); err == nil {
+		t.Fatal("allowed live graph from different inputs")
+	}
 	out, err := r.Prepare(ctx, Job{Target: target, Action: Plan, SourceHash: hash}, func(string) {})
 	if err != nil || out.Review == nil {
 		t.Fatal(err)
 	}
 	v := out.Review
 	defer v.Discard()
+	run := out.RunGraph
+	if run == nil || len(run.Changes) != 3 || !slices.Equal(run.Edges, []GraphEdge{{From: "terraform_data.first", To: "terraform_data.viewer"}}) {
+		t.Fatal(run)
+	}
+	if raw, _ := json.Marshal(run); strings.Contains(string(raw), "DO-NOT-LOG") {
+		t.Fatal("stored secret in run history")
+	}
 	record := v.Record()
 	saved := record.Restore(v.work.dir, v.Job, v.Counts, v.Expires)
 	g, err = r.PlanGraph(ctx, saved, record)
@@ -120,7 +130,7 @@ func TestGraphUsesPrivateBackend(t *testing.T) {
    }
  }`)
 	target := Target{Root: root, Workspace: "default", Backend: "remote", VarFile: "default.tfvars"}
-	g, err := r.ResourceGraph(t.Context(), target)
+	g, err := r.ResourceGraph(t.Context(), target, "")
 	if err != nil || len(g.Nodes) != 1 {
 		t.Fatal(g, err)
 	}
@@ -133,11 +143,11 @@ func TestGraphUsesPrivateBackend(t *testing.T) {
  }`)
 	write(t, root, "unreadable.tfstate", "invalid")
 	target.Backend = "local"
-	if _, err := r.ResourceGraph(t.Context(), target); err != nil {
+	if _, err := r.ResourceGraph(t.Context(), target, ""); err != nil {
 		t.Fatal("read the real backend", err)
 	}
 	target.VarFile = ""
-	if _, err := r.ResourceGraph(t.Context(), target); !errors.Is(err, ErrWorkspaceFileChanged) {
+	if _, err := r.ResourceGraph(t.Context(), target, ""); !errors.Is(err, ErrWorkspaceFileChanged) {
 		t.Fatal(err)
 	}
 }

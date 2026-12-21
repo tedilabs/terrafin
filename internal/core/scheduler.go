@@ -124,18 +124,24 @@ func (c *Core) drainOnFailure() {
 
 func (c *Core) execute(ctx context.Context, t *task) {
 	var lastLine string
-	log := func(line string) {
+	record := func(line string, resource *tf.ResourceEvent) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		lastLine = line
-		_ = c.fail(insertEvent(c.history, Event{Run: t.run, Time: time.Now(), Line: line}))
+		_ = c.fail(insertEvent(c.history, Event{Run: t.run, Time: time.Now(), Line: line, Resource: resource}))
+	}
+	log := func(line string) { record(line, nil) }
+	executor := t.executor
+	if runner, ok := executor.(tf.Runner); ok {
+		runner.OnResource = func(e tf.ResourceEvent) { record(e.Line(), &e) }
+		executor = runner
 	}
 	var out tf.Outcome
 	var err error
 	if t.review != nil {
-		out, err = t.executor.Commit(ctx, t.review, t.challenge, log)
+		out, err = executor.Commit(ctx, t.review, t.challenge, log)
 	} else {
-		out, err = t.executor.Prepare(ctx, t.job, log)
+		out, err = executor.Prepare(ctx, t.job, log)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -214,10 +220,10 @@ func (c *Core) execute(ctx context.Context, t *task) {
 	r.noteCleanup(out.CleanupErr)
 	r.settle(r.Ended)
 	// Streaming diagnostics may already have recorded the final error.
-	if r.Result == lastLine {
+	if r.Result == lastLine && out.RunGraph == nil {
 		_ = c.save([]Run{*r})
 	} else {
-		_ = c.save([]Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result})
+		_ = c.save([]Run{*r}, Event{Run: r.ID, Time: r.Ended, Line: r.Result, graph: out.RunGraph})
 	}
 	i := slices.Index(c.tasks, t)
 	c.tasks = slices.Delete(c.tasks, i, i+1)

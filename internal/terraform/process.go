@@ -200,7 +200,10 @@ type event struct {
 		Resource struct{ Addr string }
 		Action   string
 	}
-	Hook       struct{ Resource struct{ Addr string } }
+	Hook struct {
+		Resource struct{ Addr string }
+		Action   string
+	}
 	Diagnostic message
 }
 
@@ -221,7 +224,40 @@ func text(s string) string {
 	}, s)
 }
 
-func (e event) report(out *Outcome, log Log) error {
+// ResourceEvent is the only part of a resource hook that crosses the
+// runner boundary. In particular, IDs, output values, @message and provider
+// diagnostics are never copied into the run graph or log.
+type ResourceEvent struct {
+	Kind, Address, Action string
+}
+
+func (e ResourceEvent) Line() string {
+	label := strings.ReplaceAll(e.Kind, "_", " ")
+	if e.Kind == "planned_change" {
+		label = e.Action
+	}
+	return label + "  " + e.Address
+}
+
+func (e event) resource() ResourceEvent {
+	addr, action := e.Hook.Resource.Addr, e.Hook.Action
+	if e.Type == "planned_change" || e.Type == "resource_drift" {
+		addr, action = e.Change.Resource.Addr, e.Change.Action
+	}
+	switch action {
+	case "", "create", "update", "delete", "replace", "read", "move", "import", "remove", "forget", "no-op":
+	default:
+		action = "unknown"
+	}
+	return ResourceEvent{Kind: e.Type, Address: strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return ' '
+		}
+		return r
+	}, addr), Action: action}
+}
+
+func (e event) report(out *Outcome, log Log, notify func(ResourceEvent)) error {
 	switch e.Type {
 	case "change_summary":
 		c := e.Changes
@@ -235,9 +271,14 @@ func (e event) report(out *Outcome, log Log) error {
 		if e.Change.Action == "remove" || e.Change.Action == "forget" {
 			out.Counts.Forget++
 		}
-		log(text(e.Change.Action + "  " + e.Change.Resource.Addr))
-	case "apply_start", "apply_complete", "apply_errored", "refresh_start", "refresh_complete", "resource_drift":
-		log(text(strings.ReplaceAll(e.Type, "_", " ") + "  " + e.Hook.Resource.Addr))
+		fallthrough
+	case "apply_start", "apply_progress", "apply_complete", "apply_errored", "refresh_start", "refresh_complete", "resource_drift":
+		update := e.resource()
+		if notify != nil && update.Address != "" {
+			notify(update)
+		} else {
+			log(update.Line())
+		}
 	case "diagnostic":
 		d := e.Diagnostic
 		if d.Severity == "error" {
@@ -271,7 +312,7 @@ func (r Runner) stream(ctx context.Context, w work, ws string, log Log, out *Out
 	if err := cmd.Start(); err != nil {
 		return -1, err
 	}
-	verified, failure := readEvents(pipe, log, out)
+	verified, failure := readEvents(pipe, log, out, r.OnResource)
 	err = cmd.Wait()
 	code := cmd.ProcessState.ExitCode()
 	if code == 0 || (args[0] == "plan" && code == 2) {
@@ -297,7 +338,7 @@ func (r Runner) stream(ctx context.Context, w work, ws string, log Log, out *Out
 }
 
 // Verify the event envelope before trusting even a zero-destroy summary.
-func readEvents(pipe io.Reader, log Log, out *Outcome) (bool, error) {
+func readEvents(pipe io.Reader, log Log, out *Outcome, notify func(ResourceEvent)) (bool, error) {
 	scan := bufio.NewScanner(pipe)
 	scan.Buffer(nil, 8<<20)
 	var failure error
@@ -326,7 +367,7 @@ func readEvents(pipe io.Reader, log Log, out *Outcome) (bool, error) {
 				invalid = true
 			}
 		}
-		if err := e.report(out, log); err != nil && failure == nil {
+		if err := e.report(out, log, notify); err != nil && failure == nil {
 			failure = err
 		}
 	}
