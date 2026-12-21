@@ -18,6 +18,7 @@ type row struct {
 	project                project.Project
 	target                 tf.Target
 	run                    *core.Run
+	resourceIndex          int
 	dependency             *dependencyGroup
 	inventory              core.InventoryStatus
 }
@@ -183,11 +184,6 @@ func (m *model) rows(tree bool) []row {
 		for _, t := range s.Workspaces[m.root] {
 			rows = append(rows, m.workspaceRow(p, t))
 		}
-	case stateView:
-		p, _ := s.Project(m.state.target.Root)
-		for _, resource := range m.state.resources {
-			rows = append(rows, row{id: resource.Address, kind: stateView, name: resource.Address, status: stateStatus(resource), details: resource.Details, project: p, target: m.state.target})
-		}
 	case modules, providers:
 		return m.dependencyRows()
 	}
@@ -200,8 +196,6 @@ func (m *model) rows(tree bool) []row {
 				text += " " + r.project.Kind
 			case workspaces:
 				text = r.target.Workspace + " " + r.target.ServerName
-			case stateView:
-				text += " " + r.status
 			}
 			return !strings.Contains(strings.ToLower(text), query)
 		})
@@ -284,11 +278,13 @@ func (m *model) nextFailure() (row, bool) {
 	return row{}, false
 }
 
-// Only the visible and selected runs need full rows with formatted labels.
+// Build full run and resource rows on demand.
 type rowList struct {
-	items []row
-	runs  []*core.Run
-	index int
+	items     []row
+	runs      []*core.Run
+	resources []int
+	project   project.Project
+	index     int
 }
 
 func (m *model) listRows(tree bool) rowList {
@@ -296,15 +292,28 @@ func (m *model) listRows(tree bool) rowList {
 		rows := m.runRows()
 		return rowList{runs: rows, index: m.runIndex(rows)}
 	}
+	if !tree && m.view == stateView {
+		rows := m.state.matching(m.filter)
+		id := m.cursor[stateView]
+		idx := slices.IndexFunc(rows, func(i int) bool { return m.state.resources[i].Address == id })
+		p, _ := m.snap.Project(m.state.target.Root)
+		return rowList{resources: rows, project: p, index: max(0, idx)}
+	}
 	rows := m.rows(tree)
 	return rowList{items: rows, index: m.index(rows, tree)}
 }
 
-func (l rowList) len() int { return len(l.items) + len(l.runs) }
+func (l rowList) len() int { return len(l.items) + len(l.runs) + len(l.resources) }
 
 func (m *model) rowAt(l rowList, i int) row {
 	if l.runs != nil {
 		return m.runRow(l.runs[i])
+	}
+	if l.resources != nil {
+		idx := l.resources[i]
+		r := m.state.resources[idx]
+		return row{id: r.Address, kind: stateView, name: r.Address, status: stateStatus(r),
+			details: r.Details, resourceIndex: idx, project: l.project, target: m.state.target}
 	}
 	return l.items[i]
 }

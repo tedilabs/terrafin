@@ -76,7 +76,11 @@ func (m *model) drawPanes(c canvas) {
 	}
 
 	rows := m.listRows(false)
-	selected := m.marked.targets(rows.items)
+	var selected []row
+	if len(m.marked) > 0 {
+		selected = m.markedRows(rows, m.rowScratch)
+		defer m.releaseRows(selected)
+	}
 	var current row
 	if m.pinnedLog() > 0 {
 		current, _ = m.current(false)

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tedilabs/terrafin/internal/core"
@@ -18,6 +19,12 @@ type stateTable struct {
 	cache     string
 	version   string
 	stale     bool
+
+	// Indexes and wrapped line counts belong to this read.
+	filter    string
+	visible   []int
+	lineWidth int
+	heights   []int
 }
 
 func stateStatus(res tf.Resource) string {
@@ -30,6 +37,23 @@ func stateStatus(res tf.Resource) string {
 func (s *stateTable) invalidate() {
 	s.stale = true
 	s.resources = nil
+	s.filter, s.visible = "", nil
+	s.lineWidth, s.heights = 0, nil
+}
+
+func (s *stateTable) matching(filter string) []int {
+	if s.visible != nil && s.filter == filter {
+		return s.visible
+	}
+	s.filter = filter
+	s.visible = slices.Grow(s.visible[:0], len(s.resources))
+	query := strings.ToLower(filter)
+	for i, r := range s.resources {
+		if query == "" || strings.Contains(strings.ToLower(r.Address+" "+stateStatus(r)), query) {
+			s.visible = append(s.visible, i)
+		}
+	}
+	return s.visible
 }
 
 func (m *model) stateAction(key string) bool {
