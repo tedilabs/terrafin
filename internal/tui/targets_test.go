@@ -124,3 +124,95 @@ func TestPlanTargetSourceMustStillBeOpen(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetAndGraphFiltersMatchShownChanges(t *testing.T) {
+	changes := tf.RunGraph{Changes: []tf.ResourceChange{
+		{Address: "test.north", Action: "delete/create"},
+		{Address: "test.south", Action: "create/delete"},
+		{Address: "test.east", Action: "create"},
+		{Address: "test.west", Action: "create/forget"},
+	}}
+	for filter, want := range map[string][]string{
+		"create": {"test.east"}, "+ create": {"test.east"}, "REPLACE": {"test.north", "test.south"}, "rebind": {"test.west"}, "test.south": {"test.south"},
+	} {
+		t.Run(filter, func(t *testing.T) {
+			m := targetRunSample(t)
+			m.send = func(req d.Request, reply func(d.Response, error)) {
+				if req.Op != d.RunGraph {
+					t.Fatal(req.Op)
+				}
+				reply(d.Response{RunGraph: changes}, nil)
+			}
+			typeText(m, "b/"+filter)
+			press(m, tcell.KeyEnter)
+			press(m, tcell.KeyCtrlA)
+			p := m.dialog.targets
+			if len(p.marked) != len(want) {
+				t.Errorf("picker selected %v, want %v", p.marked, want)
+			}
+			graph := progressView{steps: map[string]*resourceStep{}}
+			graph.manifest(changes)
+			graph.filter = filter
+			graph.layout(m.snap.Run(1))
+			if len(graph.rows) != len(want) {
+				t.Errorf("graph returned %d rows, want %d", len(graph.rows), len(want))
+			}
+			for _, addr := range want {
+				if !p.marked[addr] || !slices.ContainsFunc(graph.rows, func(r progressRow) bool { return r.step.address == addr }) {
+					t.Errorf("missing %s", addr)
+				}
+			}
+		})
+	}
+}
+
+func TestStateStatusFilterSelectsOnlyTainted(t *testing.T) {
+	m := stateSample()
+	for i := range m.state.resources {
+		m.state.resources[i].Mode = "managed"
+	}
+	m.state.resources[1].Tainted = true
+	typeText(m, "/TAINTED")
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 80, 24); !strings.Contains(v, west) || strings.Contains(v, east) {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyCtrlA)
+	typeText(m, "b")
+	if len(m.dialog.targets.visible) != 1 || !m.dialog.targets.marked[west] {
+		t.Fatal("picker changed the visible scope")
+	}
+	typeText(m, "q")
+	var job tf.Job
+	m.send = func(req d.Request, _ func(d.Response, error)) { job = req.Batch.Jobs[0] }
+	typeText(m, "u")
+	if job.Action != tf.Untaint || !slices.Equal(job.Addresses, []string{west}) {
+		t.Fatal(job)
+	}
+}
+
+func TestTargetFilterEscapePreservesHiddenMarks(t *testing.T) {
+	m := stateSample()
+	typeText(m, "b /west")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Esc Cancel") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEnter)
+	v := render(t, m, 80, 24)
+	if strings.Contains(v, "Esc Back") || !strings.Contains(v, "Esc Clear filter") || !strings.Contains(v, "1 hidden") {
+		t.Fatal(v)
+	}
+	typeText(m, "d")
+	if !strings.Contains(m.dialog.scope, "1 hidden") || !strings.Contains(m.dialog.body, east) || strings.Contains(m.dialog.body, west) {
+		t.Fatal("confirmation hid scope")
+	}
+	press(m, tcell.KeyEsc)
+	press(m, tcell.KeyEsc)
+	if p := m.dialog.targets; p.filter != "" || len(p.visible) != 2 || len(p.marked) != 1 || !p.marked[east] {
+		t.Fatal("filter clear lost marks")
+	}
+	press(m, tcell.KeyEsc)
+	if m.dialog != nil || m.view != stateView {
+		t.Fatal("did not return to state")
+	}
+}

@@ -177,7 +177,7 @@ func (p *progressView) layout(r *core.Run) {
 	blocks := map[string][]progressRow{}
 	needle := strings.ToLower(p.filter)
 	add := func(s *resourceStep, state string) {
-		if needle != "" && !strings.Contains(strings.ToLower(s.address+" "+state+" "+s.action+" "+strings.Join(s.fields, " ")), needle) {
+		if needle != "" && !strings.Contains(strings.ToLower(s.address+" "+state+" "+changeLabel(s.action)+" "+strings.Join(s.fields, " ")), needle) {
 			return
 		}
 		blocks[s.block] = append(blocks[s.block], progressRow{step: s, state: state})

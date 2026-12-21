@@ -111,11 +111,34 @@ func (p *targetPicker) refilter() {
 	p.visible = p.visible[:0]
 	query := strings.ToLower(p.filter)
 	for _, choice := range p.choices {
-		if query == "" || strings.Contains(strings.ToLower(choice.address), query) || strings.Contains(choice.status, query) {
+		if query == "" || strings.Contains(strings.ToLower(choice.address), query) || strings.Contains(changeLabel(choice.status), query) {
 			p.visible = append(p.visible, choice)
 		}
 	}
 	p.move(0)
+}
+
+func (p *targetPicker) hidden() int {
+	if p.filter == "" || len(p.marked) == 0 {
+		return 0
+	}
+	hidden := len(p.marked)
+	for _, v := range p.visible {
+		if p.marked[v.address] {
+			hidden--
+		}
+	}
+	return hidden
+}
+
+func (p *targetPicker) backLabel() string {
+	if p.edit != nil {
+		return "Cancel"
+	}
+	if p.filter != "" {
+		return "Clear filter"
+	}
+	return "Back"
 }
 
 func (p *targetPicker) index() int {
@@ -194,14 +217,8 @@ func (m *model) drawTargets(c canvas, panel *dialog) {
 		source = fmt.Sprintf("Plan #%d", p.plan)
 	}
 	c.pane(0, 1, c.w, c.h-2, "Targets  /  "+source+"  ·  "+m.label(p.target), true)
-	hidden := len(p.marked)
-	for _, v := range p.visible {
-		if p.marked[v.address] {
-			hidden--
-		}
-	}
 	counts := fmt.Sprintf("%d selected", len(p.marked))
-	if hidden > 0 {
+	if hidden := p.hidden(); hidden > 0 {
 		counts += fmt.Sprintf(" · %d hidden", hidden)
 	}
 	counts += fmt.Sprintf("  /  %d visible", len(p.visible))
@@ -258,6 +275,6 @@ func (m *model) drawTargets(c canvas, panel *dialog) {
 		c.put(3, c.h-3, c.w-6, hint, muted)
 	}
 	if !p.overlayFooter(c, teal) {
-		c.keys(1, c.h-1, c.w-10, "Space", "Mark", "/", "Filter", "p", "Plan", "a", "Review", "d", "Destroy", "Esc", "Back")
+		c.keys(1, c.h-1, c.w-10, "Space", "Mark", "/", "Filter", "p", "Plan", "a", "Review", "d", "Destroy", "Esc", p.backLabel())
 	}
 }

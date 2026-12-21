@@ -200,6 +200,8 @@ func (m *model) rows(tree bool) []row {
 				text += " " + r.project.Kind
 			case workspaces:
 				text = r.target.Workspace + " " + r.target.ServerName
+			case stateView:
+				text += " " + r.status
 			}
 			return !strings.Contains(strings.ToLower(text), query)
 		})
