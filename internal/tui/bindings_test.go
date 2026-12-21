@@ -14,12 +14,7 @@ import (
 
 func customBindings(t *testing.T) config.Keybindings {
 	t.Helper()
-	home := t.TempDir()
-	dir := filepath.Join(home, ".config", "terrafin")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(`keybindings:
+	return readBindings(t, `keybindings:
   plan: Ctrl+P
   apply: y
   state: n
@@ -35,7 +30,17 @@ func customBindings(t *testing.T) config.Keybindings {
   filter-time: u
   filter-action: x
   run-graph: F3
-`), 0600); err != nil {
+`)
+}
+
+func readBindings(t *testing.T, yaml string) config.Keybindings {
+	t.Helper()
+	home := t.TempDir()
+	dir := filepath.Join(home, ".config", "terrafin")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0600); err != nil {
 		t.Fatal(err)
 	}
 	opt, err := config.Parse(nil, home, func(string) (string, bool) { return "", false })
@@ -43,6 +48,20 @@ func customBindings(t *testing.T) config.Keybindings {
 		t.Fatal(err)
 	}
 	return opt.Keybindings
+}
+
+func TestTimelineSeparatesCustomGroupKeys(t *testing.T) {
+	m := sample()
+	m.view = runs
+	addPlans(m, tf.Plan, 2)
+	m.keybindings = readBindings(t, `keybindings:
+  previous-group: Ctrl+O
+  next-group: Ctrl+N
+`)
+	typeText(m, "t")
+	if v := render(t, m, 96, 24); !strings.Contains(v, "Ctrl+O Ctrl+N Group") {
+		t.Fatal(v)
+	}
 }
 
 func TestConfiguredActionsFollowFocus(t *testing.T) {
