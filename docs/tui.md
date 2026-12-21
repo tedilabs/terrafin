@@ -130,9 +130,11 @@ Press **`b`** to choose exact addresses in one workspace.
   lists changes, including new instances that have no state yet. Opening
   this list leaves the original plan in Runs and grants no approval.
 
-Use `/` to filter by address or change, `Space` to toggle a row and `Ctrl+A`
-to add all visible rows. Marks persist across searches. The header counts
-hidden marks. `Enter` shows the full address and `0` clears every mark.
+Filter with `/` by address, state status or displayed change. For example,
+`/replace` finds both orders of replacement. Press `Space` to toggle a row
+or `Ctrl+A` to add visible rows. Marks persist across searches. The header
+and confirmation count hidden marks. `Esc` clears the filter before closing
+the picker. `Enter` shows the full address and `0` clears every mark.
 
 Press `p` for a new plan, `a` to review changes or `d` to review destruction.
 Check the exact addresses. Review reuses only a pending plan with the same
@@ -358,6 +360,7 @@ back. `Ctrl+L` reloads and `Ctrl+G` returns to the original selection.
 Press `s` on one workspace, then `Enter` on an instance. Terraform-marked
 sensitive attributes are masked. Unmarked secrets can be visible. Reload
 with `s` or `Ctrl+L` after changes. Select instances again if the view changed.
+Use `/tainted` to find marked instances by status.
 
 `encrypted locally` means Terrafin saved masked details with a key from
 macOS Keychain or Linux Secret Service. `verified cache` means the backend

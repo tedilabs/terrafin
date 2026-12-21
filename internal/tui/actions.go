@@ -397,6 +397,11 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	}
 	if jobs[0].Targeted() {
 		scope = countLabel(len(jobs[0].Addresses), "target")
+		if source != nil {
+			if hidden := source.hidden(); hidden > 0 {
+				scope += fmt.Sprintf(" · %d hidden", hidden)
+			}
+		}
 		note += "\nTerraform may include dependencies. Follow with a full plan."
 	}
 	button := "Start " + countLabel(len(create), "plan")

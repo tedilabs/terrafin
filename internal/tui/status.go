@@ -14,6 +14,8 @@ func (m *model) header(c canvas) {
 	x := c.put(0, 0, 10, " terrafin ", teal.Bold(true).Reverse(true)) + 1
 	var links []string
 	switch {
+	case m.dialog != nil && m.dialog.targets != nil && !m.help:
+		links = []string{"Esc", m.dialog.targets.backLabel()}
 	case m.dialog != nil || m.help || m.graph != nil || m.runGraph != nil:
 		links = []string{"Esc", "Back"}
 	case m.input != nil:
