@@ -180,7 +180,8 @@ changed, plan again. One edited `.tfvars` can affect other plans in the same
 root.
 
 For local backends, preflight also checks each workspace and state file.
-If one changed, deselect it with `Space` to approve the others, then replan
+If one changed, `Esc` returns to the affected plan with all checks intact.
+Verify its ID, then deselect it with `Space` to approve the others. Replan
 the changed workspace. Terraform checks remote state at apply. A concurrent
 write after preflight can still invalidate a plan. Check each outcome
 separately. A failed or canceled apply leaves completed changes in place.

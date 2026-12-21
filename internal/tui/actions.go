@@ -471,18 +471,24 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 		}
 		m.dialog = nil
 		if err != nil {
+			var blocked *core.Blocked
+			errors.As(err, &blocked)
 			if req.Op == d.Approve && previous != nil && previous.review != nil {
 				m.dialog = previous
 				previous.focused, previous.offset = false, 0
 				for i, item := range previous.review.items {
-					if item.included && (!m.ready(&item) || m.inputWarning(m.snap.Run(item.id)) != "") {
+					if blocked != nil && blocked.ID == item.id && item.included {
+						previous.review.cursor = i
+						blocked = nil // The plan is already in this comparison.
+						break
+					}
+					if blocked == nil && item.included && (!m.ready(&item) || m.inputWarning(m.snap.Run(item.id)) != "") {
 						previous.review.cursor = i
 						break
 					}
 				}
 			}
-			var blocked *core.Blocked
-			if errors.As(err, &blocked) {
+			if blocked != nil {
 				m.confirm("Run blocked", blocked.Error(), fmt.Sprintf("Inspect #%d", blocked.ID), false, func(string) {
 					m.dialog = nil
 					m.jumpRun = blocked.ID

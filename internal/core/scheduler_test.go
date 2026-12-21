@@ -700,6 +700,10 @@ func TestLocalGroupRejectsChangedStateBeforeStartingAnyApply(t *testing.T) {
 	if len(started) > 0 || err == nil || !strings.Contains(err.Error(), "dev") || !strings.Contains(err.Error(), "state changed") {
 		t.Fatal("stale group was not rejected", started, err)
 	}
+	var blocked *Blocked
+	if !errors.As(err, &blocked) || blocked.ID != batch.Items[1].ID || !strings.Contains(blocked.Message, "#2") {
+		t.Fatal("preflight lost the affected plan", err)
+	}
 	snap, err = a.Snapshot()
 	if err != nil || len(snap.Runs) != 2 || snap.Run(1).Status != Pending || snap.Run(2).Status != Pending {
 		t.Fatal("preflight consumed a review or started an apply", err)
