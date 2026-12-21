@@ -37,6 +37,12 @@ identity and match host, organization and full server name. Never match
 by the shortened label alone. Preserve unresolved, ambiguous and external
 references. Limit reverse lookup to the connected component in scope.
 
+Resolve the provider for each `tfe_outputs` reader along its module call
+path. Follow the [provider map](https://developer.hashicorp.com/terraform/language/meta-arguments/providers)
+from the child's configuration name to the parent's provider or alias.
+Keep calls to the same module separate. An unknown host leaves an
+unresolved reference even if a default server has a workspace of that name.
+
 A declaration shows a possible read through `terraform_remote_state` or
 `tfe_outputs`. After displaying a saved plan, Links can also show built-in
 remote state readers found in that plan's prior state. Keep both sources

@@ -173,7 +173,10 @@ go test -count=1 -run 'Graph|References|WorkspaceRemoteIdentity' ./internal/...
   1.14.3, 1.15.6, 1.16.3, 1.16.5 and 1.17.2. These checks cover a subset
   of the CLI behavior. The supported runner policy is unchanged.
 - Synthetic destinations exercise custom S3 endpoints, named keys and
-  hosted aliases. No live S3, HCP Terraform or TFE account was used.
+  hosted aliases. Two hosts use the same organization and workspace name.
+  The graph test checks the exact reader address on each edge. A nested
+  HCL and JSON fixture checks alias remapping and an unknown hostname.
+  No live S3, HCP Terraform or TFE account was used.
   Check [graph semantics](adr/0018-dependency-graphs.md) before interpreting
   missing or unresolved edges.
 
