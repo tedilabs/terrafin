@@ -34,6 +34,7 @@ type Options struct {
 	Settings
 	All, Resume, Help, Version bool
 	NerdFont                   bool
+	Keybindings                Keybindings
 }
 
 const Usage = `terrafin — a Terraform workspace manager
@@ -94,7 +95,7 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 		return o, errors.New("--resume skips discovery and cannot be combined with --all")
 	}
 	path := filepath.Join(home, ".config", "terrafin", "config.yaml")
-	values, err := read(path)
+	values, err := read(path, &o)
 	if err != nil {
 		return o, err
 	}
@@ -152,7 +153,7 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 	return o, nil
 }
 
-func read(path string) (map[string]string, error) {
+func read(path string, o *Options) (map[string]string, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -161,7 +162,10 @@ func read(path string) (map[string]string, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	var m map[string]string
+	var m struct {
+		Settings map[string]string    `yaml:",inline"`
+		Keys     map[string]yaml.Node `yaml:"keybindings"`
+	}
 	d := yaml.NewDecoder(f)
 	if err = d.Decode(&m); err == io.EOF {
 		return nil, nil
@@ -169,5 +173,16 @@ func read(path string) (map[string]string, error) {
 	if err != nil || d.Decode(new(any)) != io.EOF {
 		return nil, fmt.Errorf("%s: expected one YAML mapping with unique keys", path)
 	}
-	return m, nil
+	overrides := map[string]string{}
+	for action, node := range m.Keys {
+		if node.Kind != yaml.ScalarNode || node.Tag != "!!str" && node.Tag != "!!int" {
+			return nil, fmt.Errorf("%s: keybindings: expected a single key for %q", path, action)
+		}
+		overrides[action] = node.Value
+	}
+	o.Keybindings, err = bind(overrides)
+	if err != nil {
+		return nil, fmt.Errorf("%s: keybindings: %w", path, err)
+	}
+	return m.Settings, nil
 }

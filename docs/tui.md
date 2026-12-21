@@ -27,6 +27,45 @@ even when filters hide runs. On narrow screens `Σ` counts retained runs,
 `…` queued jobs, `○` reviews, `×` failures, `!` unresolved writes and
 `●` running jobs against the limit. Use `?` for the optional Nerd Font icons.
 
+## Customize shortcuts
+
+Add the actions you want to change to `~/.config/terrafin/config.yaml`.
+Reopen Terrafin and press `?` in the relevant pane. Running terminals keep
+their own bindings. Actions in the same pane need distinct keys. To swap
+two defaults, assign both in the same file.
+
+```yaml
+keybindings:
+  plan: Ctrl+P
+  apply: y
+  targets: F5
+  taint: z
+  untaint: Ctrl+T
+  filter-review: e
+  sort-status: Shift+B
+```
+
+Use one lowercase letter, `0`, `4`–`9`, or a quoted symbol from
+`[]<>!*-_=.,;`. Quick filters require a single character. Other actions
+also accept `F1`–`F12` or `Ctrl` plus one of `A B E F G K N O P T V X Y`.
+Use `Shift` plus a letter only for sorting. Navigation, text input, `?`,
+`:`, `/` and review confirmation stay fixed. A terminal or multiplexer may
+intercept some keys.
+
+| Area | Action names and defaults |
+| --- | --- |
+| Planning | `plan` p · `apply` a · `destroy` d · `refresh` r · `targets` b |
+| Project | `init` i · `upgrade` u · `validate` v |
+| State | `state` s · `move` m · `replace` e · `taint` t · `untaint` u |
+| Selection | `mark` Space · `select-visible` Ctrl+A · `clear-targets` 0 |
+| Dependencies | `modules` m · `providers` o · `scope` s · `scan-issues` ! |
+| Runs | `cancel` c · `retry` r · `resolve` ! · `next-failure` f · `parent-run` < · `next-run` > |
+| Timeline | `timeline` t · `all-groups` * · `previous-group` [ · `next-group` ] |
+| Graphs | `graph` Ctrl+G · `graph-view` v · `graph-info` i · `graph-workspace` w · `run-graph` v · `follow` f |
+| Quick filters | `filter-all` 4 · `filter-open` 5 · `filter-archived` 6 · `filter-active` 7 · `filter-review` 8 · `filter-issues` 9 · `filter-time` w · `filter-action` x · `filter-reset` 0 |
+| Runs sort | `sort-id` I · `sort-group` G · `sort-target` T · `sort-action` A · `sort-status` S |
+| Dependency sort | `sort-module` M · `sort-provider` N · `sort-version` V · `sort-locked` K · `sort-type` T · `sort-latest` L · `sort-projects` P · `sort-workspaces` W |
+
 ## Choose the scope
 
 - **List** (`2`). The cursor selects one row. `Space` marks individual rows

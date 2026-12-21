@@ -15,6 +15,7 @@ var titles = map[string]string{projects: "Projects", modules: "Modules", provide
 
 func (m *model) draw(s tcell.Screen) {
 	c := surfaceFor(s)
+	c.bindings = m.bindings()
 	m.w, m.h = c.w, c.h
 	c.SetStyle(c.style(base))
 	c.Clear()
@@ -214,8 +215,11 @@ func (m *model) draw(s tcell.Screen) {
 			}
 		}
 		c.pane(split, 1, c.w-split, mid, title, m.focus == list)
-		if m.focus == list && current.run != nil && current.run.HasRunGraph() && m.view == runs && width(title)+20 <= c.w-split {
-			c.put(c.w-15, 1, 13, " v Run graph ", sky.Bold(true))
+		if m.focus == list && current.run != nil && current.run.HasRunGraph() && m.view == runs {
+			hint := " " + c.bindings.Label("v") + " Run graph "
+			if width(title)+width(hint)+7 <= c.w-split {
+				c.put(c.w-width(hint)-2, 1, width(hint), hint, sky.Bold(true))
+			}
 		}
 		if timeline && n > 0 && mid >= 6 {
 			m.drawTimeline(c, mid, rows.runs, idx, project, action)
@@ -589,7 +593,7 @@ const scanHint = "q then run terrafin -a"
 
 func (m *model) empty() string {
 	if isDependencyView(m.view) && !m.dependencies.choosing && m.missingDependencyScope() {
-		return "Scope missing · s Scope"
+		return "Scope missing · " + m.keybindings[m.view].Label("s") + " Scope"
 	}
 	if m.view == runs {
 		message, _ := m.emptyRuns()
@@ -613,12 +617,12 @@ func (m *model) empty() string {
 		case len(m.dependencies.issues) > 0:
 			return "Incomplete scan · " + strings.Join(m.dependencies.issues, "\n")
 		}
-		return "No " + dependencyName(m.view) + " declarations in this scope · s Scope"
+		return "No " + dependencyName(m.view) + " declarations in this scope · " + m.keybindings[m.view].Label("s") + " Scope"
 	case projects:
 		return "No Terraform projects found\n" + m.snap.Catalog.Root + "\n\nCtrl+R to rescan"
 	case stateView:
 		if m.state.stale {
-			return "State changed · s to reload"
+			return "State changed · " + m.keybindings[stateView].Label("s") + " to reload"
 		}
 		return "No resource instances · state may still contain outputs"
 	case workspaces:

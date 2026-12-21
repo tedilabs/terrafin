@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/config"
 	"github.com/tedilabs/terrafin/internal/core"
 	d "github.com/tedilabs/terrafin/internal/daemon"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
@@ -41,6 +42,7 @@ const (
 type model struct {
 	version      string
 	nerdFont     bool
+	keybindings  config.Keybindings
 	send         sendFunc
 	quit         bool
 	fatal        error
@@ -104,7 +106,7 @@ func newModel(version string, nerdFont bool) *model {
 	return &model{version: version, nerdFont: nerdFont, focus: list, view: projects, boot: true, cursor: map[string]string{}, expanded: map[string]bool{}, loading: map[string]bool{}, issues: map[string]string{}, now: time.Now(), follow: true}
 }
 
-func Run(dial func() (*d.Client, error), start d.Request, build d.Build, nerdFont bool) (result error) {
+func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options config.Options) (result error) {
 	client, err := dial()
 	if err != nil {
 		return err
@@ -130,7 +132,8 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, nerdFon
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	m := newModel(build.Version, nerdFont)
+	m := newModel(build.Version, options.NerdFont)
+	m.keybindings = options.Keybindings
 	answers := make(chan func(), 16)
 	m.send = func(req d.Request, accept func(d.Response, error)) {
 		go func() {
@@ -517,7 +520,7 @@ func (m *model) scanned(out d.Response, err error) {
 		}
 		m.loadDependencies(m.dependencies.scope, m.dependencies.back)
 		if m.missingDependencyScope() {
-			m.notice("Scope missing · s Scope")
+			m.notice("Scope missing · " + m.keybindings[m.view].Label("s") + " Scope")
 		}
 		return
 	}

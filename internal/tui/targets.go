@@ -29,7 +29,7 @@ type targetPicker struct {
 
 func (m *model) stateTargets() {
 	if m.state.stale {
-		m.notice("State changed · s to reload")
+		m.notice("State changed · " + m.keybindings[stateView].Label("s") + " to reload")
 		return
 	}
 	if len(m.marked) != 0 && len(m.selection()) == 0 {
@@ -100,7 +100,7 @@ func (m *model) validTargets(p *targetPicker) bool {
 
 func (m *model) openTargets(p *targetPicker) {
 	if len(p.choices) == 0 {
-		m.message("No resource addresses", "Open State for existing instances or press b on a pending plan with resource changes.")
+		m.message("No resource addresses", "Open State for existing instances or press "+m.keybindings[runs].Label("b")+" on a pending plan with resource changes.")
 		return
 	}
 	p.refilter()
@@ -169,7 +169,7 @@ func (m *model) targetKey(e *tcell.EventKey) {
 		}
 	case k == tcell.KeyRune && (ch == 'p' || ch == 'a' || ch == 'd'):
 		if len(p.marked) == 0 {
-			panel.error = "Select at least one address with Space"
+			panel.error = "Select at least one address with " + m.bindings().Label("Space")
 			return
 		}
 		if !m.validTargets(p) {

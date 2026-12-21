@@ -486,7 +486,7 @@ func (m *model) drawReview(c canvas, p *dialog) {
 	case run != nil:
 		c.put(3, y+4, c.w-6, run.Result, color(string(run.Status)))
 	case chosen.id > 0:
-		c.put(3, y+4, c.w-6, "Check history in Runs · 4 ALL", muted)
+		c.put(3, y+4, c.w-6, "Check history in Runs · "+m.keybindings[runs].Label("4")+" ALL", muted)
 	}
 	switch {
 	case stale:

@@ -29,6 +29,17 @@ func (g *shortcuts) sortKeys(view string) {
 }
 
 func (m *model) keyGuide() (string, []shortcut) {
+	title, items := m.defaultGuide()
+	if len(m.keybindings) > 0 {
+		keys := m.bindings()
+		for i := range items {
+			items[i].key = shortcutLabel(keys, items[i].key)
+		}
+	}
+	return title, items
+}
+
+func (m *model) defaultGuide() (string, []shortcut) {
 	if m.dialog != nil && m.dialog.targets != nil {
 		return "Targets", shortcuts{
 			{"Space", "Toggle one address, even across filters"},

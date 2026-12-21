@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/uniseg"
+	"github.com/tedilabs/terrafin/internal/config"
 )
 
 var (
@@ -41,9 +42,10 @@ func color(status string) tcell.Style {
 
 type canvas struct {
 	tcell.Screen
-	w, h  int
-	plain bool
-	top   int
+	w, h     int
+	plain    bool
+	top      int
+	bindings config.Bindings
 }
 
 func surfaceFor(s tcell.Screen) canvas {
@@ -213,7 +215,7 @@ func (c canvas) frame(x, y, w, h int, title string, st tcell.Style) {
 func (c canvas) keys(x, y, n int, pairs ...string) {
 	right := x + n
 	for i := 0; i+1 < len(pairs); i += 2 {
-		key, label := pairs[i], pairs[i+1]
+		key, label := shortcutLabel(c.bindings, pairs[i]), pairs[i+1]
 		if width(key+label)+1 > right-x {
 			break
 		}

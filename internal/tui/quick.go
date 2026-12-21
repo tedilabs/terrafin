@@ -28,15 +28,16 @@ func (f quickFilter) matches(r *core.Run) bool {
 // Explain the narrowest constraint first. Resetting the quick filters
 // leaves both the text query and the selected timeline group intact.
 func (m *model) emptyRuns() (string, []string) {
+	keys := m.keybindings[runs]
 	f := m.filters
 	switch {
 	case m.quick == archivedRuns && !f.Issues && (f.Active || f.Review):
-		return "5 OPEN · active runs & reviews", []string{"5", "Open", "4", "All", "0", "Reset filters"}
+		return keys.Label("5") + " OPEN · active runs & reviews", []string{"5", "Open", "4", "All", "0", "Reset filters"}
 	case m.quick == openRuns && m.snap.Total > 0 && !slices.ContainsFunc(m.snap.Runs, core.Run.Open):
-		return "No open runs · 6 Archived", []string{"6", "Archived", "4", "All"}
+		return "No open runs · " + keys.Label("6") + " Archived", []string{"6", "Archived", "4", "All"}
 	case m.filter != "":
 		if m.quick != openRuns || f != (core.RunFilter{}) {
-			return "No matches · 0 Reset filters", []string{"Esc", "Clear text", "0", "Reset"}
+			return "No matches · " + keys.Label("0") + " Reset filters", []string{"Esc", "Clear text", "0", "Reset"}
 		}
 		return "No matches · Esc clears the filter", []string{"Esc", "Clear filter"}
 	case m.timeline && m.runGroup != 0:
@@ -55,13 +56,13 @@ func (m *model) emptyRuns() (string, []string) {
 		}
 		return message, []string{"0", "Reset filters"}
 	case m.quick == archivedRuns:
-		return "No archived runs · 4 ALL", []string{"4", "All"}
+		return "No archived runs · " + keys.Label("4") + " ALL", []string{"4", "All"}
 	case m.snap.Catalog.Root == "":
 		return m.resumeHint(), []string{"q", "Detach"}
 	case len(m.snap.Catalog.Projects) == 0:
 		return "No projects · Ctrl+R to rescan", []string{"Ctrl+R", "Rescan"}
 	default:
-		return "No runs yet · :workspaces to choose a target, then p to plan.", nil
+		return "No runs yet · :workspaces to choose a target, then " + m.keybindings[workspaces].Label("p") + " to plan.", nil
 	}
 }
 
@@ -197,6 +198,9 @@ func (m *model) pickerKey(e *tcell.EventKey) {
 
 // Reserve both brackets even when unselected so shortcuts stay put.
 func filterLabel(c canvas, x, y int, label string, on bool) int {
+	if mapped := c.bindings.Label(label[:1]); mapped != label[:1] {
+		label = mapped + label[1:]
+	}
 	if on {
 		return c.put(x, y, len(label)+2, "["+label+"]", teal.Background(selected).Bold(true))
 	}
