@@ -65,6 +65,14 @@ func TestTerminalWorkflow(t *testing.T) {
 	}
 	write("api/main.tf", fixture)
 	write("gateway/main.tf", fixture)
+	write("gateway/providers.tf", []byte(`terraform {
+  required_providers {
+    cloud = { source = "example/cloud", version = "~> 1.2" }
+  }
+}
+provider "cloud" { alias = "west" }
+`))
+	write("gateway/.terraform.lock.hcl", []byte(`provider "registry.terraform.io/example/cloud" { version = "1.2.3" }`))
 	write("gateway/modules.tf", []byte(`module "web" {
   source = "example/network/aws"
   version = "1.2.3"
@@ -154,6 +162,17 @@ module "worker" {
 	show("Escape", "Enter Consumers")
 	show("s", "Choose scope")
 	show("Escape", "Enter Consumers")
+	show("o", "Providers · 2")
+	show("", "LOCKED")
+	show("", "example/cloud")
+	show("", "~> 1.2")
+	show("", "1.2.3")
+	show("", "built-in")
+	show("", "Latest unavailable")
+	show("Enter", "provider.cloud.west")
+	show("", "Locked 1.2.3")
+	show("Escape", "Enter Consumers")
+	show("m", "Modules · 1")
 	show("Escape", "2 Projects")
 	show("Enter", "0 managed")
 	show("j Space j 3 2 / BSpace Enter :wo Enter C-r", "Projects reloaded")

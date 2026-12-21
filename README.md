@@ -43,6 +43,8 @@ To see which workspaces share a dependency, type `:modules` and press
 `Enter`. A fresh demo shows one local module, `../shared/labels`, used
 by three projects and 12 workspaces. Press `s` and choose `api` to narrow
 the list to four workspaces. Press `Enter` on the module for the names.
+Press `Esc` then `o` to see the built-in Terraform provider for the
+same project. Press `m` to return to Modules.
 
 ![The api project after applying dev and stage. Five instances are managed across four workspaces. The default and prod plans are still in review.](docs/images/workspaces.png)
 
@@ -91,6 +93,12 @@ and declared version appears once. Compare **VERSION** from your code
 with the registry's latest stable release in **LATEST**. Every workspace
 in a declaring project counts, including ones where a condition disables
 the module.
+
+Open [`:providers`](docs/tui.md#browse-providers) or press `o` on a
+project or workspace. Compare the declared **VERSION** with **LOCKED**
+from each project's lock file and **LATEST** from the registry.
+Type `/mixed` to find projects sharing a constraint with different locks.
+Press `Enter` to see the exact versions, aliases and workspace names.
 
 Opening a project checks each loaded workspace in the background.
 [Managed counts and state revisions](docs/tui.md#read-the-workspace-list)

@@ -70,8 +70,8 @@ func (m *model) action(e *tcell.EventKey) bool {
 		return false
 	}
 	k, ch := e.Key(), e.Rune()
-	if m.focus == list && m.view == modules {
-		return k == tcell.KeyRune && m.moduleKey(ch)
+	if m.focus == list && isDependencyView(m.view) {
+		return k == tcell.KeyRune && m.dependencyKey(ch)
 	}
 	if m.focus == list && (k == tcell.KeyCtrlA || k == tcell.KeyRune && ch == ' ') {
 		if m.view == runs {
@@ -105,9 +105,9 @@ func (m *model) targetAction(key string) bool {
 	}
 	if view == workspaces || view == projects {
 		switch key {
-		case "m":
+		case "m", "o":
 			if r, ok := m.current(m.focus == explorer); ok {
-				m.switchToScope(modules, moduleScope{"Project", r.project.Path})
+				m.switchToScope(dependencyView(key), dependencyScope{"Project", r.project.Path})
 			}
 			return true
 		case "x":

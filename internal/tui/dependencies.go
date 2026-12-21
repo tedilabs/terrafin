@@ -15,9 +15,24 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-type moduleScope struct{ kind, path string }
+func isDependencyView(view string) bool {
+	return view == modules || view == providers
+}
 
-func (s moduleScope) includes(root string) bool {
+func dependencyName(view string) string {
+	return strings.TrimSuffix(view, "s")
+}
+
+func dependencyView(key string) string {
+	if key == "o" {
+		return providers
+	}
+	return modules
+}
+
+type dependencyScope struct{ kind, path string }
+
+func (s dependencyScope) includes(root string) bool {
 	switch s.kind {
 	case "Project":
 		return root == s.path
@@ -28,21 +43,22 @@ func (s moduleScope) includes(root string) bool {
 	return true
 }
 
-type moduleProject struct {
-	core.ModuleProject
+type dependencyProject struct {
+	core.DependencyProject
 	loading bool
 	err     string
 }
 
-type moduleUse struct {
-	project   *moduleProject
+type dependencyUse struct {
+	project   *dependencyProject
 	calls     []string
 	installed []string
+	locked    string
 }
 
-type moduleRelease struct{ version, problem string }
+type dependencyRelease struct{ version, problem string }
 
-func (release *moduleRelease) label() string {
+func (release *dependencyRelease) label() string {
 	switch {
 	case release == nil:
 		return "—"
@@ -54,18 +70,18 @@ func (release *moduleRelease) label() string {
 	return release.version
 }
 
-type moduleGroup struct {
-	latest          *moduleRelease
-	source, version string
-	uses            []moduleUse
+type dependencyGroup struct {
+	latest                  *dependencyRelease
+	source, version, locked string
+	uses                    []dependencyUse
 }
 
-type modulePage struct {
+type dependencyPage struct {
 	ctx                        context.Context
 	cancel                     context.CancelFunc
-	releases                   map[string]*moduleRelease
-	projects                   []*moduleProject
-	scope                      moduleScope
+	releases                   map[string]*dependencyRelease
+	projects                   []*dependencyProject
+	scope                      dependencyScope
 	back, savedFilter, savedID string
 	loading, choosing          bool
 	column                     rune
@@ -75,54 +91,69 @@ type modulePage struct {
 	err                        string
 }
 
-func (m *model) closeModules() {
-	if m.modules != nil {
-		m.modules.cancel()
-		m.modules = nil
+func (m *model) closeDependencies() {
+	if m.dependencies != nil {
+		m.dependencies.cancel()
+		m.dependencies = nil
 	}
 }
 
-func (m *model) loadModules(scope moduleScope, back string) {
+func (m *model) loadDependencies(scope dependencyScope, back string) {
 	ctx, cancel := context.WithCancel(context.Background())
-	page := &modulePage{scope: scope, back: back, ctx: ctx, cancel: cancel, releases: map[string]*moduleRelease{}}
-	if old := m.modules; old != nil {
+	page := &dependencyPage{scope: scope, back: back, ctx: ctx, cancel: cancel, releases: map[string]*dependencyRelease{}}
+	if old := m.dependencies; old != nil {
 		page.column, page.descending = old.column, old.descending
-		m.closeModules()
+		m.closeDependencies()
 	}
-	m.modules = page
+	m.dependencies = page
 	if len(m.snap.Catalog.Projects) == 0 {
 		return
 	}
 	page.loading = true
-	m.send(d.Request{Op: d.Modules}, func(out d.Response, err error) {
-		if m.modules != page {
+	op := d.Modules
+	if m.view == providers {
+		op = d.Providers
+	}
+	m.send(d.Request{Op: op}, func(out d.Response, err error) {
+		if m.dependencies != page {
 			return
 		}
 		page.loading = false
 		if err != nil {
 			page.err = err.Error()
+			if op == d.Providers && page.err == "unknown request" {
+				page.err = "Restart the daemon to enable Providers"
+			}
 			return
 		}
-		for _, p := range out.Modules {
+		entries := out.Modules
+		if op == d.Providers {
+			entries = out.Providers
+		}
+		for _, p := range entries {
 			if targets, ok := m.snap.Workspaces[p.Root]; ok && !p.Listed {
 				p.Listed = true
 				for _, t := range targets {
 					p.Workspaces = append(p.Workspaces, t.WorkspaceLabel())
 				}
 			}
-			page.projects = append(page.projects, &moduleProject{ModuleProject: p})
+			page.projects = append(page.projects, &dependencyProject{DependencyProject: p})
 		}
-		m.groupModules()
+		m.groupDependencies()
 	})
 }
 
 // A project can call the same source several times. Count its workspace
 // list once and preserve all of its call names in the expanded detail.
-func (m *model) groupModules() {
-	page := m.modules
+func (m *model) groupDependencies() {
+	page := m.dependencies
 	page.rows = nil
 	page.issues = nil
-	index := map[string]*moduleGroup{}
+	index := map[string]*dependencyGroup{}
+	packageFor := tf.RegistryPackage
+	if m.view == providers {
+		packageFor = tf.ProviderPackage
+	}
 	var missing []string
 	for _, p := range page.projects {
 		if !page.scope.includes(p.Root) {
@@ -135,11 +166,11 @@ func (m *model) groupModules() {
 			id := call.Source + "\x00" + call.Version
 			g := index[id]
 			if g == nil {
-				g = &moduleGroup{source: call.Source, version: call.Version}
+				g = &dependencyGroup{source: call.Source, version: call.Version, locked: call.Locked}
 				index[id] = g
-				if pkg := tf.RegistryPackage(call.Source); pkg != "" {
+				if pkg := packageFor(call.Source); pkg != "" {
 					if page.releases[pkg] == nil {
-						page.releases[pkg] = &moduleRelease{}
+						page.releases[pkg] = &dependencyRelease{}
 						missing = append(missing, pkg)
 					}
 					g.latest = page.releases[pkg]
@@ -153,23 +184,26 @@ func (m *model) groupModules() {
 						}
 					}
 				}
-				page.rows = append(page.rows, row{id: id, kind: modules, name: label, module: g})
+				page.rows = append(page.rows, row{id: id, kind: m.view, name: label, dependency: g})
 			}
 			n := len(g.uses)
 			if n == 0 || g.uses[n-1].project != p {
-				g.uses = append(g.uses, moduleUse{project: p})
+				g.uses = append(g.uses, dependencyUse{project: p, locked: call.Locked})
+				if call.Locked != g.locked {
+					g.locked = "mixed"
+				}
 			}
 			last := &g.uses[len(g.uses)-1]
-			last.calls = append(last.calls, "module."+call.Name)
+			last.calls = append(last.calls, dependencyName(m.view)+"."+call.Name)
 			if call.Installed != "" && !slices.Contains(last.installed, call.Installed) {
 				last.installed = append(last.installed, call.Installed)
 			}
 		}
 	}
 	for i, r := range page.rows {
-		parts := []string{r.name, r.module.source, r.module.version}
-		for _, use := range r.module.uses {
-			parts = append(parts, use.project.Root)
+		parts := []string{r.name, r.dependency.source, r.dependency.version, r.dependency.locked}
+		for _, use := range r.dependency.uses {
+			parts = append(parts, use.project.Root, use.locked)
 			parts = append(parts, use.calls...)
 			parts = append(parts, use.installed...)
 		}
@@ -178,7 +212,7 @@ func (m *model) groupModules() {
 	page.sortRows()
 	if len(missing) > 0 {
 		m.lookupVersions(page.ctx, missing, func(pkg, version string, err error) {
-			if m.modules != page {
+			if m.dependencies != page {
 				return
 			}
 			release := page.releases[pkg]
@@ -194,7 +228,7 @@ func (m *model) groupModules() {
 }
 
 // Use the first numeric bound as a sort key without rewriting the declaration.
-func moduleVersionKey(version string) string {
+func dependencyVersionKey(version string) string {
 	first, _, _ := strings.Cut(version, ",")
 	if op, bound, ok := strings.Cut(first, " "); ok && strings.ContainsAny(op, "<>=!~") {
 		first = bound
@@ -202,15 +236,18 @@ func moduleVersionKey(version string) string {
 	return "v" + strings.TrimPrefix(first, "v")
 }
 
-func (page *modulePage) sortRows() {
+func (page *dependencyPage) sortRows() {
 	slices.SortFunc(page.rows, func(a, b row) int {
-		x, y := a.module, b.module
+		x, y := a.dependency, b.dependency
 		var order int
 		switch page.column {
 		case 'V':
-			order = cmp.Or(semver.Compare(moduleVersionKey(x.version), moduleVersionKey(y.version)), cmp.Compare(x.version, y.version))
-		case 'L':
+			order = cmp.Or(semver.Compare(dependencyVersionKey(x.version), dependencyVersionKey(y.version)), cmp.Compare(x.version, y.version))
+		case 'K', 'L':
 			vx, vy := x.latest.label(), y.latest.label()
+			if page.column == 'K' {
+				vx, vy = x.locked, y.locked
+			}
 			validX, validY := semver.IsValid("v"+vx), semver.IsValid("v"+vy)
 			if validX != validY {
 				if validX {
@@ -234,7 +271,7 @@ func (page *modulePage) sortRows() {
 	})
 }
 
-func (g *moduleGroup) matches(needle string) bool {
+func (g *dependencyGroup) matches(needle string) bool {
 	if g.latest != nil && strings.Contains(strings.ToLower(g.latest.version), needle) {
 		return true
 	}
@@ -248,11 +285,11 @@ func (g *moduleGroup) matches(needle string) bool {
 	return false
 }
 
-func (m *model) moduleRows() []row {
-	page := m.modules
+func (m *model) dependencyRows() []row {
+	page := m.dependencies
 	rows := page.rows
 	if page.choosing {
-		rows = []row{{kind: modules, id: "all", name: "All projects", status: "All", details: m.snap.Catalog.Root}}
+		rows = []row{{kind: m.view, id: "all", name: "All projects", status: "All", details: m.snap.Catalog.Root}}
 		problems := map[string]string{}
 		for _, p := range page.projects {
 			if p.Problem != "" {
@@ -263,14 +300,14 @@ func (m *model) moduleRows() []row {
 		var dirs, projects []row
 		for _, p := range m.snap.Catalog.Projects {
 			p.Problem = problems[p.Path]
-			projects = append(projects, row{kind: modules, id: "project:" + p.Path, name: m.projectName(p.Path), status: "Project", details: p.Path, project: p})
+			projects = append(projects, row{kind: m.view, id: "project:" + p.Path, name: m.projectName(p.Path), status: "Project", details: p.Path, project: p})
 			rel, err := filepath.Rel(m.snap.Catalog.Root, p.Path)
 			if err != nil || !filepath.IsLocal(rel) {
 				continue
 			}
 			for dir := filepath.Dir(rel); dir != "." && !folders[dir]; dir = filepath.Dir(dir) {
 				folders[dir] = true
-				dirs = append(dirs, row{kind: modules, id: "dir:" + dir, name: dir + "/", status: "Directory", details: filepath.Join(m.snap.Catalog.Root, dir)})
+				dirs = append(dirs, row{kind: m.view, id: "dir:" + dir, name: dir + "/", status: "Directory", details: filepath.Join(m.snap.Catalog.Root, dir)})
 			}
 		}
 		slices.SortFunc(dirs, func(a, b row) int { return cmp.Compare(a.details, b.details) })
@@ -286,7 +323,7 @@ func (m *model) moduleRows() []row {
 		if page.choosing {
 			text = strings.ToLower(r.name + " " + r.status + " " + r.details)
 		}
-		if strings.Contains(text, needle) || r.module != nil && r.module.matches(needle) {
+		if strings.Contains(text, needle) || r.dependency != nil && r.dependency.matches(needle) {
 			matches = append(matches, r)
 		}
 	}
@@ -295,14 +332,14 @@ func (m *model) moduleRows() []row {
 
 // Resolve the command preview and Enter against the same project. A
 // directory can lead back to a previous project only within its scope.
-func (m *model) moduleWorkspaceProject() (row, bool) {
-	scope := m.modules.scope
-	if m.modules.choosing {
+func (m *model) dependencyWorkspaceProject() (row, bool) {
+	scope := m.dependencies.scope
+	if m.dependencies.choosing {
 		r, ok := m.current(false)
 		if !ok {
 			return row{}, false
 		}
-		scope = moduleScope{r.status, r.details}
+		scope = dependencyScope{r.status, r.details}
 	}
 	root := m.root
 	if scope.kind == "Project" {
@@ -315,8 +352,8 @@ func (m *model) moduleWorkspaceProject() (row, bool) {
 	return m.projectRow(p), true
 }
 
-func (m *model) missingModuleScope() bool {
-	scope := m.modules.scope
+func (m *model) missingDependencyScope() bool {
+	scope := m.dependencies.scope
 	if scope.kind != "Project" && scope.kind != "Directory" {
 		return false
 	}
@@ -328,10 +365,10 @@ func (m *model) missingModuleScope() bool {
 	return true
 }
 
-func (m *model) moduleScopeName() string {
-	scope := m.modules.scope
+func (m *model) dependencyScopeName() string {
+	scope := m.dependencies.scope
 	if scope.kind == "Project" {
-		if m.missingModuleScope() {
+		if m.missingDependencyScope() {
 			rel, _ := filepath.Rel(m.snap.Catalog.Root, scope.path)
 			return rel
 		}
@@ -344,25 +381,32 @@ func (m *model) moduleScopeName() string {
 	return "All projects"
 }
 
-func (m *model) moduleKey(ch rune) bool {
-	page := m.modules
+func (m *model) dependencyKey(ch rune) bool {
+	page := m.dependencies
+	sortKeys := "MDVLPW"
+	if m.view == providers {
+		sortKeys = "NVKLPW"
+	}
 	switch {
+	case !page.choosing && (ch == 'o' && m.view == modules || ch == 'm' && m.view == providers):
+		m.switchToScope(dependencyView(string(ch)), page.scope)
+		return true
 	case ch == '!' && len(page.issues) > 0:
-		m.message("Incomplete module scan", strings.Join(page.issues, "\n\n")+"\n\nCheck declarations and press Ctrl+R to rescan.")
+		m.message("Incomplete "+dependencyName(m.view)+" scan", strings.Join(page.issues, "\n\n")+"\n\nCheck declarations and press Ctrl+R to rescan.")
 		return true
 	case ch == 's' && !page.choosing:
 		page.choosing = true
-		page.savedID, page.savedFilter = m.cursor[modules], m.filter
-		m.cursor[modules], m.filter = "", ""
-		for _, r := range m.moduleRows() {
+		page.savedID, page.savedFilter = m.cursor[m.view], m.filter
+		m.cursor[m.view], m.filter = "", ""
+		for _, r := range m.dependencyRows() {
 			if r.status == page.scope.kind && r.details == page.scope.path {
-				m.cursor[modules] = r.id
+				m.cursor[m.view] = r.id
 				break
 			}
 		}
 		m.scroll = 0
 		return true
-	case !page.choosing && strings.ContainsRune("MDVLPW", ch):
+	case !page.choosing && strings.ContainsRune(sortKeys, ch):
 		if ch == 'D' {
 			ch = 'V'
 		}
@@ -374,20 +418,20 @@ func (m *model) moduleKey(ch rune) bool {
 	return false
 }
 
-func (m *model) moduleWorkspaces(refresh bool) {
-	page := m.modules
+func (m *model) dependencyWorkspaces(refresh bool) {
+	page := m.dependencies
 	r, ok := m.current(false)
-	if !ok || r.module == nil {
+	if !ok || r.dependency == nil {
 		return
 	}
-	for _, use := range r.module.uses {
+	for _, use := range r.dependency.uses {
 		p := use.project
 		if p.loading || p.Listed && !refresh {
 			continue
 		}
 		p.loading = true
 		m.send(d.Request{Op: d.ModuleWorkspaces, Root: p.Root}, func(out d.Response, err error) {
-			if m.modules != page {
+			if m.dependencies != page {
 				return
 			}
 			p.loading, p.err = false, ""
@@ -403,7 +447,7 @@ func (m *model) moduleWorkspaces(refresh bool) {
 	}
 }
 
-func (g *moduleGroup) counts() (n int, partial bool) {
+func (g *dependencyGroup) counts() (n int, partial bool) {
 	for _, use := range g.uses {
 		n += len(use.project.Workspaces)
 		partial = partial || !use.project.Listed
@@ -411,7 +455,7 @@ func (g *moduleGroup) counts() (n int, partial bool) {
 	return
 }
 
-func (g *moduleGroup) count() string {
+func (g *dependencyGroup) count() string {
 	n, partial := g.counts()
 	if !partial {
 		return strconv.Itoa(n)
@@ -422,8 +466,18 @@ func (g *moduleGroup) count() string {
 	return "≥" + strconv.Itoa(n)
 }
 
-func (m *model) moduleColumns(w int) []column {
-	if m.modules.choosing {
+func dependencySortKey(title string) rune {
+	switch title {
+	case "PROVIDER":
+		return 'N'
+	case "LOCKED":
+		return 'K'
+	}
+	return rune(title[0])
+}
+
+func (m *model) dependencyColumns(w int) []column {
+	if m.dependencies.choosing {
 		return []column{
 			{"SCOPE", w - 17, func(r row) string { return tail(r.name, w-18) }},
 			{"KIND", 13, func(r row) string {
@@ -434,48 +488,72 @@ func (m *model) moduleColumns(w int) []column {
 			}},
 		}
 	}
-	version, latest, longest := 10, 10, 0
-	for _, r := range m.modules.rows {
-		version = max(version, width(r.module.version)+2)
-		latest = max(latest, width(r.module.latest.label())+2)
+	version, latest, longest, locked := 10, 10, 0, 0
+	if m.view == providers && (w >= 62 || m.dependencies.column == 'K') {
+		locked = 10
+	}
+	for _, r := range m.dependencies.rows {
+		version = max(version, width(r.dependency.version)+2)
+		latest = max(latest, width(r.dependency.latest.label())+2)
+		if locked > 0 {
+			locked = max(locked, width(r.dependency.locked)+2)
+		}
 		longest = max(longest, width(r.name)+1)
 	}
 	version = min(version, max(10, w/5))
 	latest = min(latest, max(10, w/6))
+	locked = min(locked, max(10, w/6))
 	proj, pw, ws, ww := "PROJECTS", 11, "WORKSPACES", 13
-	if w < 76 || longest+version+latest+pw+ww+4 > w {
+	if w < 76 || longest+version+locked+latest+pw+ww+4 > w {
 		proj, pw, ws, ww = "PROJ", 7, "WS", 6
 	}
 	if w < 56 {
 		pw = 0
 	}
-	if w < 56 && m.modules.column == 'P' {
+	if w < 56 && m.dependencies.column == 'P' {
 		pw, ww = 6, 0
 	}
 	if w < 44 {
-		if m.modules.column == 'W' || m.modules.column == 'P' {
+		if m.dependencies.column == 'W' || m.dependencies.column == 'P' {
 			version, latest = 9, 8
 		} else {
 			ww = 0
 		}
 	}
-	remaining := w - 4 - version - latest - pw - ww
-	cols := []column{
-		{"MODULE", remaining, func(r row) string { return tail(r.name, remaining-1) }},
-		{"VERSION", version, func(r row) string { return r.module.version }},
-		{"LATEST", latest, func(r row) string { return r.module.latest.label() }},
+	if locked > 0 && w < 62 {
+		version = 0
 	}
+	remaining := w - 4 - version - locked - latest - pw - ww
+	name := func(r row) string {
+		if r.kind == providers {
+			// Keep the provider type intact when shortening its namespace.
+			if i := strings.LastIndexByte(r.name, '/'); i >= 0 {
+				if n := remaining - 1 - width(r.name[i:]); n > 0 {
+					return clip(r.name[:i], n) + r.name[i:]
+				}
+			}
+		}
+		return tail(r.name, remaining-1)
+	}
+	cols := []column{{strings.ToUpper(dependencyName(m.view)), remaining, name}}
+	if version > 0 {
+		cols = append(cols, column{"VERSION", version, func(r row) string { return r.dependency.version }})
+	}
+	if locked > 0 {
+		cols = append(cols, column{"LOCKED", locked, func(r row) string { return cmp.Or(r.dependency.locked, "—") }})
+	}
+	cols = append(cols, column{"LATEST", latest, func(r row) string { return r.dependency.latest.label() }})
 	if pw > 0 {
-		cols = append(cols, column{proj, pw, func(r row) string { return strconv.Itoa(len(r.module.uses)) }})
+		cols = append(cols, column{proj, pw, func(r row) string { return strconv.Itoa(len(r.dependency.uses)) }})
 	}
 	if ww > 0 {
-		cols = append(cols, column{ws, ww, func(r row) string { return r.module.count() }})
+		cols = append(cols, column{ws, ww, func(r row) string { return r.dependency.count() }})
 	}
 	return cols
 }
 
-func (m *model) moduleDetails(r row, w int) (string, []string) {
-	g := r.module
+func (m *model) dependencyDetails(r row, w int) (string, []string) {
+	g := r.dependency
 	if g == nil {
 		if r.project.Problem != "" {
 			return "Incomplete scan", wrapText(r.details+"\n"+r.project.Problem+" · Ctrl+R to rescan", w, true)
@@ -492,6 +570,11 @@ func (m *model) moduleDetails(r row, w int) (string, []string) {
 		title = fmt.Sprintf("Consumers · %d proj · %s ws", len(g.uses), g.count())
 	}
 	lines := []string{r.name + "  ·  " + g.version}
+	if g.locked == "mixed" {
+		lines[0] += "  ·  Locks vary by project"
+	} else if g.locked != "" {
+		lines[0] += "  ·  Locked " + g.locked
+	}
 	if g.latest != nil {
 		if g.latest.problem != "" {
 			lines = append(lines, "Latest unavailable · "+g.latest.problem+" · Ctrl+R to retry")
@@ -543,7 +626,12 @@ func (m *model) moduleDetails(r row, w int) (string, []string) {
 			if len(use.installed) > 0 {
 				calls += "  ·  Last init " + strings.Join(use.installed, ", ")
 			}
+			if r.kind == providers && g.latest != nil {
+				calls += "  ·  Locked " + cmp.Or(use.locked, "—")
+			}
 			lines = append(lines, wrapText("  "+calls, w, true)...)
+		} else if g.locked == "mixed" {
+			lines = append(lines, "  Locked "+cmp.Or(use.locked, "—"))
 		}
 	}
 	if m.focus == preview && m.scroll > 0 {

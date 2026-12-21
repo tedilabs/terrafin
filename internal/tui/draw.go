@@ -11,7 +11,7 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
-var titles = map[string]string{projects: "Projects", modules: "Modules", workspaces: "Workspaces", runs: "Runs", stateView: "State"}
+var titles = map[string]string{projects: "Projects", modules: "Modules", providers: "Providers", workspaces: "Workspaces", runs: "Runs", stateView: "State"}
 
 func (m *model) draw(s tcell.Screen) {
 	c := surfaceFor(s)
@@ -56,7 +56,7 @@ func (m *model) draw(s tcell.Screen) {
 		return
 	}
 	timeline := m.view == runs && m.timeline
-	compact := c.w < 100 || timeline || m.view == modules || m.view == projects || m.view == workspaces && len(m.snap.Catalog.Projects) == 1
+	compact := c.w < 100 || timeline || isDependencyView(m.view) || m.view == projects || m.view == workspaces && len(m.snap.Catalog.Projects) == 1
 	drawer := m.focus == explorer && compact
 	tree := len(m.snap.Catalog.Projects) > 0
 	treeWidth := 0
@@ -131,14 +131,14 @@ func (m *model) draw(s tcell.Screen) {
 		} else {
 			title += fmt.Sprintf(" · %d", len(rows))
 		}
-		if m.view == modules {
-			if m.modules.choosing {
+		if isDependencyView(m.view) {
+			if m.dependencies.choosing {
 				title = "2 Scope · " + strconv.Itoa(len(rows))
 			}
-			if n := len(m.modules.issues); n > 0 {
+			if n := len(m.dependencies.issues); n > 0 {
 				title += fmt.Sprintf(" · !%d partial", n)
 			}
-			scope, query := m.moduleScopeName(), ""
+			scope, query := m.dependencyScopeName(), ""
 			if m.filter != "" {
 				query = "  /" + m.filter
 			}
@@ -153,7 +153,7 @@ func (m *model) draw(s tcell.Screen) {
 		if m.view == runs && m.quick.includesArchive() && m.snap.MoreArchives {
 			title += "+"
 		}
-		if m.filter != "" && m.view != modules {
+		if m.filter != "" && !isDependencyView(m.view) {
 			total := map[string]int{projects: len(m.snap.Catalog.Projects), workspaces: len(m.snap.Workspaces[m.root]), runs: max(m.snap.Total, len(m.snap.Runs)), stateView: len(m.state.resources)}
 			if timeline || m.view == runs && m.sortColumn != 0 {
 				title += "  /" + m.filter
@@ -355,8 +355,8 @@ func (m *model) columns(w int, rows []row) []column {
 	short := w < 60
 	status := column{"STATUS", 11, func(r row) string { return r.status }}
 	switch m.view {
-	case modules:
-		return m.moduleColumns(w)
+	case modules, providers:
+		return m.dependencyColumns(w)
 	case projects:
 		if !short {
 			after = append(after, column{"WORKSPACES", 11, func(r row) string {
@@ -458,8 +458,8 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 			}
 			st = teal.Bold(true)
 		}
-		if m.view == modules && !m.modules.choosing && m.modules.column == rune(col.title[0]) {
-			if m.modules.descending {
+		if isDependencyView(m.view) && !m.dependencies.choosing && m.dependencies.column == dependencySortKey(col.title) {
+			if m.dependencies.descending {
 				label += "↓"
 			} else {
 				label += "↑"
@@ -509,7 +509,7 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 				}
 			case "STATE":
 				st = inventoryColor(value)
-			case "PROJECT", "WORKSPACE", "ROOT", "TARGET", "MODULE", "SCOPE":
+			case "PROJECT", "WORKSPACE", "ROOT", "TARGET", "MODULE", "PROVIDER", "SCOPE":
 				st = st.Bold(idx == k)
 			case "KIND":
 				if r.project.Problem != "" {
@@ -517,6 +517,12 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 				}
 			case "VERSION":
 				st = sky
+			case "LOCKED":
+				if value == "mixed" {
+					st = amber
+				} else if value == "—" {
+					st = muted
+				}
 			case "LATEST":
 				switch value {
 				case "—", "…":
@@ -527,7 +533,7 @@ func (m *model) table(c canvas, x, y, w, h int, rows []row, idx int) {
 					st = teal
 				}
 			case "WS", "WORKSPACES":
-				if r.kind == modules {
+				if isDependencyView(r.kind) {
 					st = teal
 				}
 			case "RUN":
@@ -565,7 +571,7 @@ func (m *model) resumeHint() string {
 const scanHint = "q then run terrafin -a"
 
 func (m *model) empty() string {
-	if m.view == modules && !m.modules.choosing && m.missingModuleScope() {
+	if isDependencyView(m.view) && !m.dependencies.choosing && m.missingDependencyScope() {
 		return "Scope missing · s Scope"
 	}
 	if m.view == runs {
@@ -579,18 +585,18 @@ func (m *model) empty() string {
 		return m.resumeHint()
 	}
 	switch m.view {
-	case modules:
+	case modules, providers:
 		switch {
-		case m.modules.loading:
-			return "Reading module declarations…"
-		case m.modules.err != "":
-			return m.modules.err
+		case m.dependencies.loading:
+			return "Reading " + dependencyName(m.view) + " declarations…"
+		case m.dependencies.err != "":
+			return m.dependencies.err
 		case len(m.snap.Catalog.Projects) == 0:
 			return "No projects · Ctrl+R to rescan"
-		case len(m.modules.issues) > 0:
-			return "Incomplete scan · " + strings.Join(m.modules.issues, "\n")
+		case len(m.dependencies.issues) > 0:
+			return "Incomplete scan · " + strings.Join(m.dependencies.issues, "\n")
 		}
-		return "No module declarations in this scope · s Scope"
+		return "No " + dependencyName(m.view) + " declarations in this scope · s Scope"
 	case projects:
 		return "No Terraform projects found\n" + m.snap.Catalog.Root + "\n\nCtrl+R to rescan"
 	case stateView:

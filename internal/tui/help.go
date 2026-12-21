@@ -32,7 +32,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("PgUp PgDn", "Move one page")
 		add("g End", "Jump to the start or end")
-	case m.focus == list && m.filter != "" && !hasRow && m.view != runs && (m.view != modules || m.modules.choosing):
+	case m.focus == list && m.filter != "" && !hasRow && m.view != runs && (!isDependencyView(m.view) || m.dependencies.choosing):
 		add("Esc", "Clear the list filter")
 		add("/", "Edit the current query")
 	case m.focus == explorer:
@@ -57,10 +57,10 @@ func (m *model) keyGuide() (string, []shortcut) {
 		} else {
 			add(":runs", "Choose a run and use Ctrl+L to load its project")
 		}
-	case m.view == modules:
-		if m.modules.choosing {
+	case isDependencyView(m.view):
+		if m.dependencies.choosing {
 			add("Enter", "Choose a project or directory")
-			add("Esc", "Return to Modules")
+			add("Esc", "Return to "+titles[m.view])
 			break
 		}
 		if hasRow {
@@ -70,19 +70,30 @@ func (m *model) keyGuide() (string, []shortcut) {
 			add("/", "Edit the current query")
 		}
 		add("s", "Choose scope")
+		if m.view == providers {
+			add("m", "Show modules in this scope")
+		} else {
+			add("o", "Show providers in this scope")
+		}
 		if hasRow {
 			add("Ctrl+L", "Reload workspace names")
 		}
 		add("Ctrl+R", "Rescan and refresh versions")
-		if len(m.modules.issues) > 0 {
+		if len(m.dependencies.issues) > 0 {
 			add("!", "Inspect incomplete declarations")
 		}
 		if m.filter == "" {
 			add("Esc", "Previous view")
 		}
 		add("", "Sort · repeat to reverse")
-		add("Shift+M", "Module")
-		add("Shift+V", "Version (Shift+D)")
+		if m.view == providers {
+			add("Shift+N", "Provider name")
+			add("Shift+V", "Version constraint")
+			add("Shift+K", "Locked version")
+		} else {
+			add("Shift+M", "Module")
+			add("Shift+V", "Version (Shift+D)")
+		}
 		add("Shift+L", "Latest")
 		add("Shift+P", "Projects")
 		add("Shift+W", "Workspaces")
@@ -220,6 +231,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 	add(":runs", "Follow runs and logs")
 	add(":runs #12", "Go directly to run 12")
 	add(":modules", "Browse module versions and consumers")
+	add(":providers", "Browse provider versions and consumers")
 	add(":projects", "Browse Terraform roots")
 	add(":workspaces", "Open the workspace list")
 	add("Tab ⇧Tab", "Next or previous pane or command match")
@@ -232,6 +244,7 @@ func (m *model) keyGuide() (string, []shortcut) {
 	}
 	if browse && !blocked && hasRow {
 		add("m", "Browse modules declared in this project")
+		add("o", "Browse providers used by this project")
 		add("", "Project maintenance")
 		add("i", "Initialize dependencies")
 		add("u", "Upgrade dependencies")

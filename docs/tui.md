@@ -20,7 +20,7 @@ For example, Runs explains retries and review. Press `3` there and open
 `?` again for log filtering and live follow. Use `PgDn`, `PgUp` or the
 arrow keys to scroll. `Esc` closes the guide and keeps your place.
 
-With the Runs or Modules list focused, `?` shows a **Sort** section even
+With the Runs, Modules or Providers list focused, `?` shows a **Sort** section even
 when the current search has no matches. Press `Esc` to return to the list,
 then `Shift` with a column letter. Repeat that combination to reverse the
 order. The Runs timeline uses the same sort keys as its table.
@@ -42,6 +42,7 @@ press `Ctrl+L` to open its recorded project.
 | `:projects` | Roots, backend, readiness and managed counts for opened projects | Browse workspaces |
 | `:workspaces` | Managed instances, state versions, variables and activity | Read state |
 | [`:modules`](#browse-modules) | Module sources, versions, latest releases and consumer counts | List the declaring projects and all their workspaces |
+| [`:providers`](#browse-providers) | Provider requirements, lock selections, latest releases and consumer counts | Inspect per-project locks, aliases and workspaces |
 | `:runs` | Shared work across projects, newest first | Inspect a pending plan, open an available state result or focus the log |
 
 - Press `1` for the explorer, `2` for the list and `3` for details. `Tab` and
@@ -52,7 +53,8 @@ press `Ctrl+L` to open its recorded project.
 - Type `:wo`, press `Tab` to complete `:workspaces` and press `Enter`.
   Cycle matches with `Tab` and `Shift+Tab` or the down and up arrows.
   The menu follows the highlighted command. From a run, `:workspaces`
-  takes you to its project and workspace.
+  takes you to its project and workspace. Use `:p` or `:proj` for Projects
+  and `:prov` for Providers.
 - Press `/` and type a case-insensitive substring. `Enter` keeps the filter.
   `Esc` cancels editing. With the list focused, `Esc` clears marks first,
   then a saved filter.
@@ -98,7 +100,7 @@ press `Enter` to prepare the preview. On a partial action name, `Enter`
 only completes a unique match. The final write requires separate approval.
 In Runs, `x` still opens the action filter and `f` finds the next failure.
 
-The explorer opens as a drawer on narrow screens, in Projects and Modules, in a
+The explorer opens as a drawer on narrow screens, in Projects, Modules and Providers, in a
 single project's workspace list and on the run timeline. It follows the
 focused target. Press `1` to act on that node. From a workspace, press
 `p` to plan just that workspace or `h` then `p` to plan its entire project.
@@ -247,7 +249,8 @@ all of its workspaces, including empty ones and those where `count = 0`.
 
 | Key | Action |
 | --- | --- |
-| `m` in Projects or Workspaces | Open Modules for that project |
+| `m` in Projects, Workspaces or the explorer | Open Modules for that project |
+| `o` in Modules | Open Providers in the same scope |
 | `:workspaces` | Open the project named in the command menu. An exact project scope takes priority. Wider scopes return to the previous project if it is in scope, otherwise you choose a project |
 | `s`, then `Enter` | Choose all projects, a directory and its descendants, or one exact project |
 | `/` | Filter by source, version, latest release, last installed version, call name, project path or known workspace name. Use it inside the scope picker too |
@@ -289,6 +292,44 @@ four are known. Focusing details can contact the selected projects'
 backends to list names. If an S3 configuration needs Terraform initialization
 for discovery, open that project's Workspaces first, then return to Modules.
 The module browser never runs init, downloads state or starts a run.
+
+## Browse providers
+
+To check the impact of a provider upgrade, run `terrafin -a` and type
+`:providers`. Press `Enter` to open the table. Use `o` on a project or
+workspace in the list or explorer to start with just that project.
+
+![The AWS provider has two constraints. Three projects with ten workspaces share the selected constraint and lock two different versions.](images/providers.png)
+
+Here `apps/api` and `apps/workers` lock AWS at `6.70.0`. The observability
+project locks `6.63.0`. All three declare `~> 6.0`, so they appear in one
+row with **mixed** in the lock column. The `aws.west` alias on `apps/api`
+leaves its four workspaces counted once. The older `~> 5.0` requirement
+has its own row.
+
+| Column | Meaning | Sort |
+| --- | --- | --- |
+| PROVIDER | Registry address, with the public hostname omitted | `Shift+N` |
+| VERSION | Declared constraint, `any` if omitted or `built-in` for Terraform itself | `Shift+V` |
+| LOCKED | Selection in `.terraform.lock.hcl`. A dash means no selection. `mixed` includes groups where some projects have no selection | `Shift+K` |
+| LATEST | Highest stable release, even outside the declared constraint. A dash marks the built-in provider, `…` a pending lookup and `!` a failed lookup | `Shift+L` |
+| PROJECTS / WS | Distinct roots and their known workspace counts | `Shift+P` / `Shift+W` |
+
+Repeat a sort key to reverse it. On narrow screens, `Shift+K` brings
+LOCKED into view. Use `/mixed` to find differing locks or filter by source,
+version, alias, project or a known workspace. Press `Enter` or `3` to inspect
+each project and load missing workspace names. `Ctrl+L` reloads names.
+
+Press `s` to select all discovered projects, a directory subtree or one
+project. Switch between Modules and Providers with `m` and `o` to keep
+that scope. `Ctrl+R` rescans files and refreshes releases. Press `!` to
+inspect incomplete scans. If an older daemon cannot serve Providers,
+open Terrafin again and choose **Restart** at the upgrade prompt.
+
+The [provider inventory](adr/0016-provider-inventory.md) reads root
+configuration and advisory lock data. It skips lock-only entries, child
+module internals and state. Registry queries may use your credentials
+helper for private hosts. No provider is installed or upgraded by browsing.
 
 ## Choose the scope
 

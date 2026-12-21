@@ -13,13 +13,14 @@ import (
 	"github.com/hashicorp/hcl/v2"
 )
 
-// ModuleCall contains only the identity of a direct declaration. The version
-// used by the last init is advisory and never changes the declared grouping.
-type ModuleCall struct {
-	Name, Source, Version, Installed string
+// Dependency identifies a direct module call or provider requirement.
+// Last init (modules) and the lock file (providers) never change grouping.
+type Dependency struct {
+	Name, Source, Version string
+	Installed, Locked     string
 }
 
-func ReadModules(root, dataDir string) ([]ModuleCall, error) {
+func ReadModules(root, dataDir string) ([]Dependency, error) {
 	blocks, err := rootBlocks(root)
 	if err != nil {
 		return nil, err
@@ -50,7 +51,7 @@ func ReadModules(root, dataDir string) ([]ModuleCall, error) {
 			}
 		}
 	}
-	var calls []ModuleCall
+	var calls []Dependency
 	var unresolved []string
 	for _, name := range names {
 		attrs, err := attributeValues(decls[name])
@@ -59,7 +60,7 @@ func ReadModules(root, dataDir string) ([]ModuleCall, error) {
 			continue
 		}
 		source, version := moduleSource(root, attrs["source"], attrs["version"])
-		calls = append(calls, ModuleCall{Name: name, Source: source, Version: version})
+		calls = append(calls, Dependency{Name: name, Source: source, Version: version})
 	}
 	if len(calls) > 0 {
 		lastInstall(calls, dataDir)
@@ -101,12 +102,7 @@ func moduleSource(root, raw, version string) (string, string) {
 		source = source[:start] + source[start+n+1:]
 	}
 	if version = strings.TrimSpace(version); version != "" {
-		parts := strings.Split(version, ",")
-		for i, part := range parts {
-			part = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(part), "="))
-			parts[i] = versionOperator.ReplaceAllString(part, "$1 ")
-		}
-		return source, strings.Join(parts, ", ")
+		return source, normalizeVersion(version)
 	}
 	if strings.HasPrefix(source, "git::") || strings.HasPrefix(source, "hg::") || strings.HasPrefix(source, "github.com/") || strings.HasPrefix(source, "bitbucket.org/") || strings.HasSuffix(source, ".git") || strings.Contains(source, ".git//") {
 		values, _ := url.ParseQuery(query)
@@ -124,9 +120,18 @@ func moduleSource(root, raw, version string) (string, string) {
 var versionOperator = regexp.MustCompile(`^(~>|!=|>=|<=|>|<)\s*`)
 var installedVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$`)
 
+func normalizeVersion(version string) string {
+	parts := strings.Split(version, ",")
+	for i, part := range parts {
+		part = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(part), "="))
+		parts[i] = versionOperator.ReplaceAllString(part, "$1 ")
+	}
+	return strings.Join(parts, ", ")
+}
+
 // A checkout may have no module manifest, a stale one, or one created by
 // another CLI. Match both the call and its registry source. Never follow Dir.
-func lastInstall(calls []ModuleCall, dataDir string) {
+func lastInstall(calls []Dependency, dataDir string) {
 	file := filepath.Join(dataDir, "modules", "modules.json")
 	info, err := os.Lstat(file)
 	if err != nil || !info.Mode().IsRegular() {
@@ -139,7 +144,7 @@ func lastInstall(calls []ModuleCall, dataDir string) {
 	if err != nil || json.Unmarshal(data, &manifest) != nil {
 		return
 	}
-	byName := make(map[string]*ModuleCall, len(calls))
+	byName := make(map[string]*Dependency, len(calls))
 	for i := range calls {
 		byName[calls[i].Name] = &calls[i]
 	}

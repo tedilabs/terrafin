@@ -87,11 +87,11 @@ func TestDiscoveryRecoveryHints(t *testing.T) {
 }
 
 func TestEmptyResumeOffersReachableFirstStep(t *testing.T) {
-	for _, view := range []string{runs, projects, workspaces, modules} {
+	for _, view := range []string{runs, projects, workspaces, modules, providers} {
 		m := sample()
 		m.snap.Catalog, m.snap.Workspaces = project.Catalog{}, nil
 		m.view, m.root = view, ""
-		m.modules = &modulePage{}
+		m.dependencies = &dependencyPage{}
 		for _, w := range []int{38, 80} {
 			v := render(t, m, w, 9)
 			if !strings.Contains(v, "terrafin -a") || strings.Contains(v, "Ctrl+R") || strings.Contains(v, "Ctrl+L") || strings.Contains(v, "Consumers") {

@@ -9,17 +9,25 @@ import (
 )
 
 // Keep code references out of recurring run snapshots and the journal.
-type ModuleProject struct {
+type DependencyProject struct {
 	Root       string
-	Calls      []project.ModuleCall
+	Calls      []project.Dependency
 	Workspaces []string
 	Listed     bool
 	Problem    string
 }
 
-// Opening Modules reads declarations and local workspace names. A backend
-// lookup requires a separate choice to inspect that module's consumers.
-func (a *Client) Modules(ctx context.Context) ([]ModuleProject, error) {
+func (a *Client) Modules(ctx context.Context) ([]DependencyProject, error) {
+	return a.dependencies(ctx, false)
+}
+
+func (a *Client) Providers(ctx context.Context) ([]DependencyProject, error) {
+	return a.dependencies(ctx, true)
+}
+
+// Read declarations and local workspace names. A backend lookup requires
+// a separate choice to inspect a module's or provider's consumers.
+func (a *Client) dependencies(ctx context.Context, providers bool) ([]DependencyProject, error) {
 	c := a.core
 	c.mu.Lock()
 	if err := a.ready(); err != nil {
@@ -27,18 +35,21 @@ func (a *Client) Modules(ctx context.Context) ([]ModuleProject, error) {
 		return nil, err
 	}
 	catalog := a.scope.Catalog
-	runner := tf.Runner{Data: c.dir, Env: a.env}
+	read := tf.Runner{Data: c.dir, Env: a.env}.ModuleCalls
+	if providers {
+		read = project.ReadProviders
+	}
 	c.mu.Unlock()
-	var result []ModuleProject
+	var result []DependencyProject
 	for _, p := range catalog.Projects {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		calls, err := runner.ModuleCalls(p.Path)
+		calls, err := read(p.Path)
 		if err == nil && len(calls) == 0 {
 			continue
 		}
-		entry := ModuleProject{Root: p.Path, Calls: calls}
+		entry := DependencyProject{Root: p.Path, Calls: calls}
 		if err != nil {
 			entry.Problem = err.Error()
 		}

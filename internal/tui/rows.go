@@ -18,7 +18,7 @@ type row struct {
 	project                project.Project
 	target                 tf.Target
 	run                    *core.Run
-	module                 *moduleGroup
+	dependency             *dependencyGroup
 	inventory              core.InventoryStatus
 }
 
@@ -177,8 +177,8 @@ func (m *model) rows(tree bool) []row {
 		for _, resource := range m.state.resources {
 			rows = append(rows, row{id: resource.Address, kind: stateView, name: resource.Address, details: resource.Details, project: p, target: m.state.target})
 		}
-	case modules:
-		return m.moduleRows()
+	case modules, providers:
+		return m.dependencyRows()
 	case runs:
 		return m.runRows()
 	}

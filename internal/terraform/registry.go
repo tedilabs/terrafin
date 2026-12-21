@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tedilabs/terrafin/internal/project"
 	"golang.org/x/mod/semver"
 )
 
@@ -43,9 +44,28 @@ func RegistryPackage(source string) string {
 	return host + "/" + strings.Join(parts, "/")
 }
 
-// LatestModules reports results independently. Share discovery and helper
-// calls within this batch only, never between terminals or across rescans.
+func ProviderPackage(source string) string {
+	source = project.ProviderSource(source)
+	if source == "" || source == project.BuiltinTerraform {
+		return ""
+	}
+	if strings.Count(source, "/") == 1 {
+		return publicRegistry + "/" + source
+	}
+	return source
+}
+
 func (r Runner) LatestModules(ctx context.Context, packages []string, report func(string, string, error)) {
+	r.latestReleases(ctx, "modules", packages, report)
+}
+
+func (r Runner) LatestProviders(ctx context.Context, packages []string, report func(string, string, error)) {
+	r.latestReleases(ctx, "providers", packages, report)
+}
+
+// Share discovery and helper calls within this batch only, never between
+// terminals or across rescans.
+func (r Runner) latestReleases(ctx context.Context, kind string, packages []string, report func(string, string, error)) {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: r.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	registries := map[string]func() (registry, error){}
 	var wg sync.WaitGroup
@@ -56,7 +76,7 @@ func (r Runner) LatestModules(ctx context.Context, packages []string, report fun
 		load := registries[host]
 		if load == nil {
 			load = sync.OnceValues(func() (registry, error) {
-				return r.registry(ctx, client, host)
+				return r.registry(ctx, client, host, kind)
 			})
 			registries[host] = load
 		}
@@ -78,26 +98,29 @@ func (r Runner) LatestModules(ctx context.Context, packages []string, report fun
 }
 
 type registry struct {
-	client      *http.Client
-	base, token string
+	client            *http.Client
+	base, token, kind string
 }
 
-func (r Runner) registry(ctx context.Context, client *http.Client, host string) (registry, error) {
-	reg := registry{client: client}
+func (r Runner) registry(ctx context.Context, client *http.Client, host, kind string) (registry, error) {
+	reg := registry{client: client, kind: kind}
 	if host == publicRegistry {
-		reg.base = "https://registry.terraform.io/v1/modules/"
+		reg.base = "https://registry.terraform.io/v1/" + kind + "/"
 		return reg, nil
 	}
 	discovery := &url.URL{Scheme: "https", Host: host, Path: "/.well-known/terraform.json"}
-	var doc struct {
-		Modules string `json:"modules.v1"`
-	}
+	var doc map[string]json.RawMessage
 	if err := reg.get(ctx, discovery.String(), &doc); err != nil {
 		return registry{}, err
 	}
-	base, err := discovery.Parse(doc.Modules)
-	if doc.Modules == "" || err != nil || base.Scheme != "https" || !strings.EqualFold(base.Host, host) || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
-		return registry{}, errors.New("expected a same-host HTTPS modules.v1 endpoint")
+	var endpoint string
+	service := kind + ".v1"
+	if json.Unmarshal(doc[service], &endpoint) != nil {
+		return registry{}, fmt.Errorf("missing %s endpoint", service)
+	}
+	base, err := discovery.Parse(endpoint)
+	if endpoint == "" || err != nil || base.Scheme != "https" || !strings.EqualFold(base.Host, host) || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
+		return registry{}, fmt.Errorf("expected a same-host HTTPS %s endpoint", service)
 	}
 	reg.base = strings.TrimSuffix(base.String(), "/") + "/"
 	reg.token, err = r.token(ctx, host)
@@ -131,19 +154,27 @@ func (reg registry) get(ctx context.Context, endpoint string, out any) error {
 }
 
 func (reg registry) latest(ctx context.Context, name string) (string, error) {
+	type release struct{ Version string }
 	var data struct {
-		Modules []struct{ Versions []struct{ Version string } }
+		Modules  []struct{ Versions []release }
+		Versions []release
 	}
 	if err := reg.get(ctx, reg.base+name+"/versions", &data); err != nil {
 		return "", err
 	}
-	// The first entry is the requested module. Other entries describe
-	// dependencies and their versions do not belong to this package.
-	if len(data.Modules) == 0 || data.Modules[0].Versions == nil {
+	// Provider versions are at the top level. Only the first module
+	// describes the requested package, the rest are its dependencies.
+	if reg.kind == "modules" {
+		if len(data.Modules) == 0 {
+			return "", errors.New("invalid registry response")
+		}
+		data.Versions = data.Modules[0].Versions
+	}
+	if data.Versions == nil {
 		return "", errors.New("invalid registry response")
 	}
 	var latest string
-	for _, v := range data.Modules[0].Versions {
+	for _, v := range data.Versions {
 		number := strings.TrimPrefix(v.Version, "v")
 		version := "v" + number
 		if !semver.IsValid(version) || semver.Prerelease(version) != "" || strings.Count(strings.TrimSuffix(number, semver.Build(version)), ".") != 2 {

@@ -112,8 +112,8 @@ func (m *model) commandDescription(cmd string) string {
 	case projects:
 		return "Project roots"
 	case workspaces:
-		if m.view == modules && m.focus != explorer && len(m.snap.Catalog.Projects) > 0 {
-			p, ok := m.moduleWorkspaceProject()
+		if isDependencyView(m.view) && m.focus != explorer && len(m.snap.Catalog.Projects) > 0 {
+			p, ok := m.dependencyWorkspaceProject()
 			if !ok {
 				return "Choose project"
 			}
@@ -129,6 +129,8 @@ func (m *model) commandDescription(cmd string) string {
 		return "Workspaces"
 	case modules:
 		return "Module usage"
+	case providers:
+		return "Provider usage"
 	case runs:
 		return "Runs or #ID"
 	case "parallel":
