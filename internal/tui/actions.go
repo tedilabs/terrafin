@@ -171,7 +171,7 @@ func (m *model) targetAction(key string) bool {
 	if rows[0].kind == projects {
 		m.expandProjects(rows, action, review)
 	} else {
-		var jobs []tf.Job
+		jobs := make([]tf.Job, 0, len(rows))
 		for _, r := range rows {
 			jobs = append(jobs, tf.Job{Target: r.target, Action: action})
 		}
@@ -271,42 +271,41 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	if m.dialog != nil {
 		source = m.dialog.targets
 	}
-	var items []reviewItem
+	items := make([]reviewItem, len(jobs))
 	var create []tf.Job
-	var lines []string
+	lines := make([]string, 0, len(jobs)+1)
 	lastRoot := ""
 	skipped := 0
 	verifyInputs := false
 	multi := slices.ContainsFunc(jobs, func(j tf.Job) bool { return j.Target.Root != jobs[0].Target.Root })
 	roots := 0
 	candidate := false
-	for _, j := range jobs {
-		r := reviewItem{job: j}
-		note := "new plan"
-		if p, ok := m.snap.Project(j.Target.Root); ok && p.Candidate {
-			candidate = true
+	for i, j := range jobs {
+		r := &items[i]
+		r.job, r.skip = j, j.Target.Problem
+		if review && r.skip == "" {
+			r.id = m.match(j)
 		}
-		if j.Target.Problem != "" {
-			r.skip = j.Target.Problem
+		note := "new plan"
+		switch {
+		case r.skip != "":
 			note = "Blocked · " + r.skip
 			skipped++
-		} else {
-			if review {
-				r.id = m.match(j)
+		case r.id != 0:
+			note = fmt.Sprintf("saved #%d", r.id)
+		default:
+			if create == nil {
+				create = make([]tf.Job, 0, len(jobs)-i)
 			}
-			if r.id == 0 {
-				create = append(create, j)
-			} else {
-				note = fmt.Sprintf("saved #%d", r.id)
-			}
+			create = append(create, j)
 		}
-		items = append(items, r)
 		t := j.Target
 		if t.Root != lastRoot {
 			lastRoot = t.Root
 			roots++
 			header := t.Root + "  ·  " + t.Backend
 			if p, ok := m.snap.Project(lastRoot); ok && p.Candidate {
+				candidate = true
 				header += "  ·  confirm local root"
 			}
 			lines = append(lines, header)
@@ -321,7 +320,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		if t.VarFile != "" {
 			line += "  ·  " + t.VarFile
 		}
-		line = fmt.Sprintf("%d.  %s  ·  %s\n    %s", len(items), note, line, location(t))
+		line = fmt.Sprintf("%d.  %s  ·  %s\n    %s", i+1, note, line, location(t))
 		if len(j.Addresses) > 0 {
 			line += "\n    " + strings.Join(j.Addresses, "\n    ")
 		}
@@ -431,7 +430,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 func (m *model) match(j tf.Job) int {
 	runs := m.snap.Runs
 	for i := len(runs) - 1; i >= 0; i-- {
-		r := runs[i]
+		r := &runs[i]
 		if r.Job.Target == j.Target && r.Job.Action == j.Action && slices.Equal(r.Job.Addresses, j.Addresses) && !r.Commit {
 			if r.Status == core.Pending && r.Expires.After(m.now) {
 				return r.ID

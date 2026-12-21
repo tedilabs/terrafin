@@ -33,17 +33,22 @@ func (m *model) stateTargets() {
 		m.notice("State changed · " + m.keybindings[stateView].Label("s") + " to reload")
 		return
 	}
-	if len(m.marked) != 0 && len(m.selection()) == 0 {
-		m.notice("Selection changed · Esc to clear and select again")
-		return
-	}
-	p := &targetPicker{target: m.state.target, state: m.state.run, marked: map[string]bool{}}
-	p.filter, p.cursor = m.filter, m.cursor[stateView]
-	for _, res := range m.state.resources {
-		p.choices = append(p.choices, targetChoice{res.Address, stateStatus(res)})
-		if _, ok := m.marked[res.Address]; ok {
-			p.marked[res.Address] = true
+	p := &targetPicker{target: m.state.target, state: m.state.run, marked: make(map[string]bool, len(m.marked))}
+	if len(m.marked) > 0 {
+		selected := m.markedRows(m.listRows(false), m.rowScratch)
+		defer m.releaseRows(selected)
+		if len(selected) == 0 {
+			m.notice("Selection changed · Esc to clear and select again")
+			return
 		}
+		for _, r := range selected {
+			p.marked[r.id] = true
+		}
+	}
+	p.filter, p.cursor = m.filter, m.cursor[stateView]
+	p.choices = make([]targetChoice, len(m.state.resources))
+	for i, res := range m.state.resources {
+		p.choices[i] = targetChoice{res.Address, stateStatus(res)}
 	}
 	m.openTargets(p)
 }
@@ -77,7 +82,8 @@ func (m *model) planTargets(r *core.Run) {
 			m.message("Plan changed", "Reload workspaces and select a pending plan.")
 			return
 		}
-		seen := map[string]bool{}
+		p.choices = make([]targetChoice, 0, len(out.RunGraph.Changes))
+		seen := make(map[string]bool, len(out.RunGraph.Changes))
 		p.previous = map[string]string{}
 		for _, change := range out.RunGraph.Changes {
 			if change.Address != "" && !seen[change.Address] {
@@ -117,7 +123,7 @@ func (m *model) openTargets(p *targetPicker) {
 }
 
 func (p *targetPicker) refilter() {
-	p.visible = p.visible[:0]
+	p.visible = slices.Grow(p.visible[:0], len(p.choices))
 	query := strings.ToLower(p.filter)
 	for _, choice := range p.choices {
 		previous := p.previous[choice.address]
@@ -214,7 +220,7 @@ func (m *model) targetKey(e *tcell.EventKey) {
 			panel.error = "Source changed · reopen Targets"
 			return
 		}
-		job := tf.Job{Target: p.target, Action: actions[string(ch)]}
+		job := tf.Job{Target: p.target, Action: actions[string(ch)], Addresses: make([]string, 0, len(p.marked))}
 		for addr := range p.marked {
 			job.Addresses = append(job.Addresses, addr)
 			if old := p.previous[addr]; old != "" {
