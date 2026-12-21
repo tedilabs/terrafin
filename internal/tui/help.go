@@ -304,7 +304,7 @@ func (m *model) stateGuide(g *shortcuts) {
 			g.add("u  :untaint", "Clear its taint after verifying the object")
 		}
 		if targetIssue("replace", rows) == "" {
-			g.add("e", "Replace selected instances after review")
+			g.add("e", "Replace selected instances · full workspace")
 		}
 		g.add(":destroy-plan", "Destroy plan only for selected instances")
 		g.add("p", "Plan selected instances and dependencies")

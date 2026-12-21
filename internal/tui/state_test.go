@@ -86,8 +86,9 @@ func TestNoStaleStateActions(t *testing.T) {
 	}
 	press(m, tcell.KeyEscape)
 	typeText(m, "e")
-	if m.dialog == nil || !strings.Contains(m.dialog.body, "terraform_data.example") || !strings.Contains(m.dialog.title, "replacement") {
-		t.Fatal("missing targeted replacement")
+	if m.dialog == nil || !strings.Contains(m.dialog.body, "terraform_data.example") || !strings.Contains(m.dialog.title, "replacement") ||
+		!strings.Contains(m.dialog.scope, "Full workspace") || !strings.Contains(m.dialog.body, "other changes") {
+		t.Fatal("missing full workspace replacement scope")
 	}
 	press(m, tcell.KeyEscape)
 	m.snap.StateReads = nil
@@ -512,5 +513,39 @@ func TestStateEditRequiresVersionAndRetryReloads(t *testing.T) {
 	if batch.Retry != 0 || len(batch.Jobs) != 1 || batch.Jobs[0].Action != tf.State ||
 		batch.Jobs[0].Target != r.Job.Target || len(batch.Jobs[0].Addresses) != 0 {
 		t.Fatal("reused an old selection", batch)
+	}
+}
+
+func TestReplacementReviewRetainsFullWorkspaceScope(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Replace, 1)
+	m.view = runs
+	m.cursor[runs] = "1"
+	r := &m.snap.Runs[0]
+	r.Counts = tf.Counts{Add: 2, Remove: 1}
+	r.Job.Addresses = []string{east}
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op != d.Inspect {
+			t.Fatal(req.Op)
+		}
+		reply(d.Response{Details: core.Details{Challenge: "apply network/default", Body: "Additional changes (1)\n  create  terraform_data.extra"}}, nil)
+	}
+	typeText(m, "a")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Full workspace") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEnter)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Full workspace") || !strings.Contains(v, "terraform_data.extra") {
+		t.Fatal(v)
+	}
+	typeText(m, " apply network/default")
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyTab)
+	for _, cols := range []int{60, 80, 124} {
+		v := render(t, m, cols, 24)
+		if !strings.Contains(v, "Full workspace") || !strings.Contains(v, "Forced replacements (1)") || !strings.Contains(v, east) || strings.Contains(v, "Target addresses") {
+			t.Fatal(v)
+		}
 	}
 }

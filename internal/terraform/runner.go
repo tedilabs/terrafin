@@ -43,9 +43,9 @@ func (j Job) Targeted() bool {
 	return len(j.Addresses) > 0 && (j.Action == Plan || j.Action == Destroy)
 }
 
-// A target can pull in changes to other objects. Keep the complete Terraform
-// plan even when its optional JSON projection is unavailable.
-func (v *Review) addTargetSummary(graph *RunGraph) {
+// Both -target and -replace can include other objects. Keep the complete
+// Terraform plan even when its optional JSON projection is unavailable.
+func (v *Review) addSelectionSummary(graph *RunGraph) {
 	summary := "Additional changes unavailable. Check the complete plan below."
 	if graph != nil {
 		selected := make(map[string]bool, len(v.Job.Addresses))
@@ -63,7 +63,12 @@ func (v *Review) addTargetSummary(graph *RunGraph) {
 			summary += "\n" + strings.Join(extra, "\n")
 		}
 	}
-	v.Body = text(summary) + "\nRun a full plan afterwards to check for omitted changes.\n\n" + v.Body
+	if v.Job.Action == Replace {
+		summary = "Apply includes all changes in this workspace plan.\n" + summary
+	} else {
+		summary += "\nRun a full plan afterwards to check for omitted changes."
+	}
+	v.Body = text(summary) + "\n\n" + v.Body
 }
 
 type Counts struct{ Add, Change, Remove, Import, Forget int }
@@ -264,8 +269,8 @@ func (r Runner) Prepare(ctx context.Context, j Job, log Log) (result Outcome, er
 		return result, err
 	}
 	result.RunGraph = r.runGraph(ctx, v, file)
-	if j.Targeted() {
-		v.addTargetSummary(result.RunGraph)
+	if len(j.Addresses) > 0 {
+		v.addSelectionSummary(result.RunGraph)
 	}
 	v.Expires = time.Now().Add(time.Hour)
 	result.Review = v
