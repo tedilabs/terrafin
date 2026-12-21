@@ -2,10 +2,9 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
-State can live remotely even when the operator needs local credentials,
-tools and approval. Run the [selected Terraform CLI](../architecture.md#terraform-cli-selection)
-on the operator's machine for every supported backend. Delegating execution
-would introduce a second queue and approval process.
+Use the [local Terraform CLI](../architecture.md#terraform-cli-selection)
+for every supported backend. This lets operators supply credentials and
+inputs locally and avoids a second execution queue and approval process.
 
 | Configuration | CLI workspace | State file, object key or server workspace |
 | --- | --- | --- |
@@ -16,18 +15,17 @@ would introduce a second queue and approval process.
 | `remote` with `workspaces.name = "network-dev"` | `default` | `network-dev` |
 | `remote` with `workspaces.prefix = "network-"` | `dev` | `network-dev` |
 
-The CLI name determines the extra variable file. For the last two examples,
-use `default.tfvars` and `dev.tfvars` respectively. The full server name
-appears in the location and confirmation.
+The CLI name selects the variable file (`default.tfvars` and `dev.tfvars`
+in the last two rows). Confirmations show the full server name.
 
 ## HCP and TFE preflight
 
-Use [local credentials](0006-credentials-helpers.md) to resolve the host,
-organization, project and workspace selector. Verify the permanent workspace
-ID and Local execution mode before initialization and execution. Reject
-ambiguous mappings, changed identities, unknown modes, Remote and Agent
-execution. Never switch the server's mode or create a missing workspace.
+Resolve the selector with [local credentials](0006-credentials-helpers.md).
+Require an unambiguous mapping to an existing workspace. Verify its
+permanent ID, Local execution mode and state read permission before
+initialization and execution. Never change server mode or create a
+missing workspace.
 
-For hosted runs, require Terraform 1.16.3 and set `TF_FORCE_LOCAL_BACKEND=1`
-on Terraform children. This relies on version-specific CLI behavior. Supply
-inputs locally. Terrafin does not inject server variables or variable sets.
+Hosted runs depend on Terraform 1.16.3 and `TF_FORCE_LOCAL_BACKEND=1`.
+Supply inputs locally. Terrafin does not inject server variables or
+variable sets.

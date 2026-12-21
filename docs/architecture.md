@@ -2,105 +2,98 @@
 
 [Terminal guide](tui.md) · [Configuration](../README.md#configuration) · [Decision records](adr/README.md)
 
-One executable runs as a terminal client and a local daemon. Each daemon
-owns one state directory for one OS user. Its clients share a queue, run
-history and pending reviews across checkouts.
+One executable runs both the terminal client and the daemon. One daemon
+per OS user and state directory [shares runs](adr/0008-shared-runs.md)
+across checkouts. Each connection has its own catalog, environment and
+inspection records.
 
 | Component | Responsibility |
 | --- | --- |
 | [CLI](../cmd/terrafin/main.go) and [TUI](../internal/tui) | Resolve startup scope, present targets, collect confirmations and follow events |
 | [Daemon](../internal/daemon) | Serve clients over a private Unix socket and coordinate startup and shutdown |
-| [Core](../internal/core) | Own per-connection catalogs and inspection records, schedule work and persist history |
+| [Core](../internal/core) | Check targets and approvals, schedule work and persist history |
 | [Project](../internal/project) | Discover roots and parse backend configuration, module calls and provider requirements |
 | [Terraform runner](../internal/terraform) | Resolve targets, stage inputs, invoke Terraform and preserve recovery files |
 
 ## Discovery and credentials
 
 `terrafin -a` scans the Git worktree or the current directory outside Git.
-It descends into nested projects and skips `.git`, `.terraform`,
-`terraform.tfstate.d` and directory symlinks. A directory with a direct
-`.tf` or `.tf.json` file and no explicit backend or `cloud` block is a
-**candidate**. Check whether it is a reusable module before running it as
-a root. The initial scan reads local files only.
+It reads only local files, skips `.git`, `.terraform`, `terraform.tfstate.d`
+and directory symlinks, and includes nested projects. A directory containing
+`.tf` or `.tf.json` files without a backend or `cloud` block is a **candidate**.
+Confirm it is a root before running it.
 
 Opening a project resolves [workspace identities](adr/0001-local-execution.md)
-with the acting terminal's environment. Local projects list directories.
-For S3, Terrafin lists objects where supported and otherwise initializes
-an isolated backend to ask Terraform. Hosted projects use the workspace
-API and [Terraform credentials](adr/0006-credentials-helpers.md). Listing
-and loading state can prompt a helper or contact a backend.
+using the terminal's credentials. Local backends list directories. S3 lists
+objects where supported and otherwise initializes an isolated backend to
+ask Terraform. Hosted projects use the workspace API and may invoke a
+[credentials helper](adr/0006-credentials-helpers.md). Approve only expected
+password manager prompts. Retry with `Ctrl+L` after restoring access.
 
-Up to four background probes run concurrently across the daemon, separate
-from job slots. [Inventory checks](adr/0007-state-cache.md), workspace
-lookups for [dependencies](adr/0017-transitive-dependencies.md) and
-[graph reads](adr/0018-dependency-graphs.md) share that capacity.
+[Inventory checks](adr/0007-state-cache.md), workspace lookups for
+[dependencies](adr/0017-transitive-dependencies.md) and [graph reads](adr/0018-dependency-graphs.md)
+share four background slots, separate from the run limit.
 
 ## Terraform CLI selection
 
-The runner searches absolute directories on the submitting terminal's
-`PATH` for the first executable named `terraform`. It starts in the original
-project with `PWD` set there. A mise shim or wrapper can therefore select
-a version per project. A version-specific binary first on `PATH` serves all
-projects. Shell aliases and directory-change hooks have no effect.
+The runner takes the first executable `terraform` in an absolute directory
+on the submitting terminal's `PATH`. It starts in the original root with
+`PWD` set there. A mise shim can select a version per project. A specific
+binary first on `PATH` serves every root. Shell aliases and directory-change
+hooks have no effect.
 
-Use `type -a terraform` in the launch shell and `terraform version` in each
-root. For mise, compare `mise which terraform`. To check an actual plan,
-focus its log with `3` and search for `/Terraform`. Relaunch Terrafin
-after changing `PATH`. A different CLI version requires a fresh plan.
+Check `type -a terraform` in the launch shell and `terraform version` in each
+root. For mise, compare `mise which terraform`. To verify a run, focus its
+log with `3` and search for `/Terraform`. Relaunch after changing `PATH`.
+A different version requires a fresh plan.
 
-Terrafin passes `-chdir` for [isolated work](adr/0002-isolated-workspaces.md).
-Wrappers must preserve arguments. The runner removes `TF_CLI_ARGS*` and
-`TF_LOG*` and controls workspace, data directory and noninteractive mode.
-Terraform still reads its normal variable files and `TF_VAR_*`. Terrafin
-adds the regular file `<CLI-workspace>.tfvars` when present. After adding
-or removing one, reload workspaces before planning.
+Wrappers must preserve `-chdir` and other arguments. The runner removes
+`TF_CLI_ARGS*` and `TF_LOG*`, controls workspace, data directory and
+noninteractive mode, and preserves `TF_VAR_*`. Terraform reads its normal
+variable files. Terrafin also passes a regular `<CLI-workspace>.tfvars`
+file when present. Reload workspaces after adding or removing one.
 
 ## From plan to apply
 
-1. The [shared queue](adr/0008-shared-runs.md) records one run per target.
-   A group contains the targets confirmed together. A retry or apply gets
-   its own ID and a link to its parent. The daemon checks repeated requests
-   against the original intent.
-2. The scheduler orders conflicting jobs by submission. Independent states
-   can [initialize, plan and apply concurrently](adr/0009-concurrent-provider-init.md).
-   A running process waiting for a lock uses one slot. A queued job or
-   pending review uses none.
-3. The runner saves a plan with
-   [`-detailed-exitcode`](https://developer.hashicorp.com/terraform/cli/commands/plan).
-   Exit 0 means clean, 2 means changed and 1 means error. A changed plan
-   can affect only outputs or refreshed state. The
-   [review](adr/0005-saved-plan-review.md) binds the exact file to its target
-   and inputs.
-4. The core checks the entire approval before enqueueing any apply. Each
-   worker then verifies its own inputs and runs the saved plan. The
-   [run graph](adr/0019-run-graphs.md) uses resource events and a summary
-   copied to the apply. Execution can succeed on one target and fail on another.
+1. The core records one run per target and groups jobs submitted together.
+   Applies and retries link back to their parent. Resending a request ID
+   with different inputs fails.
+2. The scheduler orders [conflicting jobs](adr/0002-isolated-workspaces.md)
+   by submission. Independent states can [run in parallel](adr/0009-concurrent-provider-init.md).
+   Waiting for a lock uses a slot. Queued jobs and pending reviews use none.
+3. The runner saves a plan with [`-detailed-exitcode`](https://developer.hashicorp.com/terraform/cli/commands/plan).
+   Exit 0 means clean, 1 means error and 2 means changed. Even an
+   output-only change needs [review](adr/0005-saved-plan-review.md).
+4. The core checks all selected plans before queuing any apply. Workers
+   recheck their own inputs and execute each saved plan independently.
+   The [run graph](adr/0019-run-graphs.md) combines the plan summary with
+   resource events.
 
 ## Cancellation and interrupted work
 
-Cancellation checks the run ID, status and revision. It removes a queued job,
-discards a pending review or sends one `SIGINT` to the running Terraform
-process and waits for exit. Already completed changes remain. If the journal
-fails, the scheduler stops accepting work, cancels queued jobs and drains
-running processes.
+Cancellation checks the run ID, status and revision. It removes a queued
+job, discards a pending review or sends one `SIGINT` to Terraform and waits
+for exit. Completed changes remain. If the journal fails, the scheduler
+stops dispatching jobs, cancels queued work and drains running processes.
 
-On daemon loss, queued jobs lose their environment and are canceled. The
-next daemon marks running and canceling jobs interrupted. A Terraform child
-can survive the daemon. The core preserves uncertain work directories and
-blocks conflicting jobs until [reconciliation](tui.md#reconcile-an-interrupted-run).
-State reads and [manual unlock](adr/0004-remote-unlock.md) remain available.
-An interrupted state read with no evidence of a write needs no acknowledgement.
+After daemon loss, queued jobs lose their environment and are canceled.
+The next daemon marks running and canceling jobs interrupted. Terraform
+children can survive. Preserve uncertain work directories and
+[reconcile the result](tui.md#reconcile-an-interrupted-run) to unblock
+conflicting jobs. State reads and [manual unlock](adr/0004-remote-unlock.md)
+remain available. An interrupted state read with no evidence of a write
+needs no acknowledgement.
 
 ## Archive and retention
 
 A run settles when execution and any review or reconciliation have ended.
-After 12 hours by default, settled runs become read-only in ARCHIVED.
-Archiving preserves the result and the original retention deadline.
-Setting `archive-after: 0s` disables archiving while retention still applies.
+Settled runs become read-only in ARCHIVED after 12 hours by default.
+Set [`archive-after`](../README.md#configuration) to `0s` to disable archiving.
+Retention still runs from settlement and defaults to 30 days.
 
-The default retention is 30 days from settlement. Terrafin removes a group
-and its linked retries and applies only after each has passed its own
-retention period. Backup and recovery files have a separate lifetime.
+Terrafin removes a group and linked retries and applies only after every
+member passes its own retention deadline. Backup and recovery files have
+a separate lifetime.
 
 ## Storage
 

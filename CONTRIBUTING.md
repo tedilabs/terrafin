@@ -1,14 +1,13 @@
 # Contributing to terrafin
 
-Use English for product copy, docs, comments and pull requests. Start with
-the [user workflow](docs/tui.md) and [architecture](docs/architecture.md).
-Describe the input and expected result. For a bug, reproduce it in a test
-before changing the implementation.
+Use English for product copy, docs, comments and pull requests. Check the
+[terminal guide](docs/tui.md) and [architecture](docs/architecture.md) for
+expected behavior. Describe the input and expected result. Reproduce bugs
+in a test before changing the implementation.
 
 ## Make one change at a time
 
-Open a pull request against `main` for each independently reviewable change.
-Keep unrelated cleanup out of the diff. Create worktrees under
+Keep each pull request focused on one change. Create worktrees under
 `~/.git-worktrees/tedilabs/terrafin/<worktree-name>/`.
 
 ```sh
@@ -27,17 +26,18 @@ skip when Terraform is missing. Check `terraform version` first.
 | --- | --- |
 | Go | Run `gofmt` on changed files and `make test` while iterating. Before merging, `make check` verifies formatting, runs `go vet` and tests with the race detector |
 | Terminal | Try [`make demo`](README.md#try-it-locally) at 80×24 and in a wide window. `make smoke` drives the built executable through a private tmux socket, including plan, review, apply, both graph views, detach and resume |
-| Docs | Render Markdown, verify links and anchors, parse configuration examples and compare shortcuts and terminal diagrams with the UI |
-| Architecture | Keep the [decision index](docs/adr/README.md) current. For a new decision, use the next four-digit number in `docs/adr/NNNN-short-title.md`. Include date, status, context, decision, alternatives and consequences. Keep existing IDs stable |
+| Docs | Render Markdown, verify links and anchors, parse configuration examples and compare shortcuts and screenshots with the UI |
+| Architecture | Update the [decision index](docs/adr/README.md) and relevant records. Keep IDs stable. For new records, use the next four-digit ID in `docs/adr/NNNN-short-title.md`. Include date, status, context, decision, alternatives and consequences |
 | Packaging | Run `make dist`, then `(cd dist && shasum -a 256 -c SHA256SUMS)`. Use `sha256sum -c SHA256SUMS` on Linux. Check the archive targets and the native executable's `--version` |
 
-Use a temporary directory, isolated home, test credentials, `terraform_data`
-and mock backends. Use dedicated test infrastructure for live checks and
-record the target, result and cleanup. Never unlock a live environment as
-a test. Keep state, backups, saved plans, private inputs, raw logs and
-tokens out of commits and PRs. Use the isolated demo for screenshots and
-fictional names in examples. The dependency lock file `.terraform.lock.hcl`
-may be checked in.
+Test with a temporary directory, isolated home, test credentials,
+`terraform_data` and mock backends. For live checks, use dedicated test
+infrastructure and record the target, result and cleanup. Never unlock a
+live environment as a test.
+
+Keep state, backups, saved plans, private inputs, raw logs and tokens out of
+commits and PRs. The dependency lock file `.terraform.lock.hcl` may be checked
+in. Use the isolated demo for screenshots and fictional names in examples.
 
 ### Optional provider check
 

@@ -2,25 +2,23 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
-Switching workspaces in a shared directory risks selecting the wrong state
-or overwriting another job's `errored.tfstate`. Locking the whole project
-would serialize independent plans. Instead, isolate workspace jobs and
-order conflicts by their underlying state.
+A shared working directory risks selecting the wrong workspace or losing
+a failed upload. A project-wide lock would serialize independent plans.
+Use one private working directory per workspace job and serialize conflicts
+by physical state.
 
 ## Prepare a working directory
 
-- Pin a digest of each root at plan submission. Copy the working files,
-  including uncommitted changes, variable files, `.terraform.lock.hcl` and
-  relative local modules in their original layout. Exclude state, Terraform
-  data directories, Git metadata and Terrafin storage. Reject input drift
-  or a layout that cannot be reproduced.
-- Start each child in the original root and pass `-chdir` to its private copy.
-  Set `TF_WORKSPACE` and `TF_DATA_DIR` per child. Read the original selection
-  for display and deletion checks. Preserve it throughout the run.
-- Initialize with a read-only dependency lock file and
-  [coordinate shared provider installs](0009-concurrent-provider-init.md).
-  Resolve local state paths against the original project, even for an
-  implicit local backend. Keep each changed plan's directory through apply.
+- Pin a digest per root at submission. Copy uncommitted changes, variable
+  files, `.terraform.lock.hcl` and relative modules in their original layout.
+  Exclude state, Terraform data, Git metadata and Terrafin storage. Reject
+  input drift and layouts that cannot be reproduced.
+- Start Terraform in the original root with `-chdir` pointing to the copy.
+  Set `TF_DATA_DIR` per job and pass `TF_WORKSPACE` only where safe. For S3,
+  initialize without a selection to avoid recreating a deleted workspace.
+  Resolve local state against the original root. Leave its selection intact.
+- Initialize with a read-only lock file, [coordinate provider installs](0009-concurrent-provider-init.md)
+  and keep each changed plan's directory through apply.
 
 ## Scheduling
 
@@ -32,8 +30,7 @@ order conflicts by their underlying state.
 | Project | Init, upgrade, format, validate and workspace deletion exclude other jobs in the same root |
 
 The [scheduler](0008-shared-runs.md) preserves submission order for conflicts.
-Deletion requires both project and state access. Keep Terraform's own backend
-locks for external coordination. Require S3 lockfiles or DynamoDB locking.
-
-Copies cost disk space and time. Providers and provisioners can still access
-the host, and independent states can still manage the same external object.
+Deletion needs both project and state access. External writers still require
+backend locks, including S3 lockfiles or DynamoDB locking. Copies cost time
+and disk space. Providers and provisioners retain host access, and independent
+states can manage the same external object.
