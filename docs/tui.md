@@ -130,15 +130,20 @@ override `nerd-font: true` or `TERRAFIN_NERD_FONT=true` for one terminal.
 
 ### Restart an older daemon
 
-When the local daemon is older, a startup prompt shows the running build
-and the client build. This also works with `-a` and `--resume`.
+When the local daemon is older, a startup prompt shows both builds and the
+runs delaying shutdown. This also works with `-a` and `--resume`. The list
+updates once a second. Check the run number, status, action and target.
+Use `↑` / `↓`, `k` / `j` or Page Up / Page Down for longer lists. A review's
+remaining time is its expiry countdown. The title shows elapsed wait time.
 
 - **Keep running** is selected initially. Press `Enter` or `Esc` to use the
   existing daemon. Terrafin asks again on the next launch if it is still older.
 - Press `Tab` then `Enter` to choose **Restart**. Let queued and running jobs
   finish. Resolve state previews and press `q` in the other terminals.
   Once idle, the daemon exits and this terminal reconnects automatically.
-  A **Legacy build** needs about 30 idle seconds before it exits.
+  A **Legacy build** starts counting about 30 idle seconds **after** the
+  last terminal detaches and all blockers clear. Waiting never escalates
+  into a forced restart.
 - While waiting, press `Esc` to reconnect, for example to inspect a plan.
   Press `q` to leave without waiting for a replacement. Neither key interrupts
   Terraform. A confirmed request can still shorten the next idle timeout.
@@ -148,6 +153,20 @@ one-hour deadline across a compatible restart. Open it again in Runs with
 the original inputs and credentials before approving it. Daemons that
 predate verification records must finish, discard or expire their reviews
 before a graceful restart.
+
+#### Force a restart
+
+Press `f` in the startup prompt or while waiting to see what would be lost.
+Press `Esc` to go back. To proceed, type `force` and press `Enter`. A change
+in blocking runs clears the confirmation. If the journal cannot be read,
+wait for the next check or reconnect.
+
+**Other terminals disconnect.** Queued runs are canceled. State previews
+and legacy reviews expire. Intact, recoverable plans keep their deadlines.
+The [forced stop](adr/0014-forced-restarts.md) targets the daemon alone.
+Terraform can keep writing after the daemon exits. Check running processes,
+state and locks before [reconciling an interrupted run](#reconcile-an-interrupted-run).
+Terrafin never automatically replays a write or unlocks the backend.
 
 The [build comparison and shutdown rules](adr/0012-daemon-upgrades.md)
 preserve shared run history. The starting terminal sets the new run limit.

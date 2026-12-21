@@ -17,6 +17,7 @@
 | [0011](0011-terminal-shortcuts.md) | Reserve movement for navigation and use explicit commands for state recovery | Accepted |
 | [0012](0012-daemon-upgrades.md) | Offer to restart older daemons when the shared queue is idle | Partly superseded by [0013](0013-recover-saved-plans.md) |
 | [0013](0013-recover-saved-plans.md) | Hand off intact saved plans without transferring approval rights | Accepted |
+| [0014](0014-forced-restarts.md) | Show shutdown blockers and require explicit confirmation to force a daemon restart | Accepted |
 
 Accepted records define agreed constraints. Proposed records describe choices
 to validate during development. Implementation status belongs in the release

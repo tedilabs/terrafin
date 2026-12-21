@@ -72,19 +72,24 @@ func lock(ctx context.Context, path string, wait bool) (*os.File, error) {
 	}
 }
 
-func checkSocket(path string) error {
+func checkSocket(path string) (os.FileInfo, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if info.Mode() != os.ModeSocket|0600 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
-		return fmt.Errorf("unsafe local socket %s", path)
+		return nil, fmt.Errorf("unsafe local socket %s", path)
 	}
-	return nil
+	return info, nil
 }
 
-func connect(path string, env []string) (*Client, error) {
-	if err := checkSocket(path); err != nil {
+func (c *Client) sameEndpoint(info os.FileInfo) bool {
+	return os.SameFile(c.endpoint, info) && c.endpoint.ModTime().Equal(info.ModTime())
+}
+
+func connect(dir, path string, env []string) (*Client, error) {
+	endpoint, err := checkSocket(path)
+	if err != nil {
 		return nil, err
 	}
 	conn, err := net.DialTimeout("unix", path, 2*time.Second)
@@ -99,7 +104,7 @@ func connect(path string, env []string) (*Client, error) {
 		return nil, err
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return &Client{rpc: server, Build: build, path: path}, nil
+	return &Client{rpc: server, Build: build, dir: dir, path: path, endpoint: endpoint, peer: peerPID(conn)}, nil
 }
 
 func missing(err error) bool {
@@ -110,8 +115,8 @@ func missing(err error) bool {
 // waiting: another terminal may need to attach to finish a review. Canceling
 // the wait lets the caller reconnect to whichever daemon owns the history.
 func (c *Client) Shutdown(ctx context.Context) error {
-	original, err := os.Lstat(c.path)
-	if err == nil && c.Build.Version != "" {
+	var err error
+	if c.Build.Version != "" {
 		// Pre-version daemons only support their normal idle timeout.
 		call := c.rpc.Go("Core.Do", Request{Op: ExitWhenIdle}, &Response{}, nil)
 		select {
@@ -141,7 +146,7 @@ func (c *Client) Shutdown(ctx context.Context) error {
 				return err
 			}
 			// A concurrent upgrader may already have replaced the socket.
-			if !os.SameFile(original, info) || !original.ModTime().Equal(info.ModTime()) {
+			if !c.sameEndpoint(info) {
 				return nil
 			}
 		}
@@ -161,7 +166,7 @@ func Dial(ctx context.Context, home string, env []string, settings config.Settin
 		return nil, err
 	}
 	defer func() { _ = guard.Close() }()
-	if cl, e := connect(path, env); !missing(e) {
+	if cl, e := connect(dir, path, env); !missing(e) {
 		return cl, e
 	}
 	// The listener disappears before the previous owner finishes closing
@@ -176,7 +181,7 @@ func Dial(ctx context.Context, home string, env []string, settings config.Settin
 	if err := launch(ctx, home, settings); err != nil {
 		return nil, err
 	}
-	return connect(path, env)
+	return connect(dir, path, env)
 }
 
 const HiddenCommand = "__daemon"
@@ -281,7 +286,7 @@ func serve(dir string, settings config.Settings, idle time.Duration, build Build
 		return fmt.Errorf("cannot acquire daemon lock: %w", err)
 	}
 	defer func() { result = errors.Join(result, owner.Close()) }()
-	if err = checkSocket(path); err == nil {
+	if _, err = checkSocket(path); err == nil {
 		if err = os.Remove(path); err != nil {
 			return err
 		}
