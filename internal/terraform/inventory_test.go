@@ -101,3 +101,34 @@ func TestLocalSourceChecksFileIdentityAndStableRead(t *testing.T) {
 		t.Fatal("non-regular file accepted")
 	}
 }
+
+func TestLocalPlanStateDigest(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "terraform.tfstate")
+	absent, err := localStateHash(path)
+	if err != nil || absent == "" {
+		t.Fatal("new workspace", err)
+	}
+	write(t, dir, "terraform.tfstate", "")
+	if empty, err := localStateHash(path); err != nil || empty != absent {
+		t.Fatal("empty lock file", err)
+	}
+	write(t, dir, "terraform.tfstate", stateExample)
+	first, err := localStateHash(path)
+	if err != nil || first == absent {
+		t.Fatal("populated workspace", err)
+	}
+	write(t, dir, "terraform.tfstate", strings.ReplaceAll(stateExample, "ATTR_SECRET", "ATTR_EDITED"))
+	if changed, err := localStateHash(path); err != nil || first == changed {
+		t.Fatal("equal size and serial masked a change", err)
+	}
+	link := path + ".link"
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{dir, link} {
+		if _, err := localStateHash(bad); err == nil {
+			t.Fatal("read non-regular state path")
+		}
+	}
+}

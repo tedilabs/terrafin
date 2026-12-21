@@ -14,13 +14,15 @@ the reviewed effects. Bind each approval to the exact saved file and target.
    Require a typed challenge for each destroy plan and any plan that
    deletes objects or forgets bindings.
 3. Check the entire selection against the current source, environment,
-   hosted credentials and saved files. Recheck review identity and expiry
+   hosted credentials and saved files. For local state, verify the workspace,
+   state path and content digest captured across planning. An absent state
+   and an empty lock-created file are equivalent. Recheck identity and expiry
    under the scheduler lock. Consume the reviews and enqueue their linked
    applies in one transaction. A stale member rejects the whole request.
-4. Before each apply, check the target, inputs, CLI version, deadline and
-   file digest again. A write invalidates competing reviews for that state.
-   Terraform can still reject a stale plan. Each apply has its own outcome
-   and the group has no automatic rollback.
+4. Before each apply, check the target, inputs, CLI version, deadline,
+   saved file and local state digest again. A write invalidates competing
+   reviews for that state. Terraform can still reject a stale plan. Each
+   apply has its own outcome and the group has no automatic rollback.
 
 ## Targeted plans
 
@@ -36,8 +38,9 @@ scope at approval.
 
 ## Recovery after restart
 
-Record the plan digest, CLI version and a combined digest binding the job,
-counts, deadline, file, version, environment and hosted credential fingerprint.
+Record the plan digest, CLI version and local state digest when applicable.
+Bind them to the job, counts, deadline, environment and hosted credential
+fingerprint.
 Keep rendered plans and raw credentials out of the journal.
 
 Restore only intact, unconsumed plans within their original deadline. On

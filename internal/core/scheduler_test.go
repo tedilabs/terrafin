@@ -646,3 +646,70 @@ func TestStateEditsRequireCurrentRead(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalGroupRejectsChangedStateBeforeStartingAnyApply(t *testing.T) {
+	bin, err := exec.LookPath("terraform")
+	if err != nil {
+		t.Skip("Terraform CLI unavailable")
+	}
+	z := setup(t)
+	env := []string{"HOME=" + filepath.Dir(z.root), "PATH=" + filepath.Dir(bin) + ":/usr/bin:/bin", "CHECKPOINT_DISABLE=1"}
+	local := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), bin, args...)
+		cmd.Dir, cmd.Env = z.root, append(slices.Clone(env), "TF_WORKSPACE=dev")
+		if err := cmd.Run(); err != nil {
+			t.Fatal(args[0], err)
+		}
+	}
+	writeConfig := func(input string) {
+		t.Helper()
+		content := `resource "terraform_data" "instance" { input = "` + input + `" }`
+		if err := os.WriteFile(filepath.Join(z.root, "backend.tf"), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeConfig("before")
+	local("init", "-input=false")
+	local("apply", "-input=false", "-auto-approve")
+	writeConfig("after")
+	z.makeExecutor = func(_ []string, timeout time.Duration, slot string) executor {
+		return tf.Runner{Data: z.dir, Slot: slot, Timeout: timeout, Env: env}
+	}
+	a := z.client("one", 2)
+	snap, err := a.Snapshot()
+	if err != nil || len(snap.Workspaces[z.root]) != 2 {
+		t.Fatal("expected default and dev", err)
+	}
+	var jobs []tf.Job
+	for _, target := range snap.Workspaces[z.root] {
+		jobs = append(jobs, tf.Job{Action: tf.Plan, Target: target})
+	}
+	ids := z.send(a, "group", jobs...)
+	batch := Approval{Request: "both", Confirmed: true}
+	for _, id := range ids {
+		z.wait(a, id, Pending)
+		d, err := a.Inspect(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch.Items = append(batch.Items, Choice{ID: id, Revision: d.Revision})
+	}
+	local("taint", "terraform_data.instance")
+	started, err := a.Approve(t.Context(), batch)
+	if len(started) > 0 || err == nil || !strings.Contains(err.Error(), "dev") || !strings.Contains(err.Error(), "state changed") {
+		t.Fatal("stale group was not rejected", started, err)
+	}
+	snap, err = a.Snapshot()
+	if err != nil || len(snap.Runs) != 2 || snap.Run(1).Status != Pending || snap.Run(2).Status != Pending {
+		t.Fatal("preflight consumed a review or started an apply", err)
+	}
+	// A fresh workspace can still be approved separately.
+	batch.Items = batch.Items[:1]
+	started, err = a.Approve(t.Context(), batch)
+	if err != nil || len(started) != 1 {
+		t.Fatal(err)
+	}
+	z.wait(a, started[0], Succeeded)
+	z.wait(a, 2, Pending)
+}

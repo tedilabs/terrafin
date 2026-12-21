@@ -176,8 +176,13 @@ can be used once. Unchecked plans remain pending until discarded, invalidated
 or expired. If the batch fails preflight, no apply starts. `Review kept`
 means you can return to the original environment and credentials. If inputs
 changed, plan again. One edited `.tfvars` can affect other plans in the same
-root. After submission, check each outcome separately. A failed or canceled
-apply leaves completed changes in place.
+root.
+
+For local backends, preflight also checks each workspace and state file.
+If one changed, deselect it with `Space` to approve the others, then replan
+the changed workspace. Terraform checks remote state at apply. A concurrent
+write after preflight can still invalidate a plan. Check each outcome
+separately. A failed or canceled apply leaves completed changes in place.
 
 ## Runs
 
