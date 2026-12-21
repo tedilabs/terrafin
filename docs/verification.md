@@ -30,10 +30,11 @@ opens the scope picker and returns
 to Projects. It checks the empty inventory, marks `dev`, moves to `prod`,
 visits details, edits an empty filter, returns to `:workspaces`, rescans
 and verifies that the plan prompt still names only `dev`.
-It backs out with `Ctrl+C`, clears the mark and plans all three workspaces.
+It backs out with `Ctrl+C`, checks the full scope with `1 h p`, cancels,
+returns to the original mark with `2` and plans all three from Projects.
 It checks the default run limit of 10, edits 20 to 2 with Left and Delete,
-confirms a shared limit of two,
-inspects and includes one plan, then
+confirms a shared limit of two, opens and closes the Runs comparison,
+then uses `1 h a` to inspect the project and include one plan. It
 verifies the selected and untouched state paths. It detaches, opens
 `--resume` from another directory at 118×29, checks OPEN, the shared limit,
 the parent plan and the log filter. It discards both remaining reviews
@@ -41,7 +42,7 @@ through `8`, checks the empty result and resets the filters with `0`.
 It chooses one hour via `w 3`, toggles Plan and Apply with `x`, narrows
 to the single apply, cancels a draft with `q` and resets the quick filters.
 After navigating the timeline it opens the recorded project, verifies
-a warm count, follows the workspace into the explorer and inspects its
+a warm count, follows the workspace into the explorer and presses `s` to inspect its
 state without a desktop key store. It verifies that the State guide
 explains `:forget`, that `r` stays in State and that completing `:for` with
 `Tab`, then opening and discarding a removal preview

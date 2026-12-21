@@ -11,8 +11,8 @@ func (m *model) keyGuide() (string, []shortcut) {
 	var items []shortcut
 	add := func(key, action string) { items = append(items, shortcut{key, action}) }
 	r, hasRow := m.current(m.focus == explorer)
-	browse := m.focus == list && (m.view == projects || m.view == workspaces)
-	blocked := r.project.Problem != "" || m.view == workspaces && m.blockedRoot()
+	browse := m.focus == explorer || m.focus == list && (m.view == projects || m.view == workspaces)
+	blocked := r.project.Problem != "" || m.focus == list && m.view == workspaces && m.blockedRoot()
 	switch {
 	case m.focus == preview:
 		title = "Details"
@@ -41,8 +41,16 @@ func (m *model) keyGuide() (string, []shortcut) {
 		add("→ l", "Expand a project or open a workspace")
 		add("← h", "Collapse a project or move to its parent")
 		add("Esc", "Return to the list")
-		add("2", "Restore the previous list selection for actions")
+		add("2", "Restore the previous list selection")
 		add("Ctrl+L", "Reload workspaces for this project")
+		if hasRow && !blocked {
+			if r.kind == projects {
+				add("", "All workspaces in this project")
+			} else {
+				add("", "This workspace only")
+				add("s", "Inspect state")
+			}
+		}
 	case m.view != runs && m.snap.Catalog.Root == "":
 		if m.snap.Total == 0 {
 			add("q", "Run terrafin -a to scan a repository")
@@ -181,12 +189,14 @@ func (m *model) keyGuide() (string, []shortcut) {
 		}
 		add("Space", "Toggle a target")
 		add("Ctrl+A", "Select all visible rows")
+	}
+	if browse && !blocked && hasRow {
 		add("p", "Plan changes")
 		add("a", "Review plans and apply a selection")
 		add("d", "Review infrastructure destruction")
 		add(":destroy-plan", "Destroy plan only")
 		add("r", "Review a refresh-only plan")
-		if m.view == workspaces {
+		if r.kind == workspaces {
 			if rows := m.selection(); len(rows) == 1 {
 				t := rows[0].target
 				if !t.Current && t.Workspace != "default" {
@@ -197,9 +207,11 @@ func (m *model) keyGuide() (string, []shortcut) {
 				}
 			}
 		}
-		add("Ctrl+L", "Reload workspaces")
+		if m.focus == list {
+			add("Ctrl+L", "Reload workspaces")
+			add("Esc", "Clear marks or filter, then go back")
+		}
 		add("Ctrl+R", "Rescan projects")
-		add("Esc", "Clear marks or filter, then go back")
 	}
 	add("", "Navigation")
 	if hasRow && m.focus != preview && m.view != runs {

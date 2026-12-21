@@ -107,12 +107,19 @@ func (m *model) statusBar(c canvas) {
 	switch {
 	case m.scan:
 		hint = "Rescanning…"
+	case m.focus == explorer:
+		if r, ok := m.current(true); ok {
+			hint = m.projectName(r.project.Path) + " · all workspaces"
+			if r.kind == workspaces {
+				hint = m.label(r.target)
+			}
+		}
 	case m.view == runs && m.cursor[runs] != "" && len(m.runRows()) > 0:
 		if m.timeline && c.h >= 11 {
 			hint = "Timeline · "
 		}
 		hint += "#" + m.cursor[runs]
-	case m.view == workspaces && m.focus != explorer:
+	case m.view == workspaces:
 		for _, t := range m.snap.Workspaces[m.root] {
 			if t.Current {
 				hint = "Terraform current · " + t.Workspace

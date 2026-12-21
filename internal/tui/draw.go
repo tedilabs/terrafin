@@ -253,7 +253,11 @@ func (m *model) tree(c canvas, w int) {
 	rows := m.rows(true)
 	idx := m.index(rows, true)
 	if len(rows) > 0 {
-		m.cursor["tree"] = rows[idx].id
+		if id := m.cursor["tree"]; m.focus == explorer && id != "" && id != rows[idx].id {
+			idx = -1 // Wait for a new selection after a target disappears.
+		} else {
+			m.cursor["tree"] = rows[idx].id
+		}
 	}
 	height := c.h - 4
 	if m.focus == explorer {

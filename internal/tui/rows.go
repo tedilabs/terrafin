@@ -278,6 +278,25 @@ func (m *model) index(rows []row, tree bool) int {
 	return 0
 }
 func (m *model) current(tree bool) (row, bool) {
+	// Resolve only the focused node. A workspace can disappear on reload,
+	// and falling back to the first project would widen the next action.
+	if id := m.cursor["tree"]; tree && id != "" {
+		root, ws, child := strings.Cut(id, "\x00")
+		p, ok := m.snap.Project(root)
+		if ok && !child {
+			return m.projectRow(p), true
+		}
+		if ok && m.expanded[root] {
+			for _, t := range m.snap.Workspaces[root] {
+				if t.Workspace == ws {
+					r := m.workspaceRow(p, t)
+					r.id = id
+					return r, true
+				}
+			}
+		}
+		return row{}, false
+	}
 	if !tree {
 		if id := m.pinnedLog(); id > 0 {
 			r := m.snap.Run(id)

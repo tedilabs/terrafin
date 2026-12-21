@@ -48,7 +48,9 @@ func (m *model) compare(items []reviewItem) {
 	}
 	m.dialog = p
 	m.rememberReview()
-	m.marked = nil
+	if m.focus != explorer {
+		m.marked = nil
+	}
 }
 
 // An archived plan may leave the live snapshot while another terminal

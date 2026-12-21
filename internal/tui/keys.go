@@ -25,12 +25,12 @@ type input struct {
 	caret                     caret
 }
 
-// List actions require a full command name. View names may be abbreviated.
+// Actions require a full command name. View names may be abbreviated.
 func (m *model) commands() []string {
-	if m.focus != list {
+	if m.focus == preview {
 		return nil
 	}
-	switch m.view {
+	switch m.actionView() {
 	case projects:
 		return []string{"destroy-plan", "fmt"}
 	case workspaces:
@@ -47,7 +47,7 @@ func (m *model) commands() []string {
 
 // Advise before Enter while preserving all live checks in the action handlers.
 func (m *model) commandIssue(cmd string) string {
-	if m.view == runs {
+	if m.focus == list && m.view == runs {
 		return ""
 	}
 	rows := m.selection()

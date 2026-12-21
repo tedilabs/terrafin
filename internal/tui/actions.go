@@ -55,21 +55,25 @@ func (m *model) selection() []row {
 	return nil
 }
 
+// The tree has its own cursor, independent of the list behind it. A Run's
+// retry key, for example, means refresh when a tree node has focus.
+func (m *model) actionView() string {
+	if m.focus == explorer {
+		r, _ := m.current(true)
+		return r.kind
+	}
+	return m.view
+}
+
 func (m *model) action(e *tcell.EventKey) bool {
-	if m.focus != list {
+	if m.focus == preview {
 		return false
 	}
 	k, ch := e.Key(), e.Rune()
-	if m.view == modules {
+	if m.focus == list && m.view == modules {
 		return k == tcell.KeyRune && m.moduleKey(ch)
 	}
-	if k == tcell.KeyRune && ch == 'm' && (m.view == projects || m.view == workspaces) {
-		if r, ok := m.current(false); ok {
-			m.switchToScope(modules, moduleScope{"Project", r.project.Path})
-		}
-		return true
-	}
-	if k == tcell.KeyCtrlA || k == tcell.KeyRune && ch == ' ' {
+	if m.focus == list && (k == tcell.KeyCtrlA || k == tcell.KeyRune && ch == ' ') {
 		if m.view == runs {
 			return false
 		}
@@ -90,38 +94,41 @@ func (m *model) action(e *tcell.EventKey) bool {
 		}
 		return true
 	}
-	if k != tcell.KeyRune {
-		return false
-	}
-	if ch == 'x' && m.view == stateView {
+	return k == tcell.KeyRune && m.targetAction(string(ch))
+}
+
+func (m *model) targetAction(key string) bool {
+	view := m.actionView()
+	if key == "x" && view == stateView {
 		m.notice("Use :forget to review removing one binding")
 		return true
 	}
-	if m.view == workspaces || m.view == projects {
-		switch ch {
-		case 'x':
+	if view == workspaces || view == projects {
+		switch key {
+		case "m":
+			if r, ok := m.current(m.focus == explorer); ok {
+				m.switchToScope(modules, moduleScope{"Project", r.project.Path})
+			}
+			return true
+		case "x":
 			m.notice("Use :delete-workspace on one empty workspace")
 			return true
-		case 'f':
+		case "f":
 			m.notice("Use :fmt to review formatting files in place")
 			return true
 		}
 	}
-	return m.targetAction(string(ch))
-}
-
-func (m *model) targetAction(key string) bool {
-	if m.view == runs {
+	if view == runs {
 		if r, ok := m.current(false); ok {
 			return m.runAction(r.run, key)
 		}
 		return false
 	}
-	if m.view == stateView && key == "s" {
+	if view == stateView && key == "s" {
 		m.startState(tf.Job{Target: m.state.target, Action: tf.State})
 		return true
 	}
-	if len(m.marked) > 0 && (actions[key] != "" || key == "s" || key == "m" || key == "e" || key == "forget" || key == "delete-workspace" || key == "unlock") && len(m.selection()) == 0 {
+	if m.focus == list && len(m.marked) > 0 && (actions[key] != "" || key == "s" || key == "m" || key == "e" || key == "forget" || key == "delete-workspace" || key == "unlock") && len(m.selection()) == 0 {
 		m.notice("Selection changed · Esc to clear and select again")
 		return true
 	}
@@ -132,7 +139,7 @@ func (m *model) targetAction(key string) bool {
 	if !ok {
 		return false
 	}
-	if m.view == stateView {
+	if view == stateView {
 		m.notice("Whole-project or workspace action · return to Workspaces first")
 		return true
 	}
@@ -319,7 +326,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		return
 	}
 	proceed := func(string) {
-		if all && len(jobs) > 0 {
+		if all && m.focus != explorer {
 			m.root = jobs[0].Target.Root
 			m.cursor[projects] = m.root
 			m.cursor["tree"] = m.root
@@ -341,7 +348,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 			}
 		})
 	}
-	if len(jobs) == 1 && len(m.marked) == 0 && !all && !candidate && len(jobs[0].Addresses) == 0 && action == tf.Plan {
+	if len(jobs) == 1 && (m.focus == explorer || len(m.marked) == 0) && !all && !candidate && len(jobs[0].Addresses) == 0 && action == tf.Plan {
 		proceed("")
 		return
 	}
@@ -350,6 +357,11 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		scope = "All " + countLabel(len(jobs), "workspace")
 		if len(jobs) == 1 {
 			scope = "Only workspace"
+		}
+		if m.focus == explorer && m.view == workspaces && m.filter != "" && m.root == lastRoot {
+			if hidden := len(jobs) - len(m.rows(false)); hidden > 0 {
+				scope += fmt.Sprintf(" · %d hidden by filter", hidden)
+			}
 		}
 	}
 	if skipped > 0 {
@@ -462,7 +474,7 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 		}
 		// A read in State refreshes the open table in place. Switching to Runs
 		// would discard the filter and marks before the response arrives.
-		if done != nil && m.view == stateView && len(req.Batch.Jobs) == 1 && req.Batch.Jobs[0].Action == tf.State {
+		if done != nil && m.focus != explorer && m.view == stateView && len(req.Batch.Jobs) == 1 && req.Batch.Jobs[0].Action == tf.State {
 			done(out.IDs)
 			m.refresh()
 			return

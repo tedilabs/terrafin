@@ -163,16 +163,17 @@ func TestPanelNavigationPreservesTheActionTarget(t *testing.T) {
 	}
 }
 
-func TestExplorerCannotDispatchListActions(t *testing.T) {
+func TestExplorerCannotDispatchRunOrResourceActions(t *testing.T) {
 	for _, view := range []string{runs, projects, workspaces, stateView} {
 		m := parallelSample()
 		m.view = view
 		typeText(m, "1")
 		m.cursor["tree"] = m.root + "\x00dev"
 		m.send = func(r d.Request, _ func(d.Response, error)) { t.Fatalf("%s explorer sent %s", view, r.Op) }
-		for _, key := range []string{"p", "d", "x", "a", "m", "i", "v", "u", "f", "r", "s", "e"} {
+		press(m, tcell.KeyCtrlA)
+		for _, key := range []string{" ", "c", "!", "x", "f", "t", "e"} {
 			typeText(m, key)
-			if m.focus != explorer || m.dialog != nil || m.view != view {
+			if m.focus != explorer || m.dialog != nil || m.view != view || m.picker != nil || len(m.marked) != 0 {
 				t.Fatalf("%s explorer dispatched %q", view, key)
 			}
 		}

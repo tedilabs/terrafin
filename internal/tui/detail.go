@@ -70,7 +70,7 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 			case list:
 				lines = append(lines, "", enter, "p      Check the scope and plan all workspaces")
 			case explorer:
-				lines = append(lines, "", enter, "2      Restore previous list focus")
+				lines = append(lines, "", enter, "p      Plan all workspaces", "a      Review plans before applying")
 			case preview:
 				lines = append(lines, "", "Esc    Return to the list")
 			}
@@ -358,6 +358,27 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		keys("Esc", "Clear filter", "/", "Edit filter")
 		return
 	}
+	if m.focus == explorer {
+		node, ok := m.current(true)
+		if !ok {
+			keys("↑↓", "Select target", "Esc", "List")
+			return
+		}
+		if node.project.Problem != "" {
+			keys("Ctrl+R", "Rescan", "Esc", "List")
+			return
+		}
+		plan, review := "Plan", "Review"
+		if node.kind == projects {
+			plan, review = "Plan all", "Review all"
+		}
+		pairs := []string{"p", plan, "a", review, "Enter", "Browse", "Esc", "List"}
+		if node.kind == workspaces {
+			pairs = append(pairs, "s", "State")
+		}
+		keys(append(pairs, "d", "Destroy", "r", "Refresh", "m", "Modules", "←→", "Expand")...)
+		return
+	}
 	if changed {
 		keys("Esc", "Clear changed selection", "Ctrl+A", "Select visible again")
 		return
@@ -373,10 +394,6 @@ func (m *model) footer(c canvas, r row, changed bool) {
 		}
 	}
 	action := "Open"
-	if m.focus == explorer {
-		keys("Enter", "Browse", "←→", "Expand", "Esc", "List")
-		return
-	}
 	if m.view == runs {
 		pairs := []string{"t", "Timeline", "3", "Log"}
 		if m.timeline {

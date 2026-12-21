@@ -1,6 +1,6 @@
 # ADR 0011 · Keep navigation independent of Terraform actions
 
-2026-12-21 · Accepted · [Index](README.md)
+2026-12-21 · Partly superseded by [ADR 0015](0015-explorer-actions.md) · [Index](README.md)
 
 ## Context
 
