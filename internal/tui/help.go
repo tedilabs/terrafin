@@ -57,6 +57,9 @@ func (m *model) defaultGuide() (string, []shortcut) {
 	if m.runGraph != nil || m.graph != nil {
 		return m.graphGuide()
 	}
+	if m.dialog != nil && m.dialog.review != nil {
+		return "Review", m.reviewGuide(m.dialog.review)
+	}
 	title := titles[m.view]
 	var g shortcuts
 	r, hasRow := m.current(m.focus == explorer)
@@ -221,7 +224,38 @@ func (m *model) dependencyGuide(g *shortcuts, hasRow bool) {
 	g.sortKeys(m.view)
 }
 
+func (m *model) reviewGuide(c *comparison) shortcuts {
+	item := &c.items[c.cursor]
+	g := shortcuts{
+		{"Enter", "Inspect the saved plan"},
+		{"Space", "Include or exclude an inspected plan"},
+		{"Tab", "Review the selection before applying"},
+		{"[ ]", "Previous or next pending plan"},
+		{"↑ ↓  k j", "Move between workspaces"},
+	}
+	if m.ready(item) && canPickPlan(m.snap.Run(item.id)) {
+		g.add("b", "Choose targets from this plan")
+	}
+	if m.reviewGraphRun() != nil {
+		g.add("Ctrl+G", "Open the dependency graph")
+	}
+	if m.pendingRetry(item.id) != nil {
+		g.add(">", "Inspect the latest retry")
+	}
+	g.add("Esc", "Close and keep pending plans")
+	return g
+}
+
 func (m *model) runGuide(g *shortcuts, r row) {
+	if m.timeline {
+		g.add("t", "Show run table")
+		if r.run != nil {
+			g.add("[ ]", "Previous or next matching group")
+		}
+		g.add("*", "All ↔ one group")
+	} else {
+		g.add("t", "Compare parallel runs on a timeline")
+	}
 	if m.snap.Catalog.Root == "" && m.snap.Total == 0 {
 		g.add("q", "Run terrafin -a to scan a repository")
 	}
@@ -230,16 +264,18 @@ func (m *model) runGuide(g *shortcuts, r row) {
 		g.add("<", "Parent plan or run")
 		g.add(">", "Latest retry/apply")
 		if r.run.Open() {
-			g.add("Enter", "Inspect one plan or open its log")
-			g.add("a", "Compare the original plan group")
 			if canPickPlan(r.run) {
-				g.add("b", "Choose targets from this plan’s changes")
-			}
-			g.add("c", "Cancel one run or discard one review")
-			if r.run.Job.Action.EditsInstance() {
-				g.add("r", "Reload state after a failed or canceled edit")
+				g.add("Enter", "Inspect one plan")
+				g.add("b", "Pick plan targets")
 			} else {
-				g.add("r", "Retry a failed or canceled run")
+				g.add("Enter", "Inspect one plan or open its log")
+			}
+			g.add("a", "Compare plan group")
+			g.add("c", "Cancel or discard")
+			if r.run.Job.Action.EditsInstance() {
+				g.add("r", "Reload state")
+			} else {
+				g.add("r", "Retry run")
 			}
 		}
 	}
@@ -254,12 +290,6 @@ func (m *model) runGuide(g *shortcuts, r row) {
 	g.add("x", "Toggle plan, apply and destroy, then Enter")
 	g.add("0", "Reset quick filters and keep text and sort")
 	if r.run == nil {
-		if m.timeline {
-			g.add("t", "Return to the run table")
-			g.add("*", "Switch between one group and all groups")
-		} else {
-			g.add("t", "Switch to the timeline")
-		}
 		g.add("/", "Search within these quick filters")
 		if m.filter != "" {
 			g.add("Esc", "Clear the list filter")
@@ -269,13 +299,6 @@ func (m *model) runGuide(g *shortcuts, r row) {
 	g.add("/", "Filter by target, action, status, #3 or G1")
 	g.add("", "Run list")
 	g.add("v", "Open the resource graph for a plan or apply")
-	if m.timeline {
-		g.add("t", "Return to the run table")
-		g.add("[ ]", "Previous or next matching group")
-		g.add("*", "Switch between one group and all groups")
-	} else {
-		g.add("t", "Compare parallel runs on a timeline")
-	}
 	g.add("3", "Open the selected log")
 	g.add(":parallel N", "Confirm a new limit for all terminals")
 	g.add("Ctrl+L", "Open this run’s project and reload workspaces")

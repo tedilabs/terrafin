@@ -227,15 +227,12 @@ func (m *model) runFooter(c canvas, r row) {
 		c.footerKeys(append(hints, "t", mode, "w", "Time", "x", "Action", "/", "Filter", ":", "Views")...)
 		return
 	}
-	pairs := []string{"t", "Timeline", "3", "Log"}
-	if m.timeline {
-		scope := "All groups"
-		if m.runGroup == 0 {
-			scope = "Group"
-		}
-		pairs = []string{"t", "Table", "[]", "Group", "*", scope, "3", "Log"}
-		if c.h < 8 {
-			pairs = []string{"3", "Log", "t", "Exit chart"}
+	pairs := []string{"3", "Log"}
+	if r.run.Status != core.Pending || !r.run.Open() {
+		if m.timeline && c.h < 8 {
+			pairs = append(pairs, "t", "Exit chart")
+		} else {
+			pairs = append(m.runViewKeys(c.w), pairs...)
 		}
 	}
 	if _, ok := m.nextFailure(); ok {
@@ -310,11 +307,26 @@ func (m *model) openRunHints(r row, w int, pairs []string) []string {
 	return pairs
 }
 
+func (m *model) runViewKeys(w int) []string {
+	if !m.timeline {
+		return []string{"t", "Timeline"}
+	}
+	scope := "All groups"
+	if m.runGroup == 0 {
+		scope = "Group"
+	} else if w < 88 {
+		scope = "All"
+	}
+	return []string{"t", "Table", "[]", "Group", "*", scope}
+}
+
 func (m *model) reviewHints(r row, w int, pairs []string) []string {
 	review := "Review"
 	if !r.run.Job.Action.IsState() {
 		pairs = append([]string{"Ctrl+G", "Graph"}, pairs...)
-		review = fmt.Sprintf("Review G%d", r.run.Group)
+		if w >= 60 {
+			review = fmt.Sprintf("Review G%d", r.run.Group)
+		}
 		if w >= 72 && (!m.timeline || w >= 88) {
 			pending := 0
 			for i := range m.snap.Runs {
@@ -327,13 +339,24 @@ func (m *model) reviewHints(r row, w int, pairs []string) []string {
 			}
 		}
 	}
-	hints := []string{"Enter", "Inspect"}
-	if w >= 68 {
-		hints = append(hints, "a", review)
-	}
-	if canPickPlan(r.run) {
-		hints = append(hints, "b", "Targets")
-	}
+	hints := []string{"Enter", "Inspect", "a", review}
+	hints = append(hints, m.runViewKeys(w)...)
 	hints = append(hints, "c", "Discard #"+r.id)
 	return append(hints, pairs...)
+}
+
+func (m *model) runTitleKeys(c canvas, run *core.Run, room int) {
+	hint := ""
+	if canPickPlan(run) && run.Expires.After(m.now) {
+		hint = " " + c.bindings.Label("b") + " Targets "
+	}
+	if run.HasRunGraph() {
+		graph := " " + c.bindings.Label("v") + " Run graph "
+		if width(hint+graph) <= room {
+			hint += graph
+		}
+	}
+	if n := width(hint); n > 0 && n <= room {
+		c.put(c.w-n-2, 1, n, hint, sky.Bold(true))
+	}
 }

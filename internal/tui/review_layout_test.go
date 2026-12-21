@@ -292,3 +292,61 @@ func TestSharedPlanWithdrawsStalePromptsAndKeepsKnownOutcomes(t *testing.T) {
 		})
 	}
 }
+
+func TestPendingNavigationRemainsVisible(t *testing.T) {
+	for _, custom := range []bool{false, true} {
+		m := sample()
+		m.view, m.cursor[runs] = runs, "2"
+		addPlans(m, tf.Plan, 4)
+		apply, timeline, targets, graph := "a", "t", "b", "Ctrl+G"
+		if custom {
+			m.keybindings = customBindings(t)
+			apply, timeline, targets, graph = "y", "z", "F5", "F6"
+		}
+		check := func(w int, want ...string) {
+			t.Helper()
+			frame := render(t, m, w, w/5+4)
+			for _, label := range want {
+				if !strings.Contains(frame, label) {
+					t.Fatalf("missing %q at %d columns\n%s", label, w, frame)
+				}
+			}
+		}
+		for _, w := range []int{60, 80, 124} {
+			check(w, apply+" Review", timeline+" Timeline", targets+" Targets", "? Help")
+		}
+		typeText(m, timeline)
+		for _, w := range []int{60, 80, 124} {
+			check(w, apply+" Review", timeline+" Table", "[] Group", "* All")
+		}
+		typeText(m, "?")
+		check(60, "matching group", "one group", "run table")
+		press(m, tcell.KeyEsc)
+		typeText(m, apply)
+		p := m.dialog
+		item := &p.review.items[p.review.cursor]
+		item.seen, item.included = true, true
+		for _, w := range []int{60, 80, 124} {
+			check(w, "[ ] Pending", "Space Exclude", "Tab Review", "? Help")
+		}
+		check(80, targets+" Targets")
+		typeText(m, "?")
+		check(60, "Keys  /  Review", "pending plan", "Space", "Tab", targets, graph)
+		typeText(m, " ]")
+		press(m, tcell.KeyEnter)
+		press(m, tcell.KeyTab)
+		if !m.help || m.dialog != p || !item.included || p.focused || p.review.cursor != 1 {
+			t.Fatal("help sent input through to review")
+		}
+		press(m, tcell.KeyEsc)
+		typeText(m, "]")
+		if m.help || p.review.cursor != 2 || !item.included {
+			t.Fatal("lost the checked plan or its neighbor")
+		}
+		press(m, tcell.KeyTab)
+		typeText(m, "?")
+		if m.help || !p.focused {
+			t.Fatal("approval must stay separate from help")
+		}
+	}
+}

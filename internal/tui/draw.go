@@ -215,11 +215,8 @@ func (m *model) draw(s tcell.Screen) {
 			}
 		}
 		c.pane(split, 1, c.w-split, mid, title, m.focus == list)
-		if m.focus == list && current.run != nil && current.run.HasRunGraph() && m.view == runs {
-			hint := " " + c.bindings.Label("v") + " Run graph "
-			if width(title)+width(hint)+7 <= c.w-split {
-				c.put(c.w-width(hint)-2, 1, width(hint), hint, sky.Bold(true))
-			}
+		if m.focus == list && current.run != nil && m.view == runs {
+			m.runTitleKeys(c, current.run, c.w-split-width(title)-7)
 		}
 		if timeline && n > 0 && mid >= 6 {
 			m.drawTimeline(c, mid, rows.runs, idx, project, action)

@@ -57,7 +57,7 @@ func TestEmptyTimelineHasAnExitHint(t *testing.T) {
 		t.Fatal("empty timeline hides its return shortcut")
 	}
 	typeText(m, "?")
-	if !strings.Contains(render(t, m, 80, 24), "Return to the run table") {
+	if !strings.Contains(render(t, m, 80, 24), "Show run table") {
 		t.Fatal("missing exit from the empty timeline in help")
 	}
 }
@@ -86,6 +86,8 @@ func TestGuideMapsEachSortKeyToItsColumn(t *testing.T) {
 	runKeys := map[string]string{"I": "Run ID", "G": "Group", "T": "Target", "A": "Action", "S": "Status"}
 	check(m, runKeys)
 	typeText(m, "t")
+	check(m, runKeys)
+	m.cursor[runs] = "1"
 	check(m, runKeys)
 	typeText(m, "/not-found")
 	press(m, tcell.KeyEnter)
