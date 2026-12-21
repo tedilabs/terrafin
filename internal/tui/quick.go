@@ -36,7 +36,7 @@ func (m *model) emptyRuns() (string, []string) {
 		return "No open runs · 6 Archived", []string{"6", "Archived", "4", "All"}
 	case m.filter != "":
 		if m.quick != openRuns || f != (core.RunFilter{}) {
-			return "No matches · text and filters", []string{"Esc", "Clear text", "0", "Reset filters"}
+			return "No matches · 0 Reset filters", []string{"Esc", "Clear text", "0", "Reset"}
 		}
 		return "No matches · Esc clears the filter", []string{"Esc", "Clear filter"}
 	case m.timeline && m.runGroup != 0:
@@ -57,7 +57,7 @@ func (m *model) emptyRuns() (string, []string) {
 	case m.quick == archivedRuns:
 		return "No archived runs · 4 ALL", []string{"4", "All"}
 	case m.snap.Catalog.Root == "":
-		return m.resumeHint(), []string{"q", "Detach", "?", "Keys"}
+		return m.resumeHint(), []string{"q", "Detach"}
 	case len(m.snap.Catalog.Projects) == 0:
 		return "No projects · Ctrl+R to rescan", []string{"Ctrl+R", "Rescan"}
 	default:

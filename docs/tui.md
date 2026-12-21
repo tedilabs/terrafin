@@ -9,7 +9,9 @@ name. Press `:` to see commands. The bottom bar starts with the view name
 and the discovery directory. Runs shows `All projects`, or `Global` on a small
 screen. The counters on the right cover all terminals, even when a filter narrows
 the list. The parallel limit applies to that same queue.
-The row above it contains shortcuts, prompts and notices.
+The row above it shows the current actions on the left and `? Help` on
+the right. Prompts and long notices can use the full row. Each pane has
+its own border with an empty row or column between adjacent panes.
 
 ## Navigate
 

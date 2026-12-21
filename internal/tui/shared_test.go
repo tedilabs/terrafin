@@ -72,7 +72,7 @@ func TestPowerlineAndQuickFilter(t *testing.T) {
 						t.Fatalf("missing %q at %d in %q", label, w, quick)
 					}
 				}
-				if w >= 110 && !strings.Contains(quick, "Quick Filter") || w >= 80 && !strings.Contains(header, "/ Find") {
+				if w >= 110 && !strings.Contains(quick, "Quick Filter") || strings.Contains(header, "/ Find") {
 					t.Fatal(header, quick)
 				}
 			}
@@ -81,6 +81,9 @@ func TestPowerlineAndQuickFilter(t *testing.T) {
 		for _, key := range []string{":parallel 5", "/archived", "?", "3"} {
 			typeText(m, key)
 			v := strings.Split(render(t, m, 80, 24), "\n")
+			if strings.Contains(v[22], "? Help") != (key == "3") {
+				t.Fatalf("wrong Help availability after %q: %s", key, v[22])
+			}
 			if !strings.Contains(v[23], "RUNS") || !strings.Contains(v[23], "1 check") || !strings.Contains(v[23], "8 runs") {
 				t.Fatal(v[23])
 			}

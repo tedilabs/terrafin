@@ -82,7 +82,7 @@ func TestNavigationAndScopeStayVisible(t *testing.T) {
 		m.snap.Workspaces[m.root][2].Current = true
 		m.cursor[workspaces] = "default"
 		view := render(t, m, w, 24)
-		for _, text := range []string{"infra", "WORKSPACES", "Space Select", "? Keys", "q Detach", "prod *"} {
+		for _, text := range []string{"infra", "WORKSPACES", "Space Select", "? Help", "prod *"} {
 			if !strings.Contains(view, text) {
 				t.Fatalf("missing %q at %d\n%s", text, w, view)
 			}
@@ -105,16 +105,20 @@ func TestNavigationAndScopeStayVisible(t *testing.T) {
 	}
 }
 
-func TestNavigationDoesNotClipKeys(t *testing.T) {
-	for _, w := range []int{64, 75, 76, 80, 81, 85, 86, 90, 91, 100, 110, 124} {
-		header := strings.Split(render(t, sample(), w, 24), "\n")[0]
-		for _, name := range views {
-			if strings.Contains(header, ":"+name) {
-				t.Fatalf("view command still in header at %d: %s", w, header)
+func TestHelpStaysAboveTheStatusBar(t *testing.T) {
+	for _, size := range [][2]int{{38, 9}, {64, 16}, {80, 24}, {110, 30}, {124, 34}} {
+		w, h := size[0], size[1]
+		for _, tc := range []struct{ view, keys string }{
+			{projects, ""}, {workspaces, "1"}, {workspaces, "3"}, {runs, ""}, {runs, "t"}, {runs, "3"},
+		} {
+			m := parallelSample()
+			m.view = tc.view
+			typeText(m, tc.keys)
+			view := render(t, m, w, h)
+			rows := strings.Split(view, "\n")
+			if strings.TrimSpace(rows[0]) != "terrafin  dev-0123456" || !strings.HasSuffix(rows[h-2], "? Help ") || strings.Count(view, "? Help") != 1 {
+				t.Fatalf("%dx%d on %+v\n%s", w, h, tc, view)
 			}
-		}
-		if !strings.Contains(header, "q Detach") || strings.Contains(header, "…") || w >= 110 && !strings.Contains(header, "1 Explorer") {
-			t.Fatal(header)
 		}
 	}
 }
@@ -265,7 +269,7 @@ func TestExplorerFollowsTheFocusedTarget(t *testing.T) {
 	m.snap.Catalog.Projects[0].Preview = []string{"default", "dev", "prod", "stage", "blue", "green", "test-west", "test-east", "stage-eu"}
 	delete(m.snap.Workspaces, m.root)
 	v := render(t, m, 118, 28)
-	if strings.Contains(v, "1 Explorer ─") || !strings.Contains(v, "1 Explorer") {
+	if strings.Contains(v, "1 Explorer ─") || !strings.Contains(v, "2 Projects") {
 		t.Fatal("duplicate project lists")
 	}
 	typeText(m, "1")

@@ -55,14 +55,14 @@ func (m *model) draw(s tcell.Screen) {
 	compact := c.w < 100 || timeline || m.view == modules || m.view == projects || m.view == workspaces && len(m.snap.Catalog.Projects) == 1
 	drawer := m.focus == explorer && compact
 	tree := len(m.snap.Catalog.Projects) > 0
-	split := 0
+	treeWidth := 0
 	if tree && !compact {
-		split = min(34, max(25, c.w*23/100))
+		treeWidth = min(34, max(25, c.w*23/100))
 	}
 	if drawer {
-		split = c.w - 1
+		treeWidth = c.w
 		if c.w >= 76 {
-			split = min(40, c.w*2/5)
+			treeWidth = min(40, c.w*2/5)
 		}
 	}
 	mid := c.h - 2
@@ -72,15 +72,16 @@ func (m *model) draw(s tcell.Screen) {
 			mid = 4 + (c.h-6)/4
 		}
 	}
-	if split > 0 {
-		c.pane(0, 1, split+1, c.h-2, "1 Explorer", m.focus == explorer)
-		m.tree(c, split)
+	// Keep a blank cell between complete pane borders in both directions.
+	split := 0
+	if treeWidth > 0 {
+		c.pane(0, 1, treeWidth, c.h-2, "1 Explorer", m.focus == explorer)
+		m.tree(c, treeWidth-1)
+		split = treeWidth + 1
 	}
-	if drawer && split < c.w-1 {
+	if drawer && split < c.w {
 		r, _ := m.current(true)
 		m.details(c, split, 1, c.w-split, c.h-2, r, nil)
-		c.put(split, 1, 1, "┬", teal)
-		c.put(split, c.h-2, 1, "┴", border)
 	}
 	var current row
 	changed := false
@@ -195,10 +196,7 @@ func (m *model) draw(s tcell.Screen) {
 				}
 			}
 		}
-		st := c.pane(split, 1, c.w-split, mid, title, m.focus == list)
-		if split > 0 {
-			c.put(split, 1, 1, "┬", st)
-		}
+		c.pane(split, 1, c.w-split, mid, title, m.focus == list)
 		if timeline && len(rows) > 0 && mid >= 6 {
 			m.drawTimeline(c, mid, rows, idx)
 		} else {
@@ -209,10 +207,8 @@ func (m *model) draw(s tcell.Screen) {
 			if m.focus == explorer {
 				r, _ = m.current(true)
 			}
-			m.details(c, split, mid, c.w-split, c.h-1-mid, r, selected)
-		}
-		if split > 0 {
-			c.put(split, c.h-2, 1, "┴", border)
+			top := mid + 2
+			m.details(c, split, top, c.w-split, c.h-1-top, r, selected)
 		}
 	}
 	m.footer(c, current, changed)
