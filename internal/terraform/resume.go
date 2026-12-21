@@ -55,6 +55,17 @@ func (p *PlanRecord) Restore(dir string, job Job, counts Counts, expires time.Ti
 // Reopen uses the inspecting terminal, never the daemon's environment. Build
 // a fresh immutable review so a simultaneous discard cannot grant approval.
 func (r Runner) Reopen(ctx context.Context, saved *Review, p *PlanRecord) (*Review, error) {
+	v, err := r.checkedPlan(ctx, saved, p)
+	if err != nil {
+		return nil, err
+	}
+	if err = r.renderPlan(ctx, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+func (r Runner) checkedPlan(ctx context.Context, saved *Review, p *PlanRecord) (*Review, error) {
 	t := saved.Job.Target
 	conf, err := project.Inspect(t.Root)
 	if err != nil {
@@ -93,9 +104,6 @@ func (r Runner) Reopen(ctx context.Context, saved *Review, p *PlanRecord) (*Revi
 		return nil, fmt.Errorf("%w (Terraform version changed)", ErrPlanInvalid)
 	}
 	if err = r.verify(ctx, v); err != nil {
-		return nil, err
-	}
-	if err = r.renderPlan(ctx, v); err != nil {
 		return nil, err
 	}
 	return v, nil
