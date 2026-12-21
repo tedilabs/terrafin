@@ -14,6 +14,7 @@ import (
 	"github.com/tedilabs/terrafin/internal/config"
 	"github.com/tedilabs/terrafin/internal/core"
 	"github.com/tedilabs/terrafin/internal/project"
+	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
 const protocol = 2
@@ -31,6 +32,8 @@ const (
 	Modules          Operation = "modules"
 	Providers        Operation = "providers"
 	ModuleWorkspaces Operation = "module-workspaces"
+	Graph            Operation = "graph"
+	StopGraph        Operation = "stop-graph"
 	Submit           Operation = "submit"
 	Inspect          Operation = "inspect"
 	Approve          Operation = "approve"
@@ -41,6 +44,8 @@ const (
 
 type Request struct {
 	Op             Operation
+	Graph          core.GraphQuery
+	GraphID        uint64
 	Root, Warning  string
 	All            bool
 	Nested         bool
@@ -58,6 +63,7 @@ type Request struct {
 }
 
 type Response struct {
+	Graph     tf.Graph
 	Snapshot  core.Snapshot
 	Blocked   *core.Blocked
 	Events    []core.Event
@@ -94,6 +100,8 @@ type Greeting struct {
 
 type handler struct {
 	mu           sync.Mutex
+	graphID      uint64
+	stopGraph    context.CancelFunc
 	build        Build
 	exitWhenIdle *atomic.Bool
 	core         *core.Core
@@ -155,6 +163,27 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 		}
 	case ModuleWorkspaces:
 		out.Names, err = a.ModuleWorkspaces(h.ctx, r.Root)
+	case Graph, StopGraph:
+		// RPC requests can arrive out of order. A late cancel must never
+		// interrupt another selection, terminal or Terraform run.
+		h.mu.Lock()
+		if r.GraphID < h.graphID || r.GraphID == h.graphID && r.Op == Graph {
+			h.mu.Unlock()
+			return context.Canceled
+		}
+		h.graphID = r.GraphID
+		if h.stopGraph != nil {
+			h.stopGraph()
+		}
+		if r.Op == StopGraph {
+			h.mu.Unlock()
+			return nil
+		}
+		ctx, stop := context.WithCancel(h.ctx)
+		h.stopGraph = stop
+		h.mu.Unlock()
+		defer stop()
+		out.Graph, err = a.Graph(ctx, r.Graph)
 	case Submit:
 		out.IDs, err = a.Submit(h.ctx, r.Batch)
 	case Inspect:
