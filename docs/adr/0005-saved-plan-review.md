@@ -2,43 +2,34 @@
 
 2026-12-19 · Accepted · [Index](README.md)
 
-> [ADR 0008](0008-shared-runs.md) replaces the controller requirement with inspection by the approving connection.
+A group can contain both routine updates and destructive changes. Blanket
+approval hides those differences. Replanning during apply could also change
+the reviewed effects. Bind each approval to the exact saved file and target.
 
-## Context
+1. Keep changed plans for one hour in their [private directories](0002-isolated-workspaces.md).
+   Clean plans need no approval. Count forgotten bindings separately from
+   destroyed objects. A plan with no resource actions can still change state.
+2. Start [comparison](../tui.md#compare-and-apply) with nothing included.
+   Require the approving connection to inspect the same run revision.
+   Require a typed challenge for each destroy plan and any plan that
+   deletes objects or forgets bindings.
+3. Check the entire selection against the current source, environment,
+   hosted credentials and saved files. Recheck review identity and expiry
+   under the scheduler lock. Consume the reviews and enqueue their linked
+   applies in one transaction. A stale member rejects the whole request.
+4. Before each apply, check the target, inputs, CLI version, deadline and
+   file digest again. A write invalidates competing reviews for that state.
+   Terraform can still reject a stale plan. Each apply has its own outcome
+   and the group has no automatic rollback.
 
-A project can have four valid plans, each with a different risk. An operator
-may want to apply two now and leave the rest for another terminal. A change
-to an output can yield zero resource counts. A [removed block](https://developer.hashicorp.com/terraform/language/block/removed)
-can drop a binding while keeping the remote object alive. A count of zero
-deletions alone cannot establish that a plan is safe.
+## Recovery after restart
 
-## Decision
+Record the plan digest, CLI version and a combined digest binding the job,
+counts, deadline, file, version, environment and hosted credential fingerprint.
+Keep rendered plans and raw credentials out of the journal.
 
-1. Give each workspace a distinct plan run. Read Terraform's
-   [machine-readable UI](https://developer.hashicorp.com/terraform/internals/machine-readable-ui)
-   and detailed exit status. Reject incomplete, malformed or incompatible
-   plan output. Count `remove` events separately as `forget`.
-2. Keep changed plans for up to one hour in private working directories.
-   Present `terraform show` for the exact saved file. Clean runs have
-   nothing to approve. Start each comparison with no plans included.
-3. Require inspection by the approving connection before inclusion.
-   Require a typed confirmation for each destroy plan or any plan with
-   deletions or forgotten bindings. Show a final list of just the included
-   plans, with the full state locations and combined counts.
-4. Validate the whole approval request before queueing. Link each new
-   apply to its parent plan. Consume the review once. Check expiry again
-   when the job starts, along with target identity, source, environment,
-   Terraform version and saved plan digest. A write invalidates competing
-   reviews and cached state for the same target across terminals.
-5. Keep binding edits, empty workspace deletion and [manual unlock](0004-remote-unlock.md)
-   separate from plan groups. Each requires an individual preview. A state
-   mutation preview lasts ten minutes, or one minute for unlock.
-
-## Alternatives and consequences
-
-Applying a project with one blanket approval obscures which workspaces the
-operator inspected. Replanning inside apply could change the reviewed
-effects. Per-plan checks add an inspection step for every target and occupy
-disk while waiting. The benefit is a durable link from each write to the
-exact attempt that authorized it. No rollback spans the group. After a
-failure, reconcile the affected workspace and prepare a new review.
+Restore only intact, unconsumed plans within their original deadline. On
+first inspection, revalidate the checkout, inputs, credentials, CLI and
+target before rendering the same file again. This costs an extra read
+but lets a [daemon restart](0008-shared-runs.md) preserve plans without
+transferring inspection rights. In-memory state previews expire on restart.
