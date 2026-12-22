@@ -280,10 +280,13 @@ func laneLabels(rows []row, n int, shared bool) func(row) string {
 	return func(r row) string {
 		label := labels[r.run.ID]
 		ws := r.target.Workspace
-		if prefix := common[label]; prefix != "" && prefix != ws {
+		if prefix := common[label]; prefix != ws {
 			project := ""
 			if !shared {
 				project = label[:strings.LastIndexByte(label, '/')+1]
+			}
+			if prefix == "" { // The first words differ, e.g. prod and production.
+				return project + clip(ws, n-width(project))
 			}
 			return project + "…" + clip(ws[len(prefix):], n-width(project)-1)
 		}

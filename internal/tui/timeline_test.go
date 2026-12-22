@@ -618,6 +618,20 @@ func TestTimelineIdentifiesConcurrentGroupsAndWorkspacePrefixes(t *testing.T) {
 	}
 }
 
+func TestNarrowTimelineDistinguishesSimilarFirstWords(t *testing.T) {
+	m := parallelSample()
+	for i, name := range []string{"prod", "prodcanary", "production"} {
+		m.snap.Runs[i].Job.Target.Workspace = name + "-private-network-ap-northeast-2-blue"
+	}
+	typeText(m, "t")
+	v := strings.Join(strings.Fields(render(t, m, 56, 16)), " ")
+	for _, want := range []string{"#1 prod-", "#2 prodcanary", "#3 production"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("missing %s in %s", want, v)
+		}
+	}
+}
+
 func TestTimelineKeepsOpenGroupOutcomesWhenActiveRunsFinish(t *testing.T) {
 	m := parallelSample()
 	for i := range m.snap.Runs {
