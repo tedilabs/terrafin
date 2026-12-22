@@ -27,9 +27,10 @@ jobs:
     name: Lint (yamllint)
     uses: tedilabs/github-actions/.github/workflows/yaml.yamllint.yaml@main
 
+    permissions:
+      contents: read
+
     with:
       yamllint_version: latest
       yamllint_config_file: .yamllint.yaml
       yamllint_target_dir: ./
-    secrets:
-      token: ${{ secrets.GITHUB_TOKEN }}
