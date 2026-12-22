@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/config"
 	"github.com/tedilabs/terrafin/internal/core"
 	d "github.com/tedilabs/terrafin/internal/daemon"
 	"github.com/tedilabs/terrafin/internal/project"
@@ -14,14 +15,14 @@ import (
 )
 
 func sample() *model {
-	m := newModel("dev-0123456", false)
+	m := newModel("dev-0123456", config.Options{Settings: config.Defaults()})
 	m.boot = false
 	m.w, m.h = 124, 34
 	m.root = "/infra/network"
 	m.expanded[m.root] = true
 	m.view = workspaces
 	s := &m.snap
-	s.Settings.MaxParallel = 10
+	s.Settings = config.Defaults()
 
 	s.Catalog = project.Catalog{Root: "/infra", Projects: []project.Project{{Path: m.root, Name: "network", Kind: "local"}, {Path: "/infra/서울", Name: "서울", Kind: "s3"}}}
 	s.Workspaces = map[string][]tf.Target{}

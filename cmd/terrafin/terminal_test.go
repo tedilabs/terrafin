@@ -149,7 +149,7 @@ module "worker" {
 		wait(func() bool { _, err := tmux("has-session", "-t", "ui"); return err != nil }, func() string { return "UI did not detach" })
 	}
 
-	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, bin, "-a")
+	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, bin, "-a", "--max-parallel=10")
 	show("", "gateway")
 	out, err := command(bin, "--version").Output()
 	if err != nil {
@@ -158,6 +158,10 @@ module "worker" {
 	show("", "terrafin  "+strings.TrimPrefix(strings.TrimSpace(string(out)), "terrafin "))
 	show("", "PROJECTS ▶ harbor ▶")
 	show("", "? Help")
+	show(": co Tab", "› :config")
+	show("Enter", "Source  CLI_OPT")
+	show("", "TERRAFIN_MAX_PARALLEL")
+	show("Escape", "2 Projects")
 	show(":", "Tab Complete")
 	show("m o Tab", "› :modules")
 	show("Enter", "Modules · 2")
@@ -273,6 +277,12 @@ module "worker" {
 	show("", "apply #2")
 	show("", "[5 OPEN]")
 	show("", ":parallel 2")
+	show(":config Enter", "Source  RUNTIME")
+	show("", "This terminal requested 10 (DEFAULT)")
+	show("/ keybindings.plan Enter", "Effective  Ctrl+P")
+	show("", "Source  CONFIG_FILE")
+	show("Escape", "log-retention-days")
+	show("Escape", "[5 OPEN]")
 	show("v", "Run graph")
 	show("", "done")
 	show("Enter", "Resource · Esc back")

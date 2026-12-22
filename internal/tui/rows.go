@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tedilabs/terrafin/internal/config"
 	"github.com/tedilabs/terrafin/internal/core"
 	"github.com/tedilabs/terrafin/internal/project"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
@@ -20,6 +21,7 @@ type row struct {
 	run                    *core.Run
 	resourceIndex          int
 	dependency             *dependencyGroup
+	setting                *config.Entry
 	inventory              core.InventoryStatus
 }
 
@@ -186,6 +188,8 @@ func (m *model) rows(tree bool) []row {
 		}
 	case modules, providers:
 		return m.dependencyRows()
+	case configView:
+		return m.configRows()
 	}
 	if m.filter != "" {
 		query := strings.ToLower(m.filter)

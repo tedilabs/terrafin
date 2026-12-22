@@ -8,7 +8,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-var titles = map[string]string{projects: "Projects", modules: "Modules", providers: "Providers", workspaces: "Workspaces", runs: "Runs", stateView: "State"}
+var titles = map[string]string{projects: "Projects", modules: "Modules", providers: "Providers", workspaces: "Workspaces", runs: "Runs", stateView: "State", configView: "Config"}
 
 func (m *model) draw(s tcell.Screen) {
 	c := surfaceFor(s)
@@ -122,7 +122,7 @@ func (m *model) drawPanes(c canvas) {
 
 func (m *model) drawExplorer(c canvas, timeline bool) (left int, drawer bool) {
 	projectCount := len(m.snap.Catalog.Projects)
-	compact := c.w < 100 || timeline || isDependencyView(m.view) || m.view == projects || m.view == workspaces && projectCount == 1
+	compact := c.w < 100 || timeline || isDependencyView(m.view) || m.view == configView || m.view == projects || m.view == workspaces && projectCount == 1
 	w := 0
 	switch {
 	case compact && m.focus == explorer:
@@ -147,6 +147,8 @@ func (m *model) listHeight(h, n int, timeline bool) int {
 		return h - 2
 	case m.focus == preview:
 		return 4 + (h-6)/4
+	case m.view == configView:
+		return min(h-9, max(6, n+3))
 	case m.view == stateView:
 		return 4 + (h-6)*45/100
 	case timeline:
@@ -182,6 +184,12 @@ func (m *model) listTitle(w, n, selected int) string {
 			label = "2 Scope"
 		}
 		return m.dependencyTitle(w, label+count)
+	case configView:
+		count += filter(len(m.settings))
+		const path = "  /  ~/.config/terrafin/config.yaml"
+		if m.filter == "" && width(label+count+path) <= w-6 {
+			count += path
+		}
 	case projects:
 		count += filter(len(m.snap.Catalog.Projects))
 	case workspaces:

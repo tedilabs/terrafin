@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -17,13 +16,14 @@ import (
 
 type Settings struct {
 	MaxParallel   int
+	LimitSource   Source
 	LockTimeout   time.Duration
 	RetentionDays int
 	ArchiveAfter  time.Duration
 }
 
 func Defaults() Settings {
-	return Settings{MaxParallel: 10, LockTimeout: 30 * time.Second, RetentionDays: 30, ArchiveAfter: 12 * time.Hour}
+	return Settings{MaxParallel: 10, LimitSource: SourceDefault, LockTimeout: 30 * time.Second, RetentionDays: 30, ArchiveAfter: 12 * time.Hour}
 }
 
 func (s Settings) Valid() bool {
@@ -35,6 +35,7 @@ type Options struct {
 	All, Resume, Help, Version bool
 	NerdFont                   bool
 	Keybindings                Keybindings
+	sources                    map[string]Source
 }
 
 const Usage = `terrafin — a Terraform workspace manager
@@ -54,12 +55,13 @@ Options
   --version               Show version
 
 Settings: ~/.config/terrafin/config.yaml, TERRAFIN_* variables, then explicit flags.
+Use :config to inspect effective settings and their sources.
 Use :parallel N to change the run limit for all terminals until the daemon exits.
 Press ? in the terminal for shortcuts. Use q to detach without stopping runs.
 `
 
 func Parse(args []string, home string, lookup func(string) (string, bool)) (Options, error) {
-	o := Options{Settings: Defaults()}
+	o := Options{Settings: Defaults(), sources: make(map[string]Source)}
 	fs := flag.NewFlagSet("terrafin", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.BoolVar(&o.All, "a", false, "")
@@ -68,8 +70,8 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 	fs.BoolVar(&o.Version, "version", false, "")
 	fs.BoolVar(&o.Help, "h", false, "")
 	fs.BoolVar(&o.Help, "help", false, "")
-	keys := []string{"max-parallel", "lock-timeout", "log-retention-days", "archive-after", "nerd-font"}
-	for _, key := range keys {
+	for _, option := range scalarOptions {
+		key := option.key
 		if key == "nerd-font" {
 			fs.Bool(key, false, "")
 		} else {
@@ -87,9 +89,7 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 	}
 	flags := map[string]string{}
 	fs.Visit(func(f *flag.Flag) {
-		if slices.Contains(keys, f.Name) {
-			flags[f.Name] = f.Value.String()
-		}
+		flags[f.Name] = f.Value.String()
 	})
 	if o.Resume && o.All {
 		return o, errors.New("--resume skips discovery and cannot be combined with --all")
@@ -100,23 +100,25 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 		return o, err
 	}
 	for k := range values {
-		if !slices.Contains(keys, k) {
+		if !slices.ContainsFunc(scalarOptions, func(option scalarOption) bool { return option.key == k }) {
 			return o, fmt.Errorf("%s: unknown key %q", path, k)
 		}
 	}
-	for _, k := range keys {
-		source := path
+	for _, option := range scalarOptions {
+		k := option.key
+		source, origin := path, SourceFile
 		v, ok := values[k]
-		env := "TERRAFIN_" + strings.ToUpper(strings.ReplaceAll(k, "-", "_"))
+		env := envName(k)
 		if s, set := lookup(env); set {
-			v, ok, source = s, true, env
+			v, ok, source, origin = s, true, env, SourceEnv
 		}
 		if s, set := flags[k]; set {
-			v, ok, source = s, true, "--"+k
+			v, ok, source, origin = s, true, "--"+k, SourceCLI
 		}
 		if !ok {
 			continue
 		}
+		o.sources[k] = origin
 		if k == "nerd-font" {
 			enabled, err := strconv.ParseBool(v)
 			if err != nil {
@@ -150,6 +152,7 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 			}
 		}
 	}
+	o.LimitSource = o.source("max-parallel")
 	return o, nil
 }
 
@@ -179,6 +182,7 @@ func read(path string, o *Options) (map[string]string, error) {
 			return nil, fmt.Errorf("%s: keybindings: expected a single key for %q", path, action)
 		}
 		overrides[action] = node.Value
+		o.sources["keybindings."+action] = SourceFile
 	}
 	o.Keybindings, err = bind(overrides)
 	if err != nil {

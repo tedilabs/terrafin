@@ -32,6 +32,7 @@ type Core struct {
 	clients       map[*Client]bool
 	runs          []Run
 	lastID, limit int
+	limitSource   config.Source
 	tasks         []*task
 	reviews       map[int]*tf.Review
 	makeExecutor  func([]string, time.Duration, string) executor
@@ -63,7 +64,11 @@ func Open(dir string, settings config.Settings) (*Core, error) {
 	if err != nil {
 		return nil, errors.Join(err, h.Close())
 	}
-	c := &Core{dir: dir, history: h, runs: runs, lastID: last, limit: settings.MaxParallel, clients: map[*Client]bool{}, reviews: map[int]*tf.Review{}, generation: 1}
+	c := &Core{
+		dir: dir, history: h, runs: runs, lastID: last, generation: 1,
+		limit: settings.MaxParallel, limitSource: settings.LimitSource,
+		clients: map[*Client]bool{}, reviews: map[int]*tf.Review{},
+	}
 	c.makeExecutor = func(env []string, timeout time.Duration, slot string) executor {
 		r := tf.Runner{Data: dir, Slot: slot, Env: env, Timeout: timeout}
 		if slot == "" {
@@ -249,7 +254,7 @@ func (a *Client) SnapshotSince(known Revision, query ArchiveQuery) (Snapshot, er
 	}
 	revision := Revision{Generation: c.generation, Archive: query}
 	snap := Snapshot{Scope: *a.scope, Revision: revision, RequestedLimit: a.scope.Settings.MaxParallel, Inventory: a.inventorySnapshot()}
-	snap.Settings.MaxParallel = c.limit
+	snap.Settings.MaxParallel, snap.Settings.LimitSource = c.limit, c.limitSource
 	snap.Workspaces = maps.Clone(a.scope.Workspaces)
 	// Always include open work. Filter and order the archive before paging
 	// it, then merge by ID so callers can look up sparse run numbers.
@@ -351,6 +356,8 @@ func (a *Client) SetMaxParallel(expected, n int) error {
 	c.schedule()
 	if c.failure != nil {
 		c.limit = expected
+	} else if n != expected {
+		c.limitSource = config.SourceRuntime
 	}
 	return c.failure
 }

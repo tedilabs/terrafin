@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/config"
 	"github.com/tedilabs/terrafin/internal/core"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
@@ -23,6 +24,8 @@ func (m *model) columns(w int, rows []row) []column {
 	short := w < 60
 	status := column{"STATUS", 11, func(r row) string { return r.status }}
 	switch m.view {
+	case configView:
+		return configColumns(w)
 	case modules, providers:
 		return m.dependencyColumns(w)
 	case projects:
@@ -176,6 +179,19 @@ func (m *model) table(c canvas, x, y, w, h int, rows rowList) {
 
 func (col column) style(r *row, value string, active bool) tcell.Style {
 	switch col.title {
+	case "EFFECTIVE":
+		if value != r.setting.Default {
+			return teal.Bold(true)
+		}
+		return base
+	case "SOURCE":
+		switch config.Source(value) {
+		case config.SourceDefault:
+			return muted
+		case config.SourceRuntime, daemonSource:
+			return amber
+		}
+		return sky
 	case "STATUS", "RESULT":
 		return color(r.status)
 	case "MANAGED":
@@ -185,7 +201,7 @@ func (col column) style(r *row, value string, active bool) tcell.Style {
 		return bright
 	case "STATE":
 		return inventoryColor(value)
-	case "PROJECT", "WORKSPACE", "ROOT", "TARGET", "MODULE", "PROVIDER", "SCOPE":
+	case "KEY", "PROJECT", "WORKSPACE", "ROOT", "TARGET", "MODULE", "PROVIDER", "SCOPE":
 		return base.Bold(active)
 	case "KIND":
 		if r.project.Problem != "" {

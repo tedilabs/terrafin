@@ -58,6 +58,17 @@ func (m *model) footer(c canvas, r row, selected []row) {
 	switch {
 	case m.focus == explorer:
 		m.explorerFooter(c)
+	case m.view == configView:
+		switch {
+		case m.focus == preview:
+			c.footerKeys("↑↓", "Scroll", "Esc", "List", "/", "Filter")
+		case m.filter != "" && r.kind == "":
+			c.footerKeys("Esc", "Clear filter", "/", "Edit filter")
+		case m.filter != "":
+			c.footerKeys("Esc", "Clear filter", "Enter", "Details", "/", "Edit filter")
+		default:
+			c.footerKeys("/", "Filter", "Enter", "Details", "Esc", "Back", ":", "Views")
+		}
 	case m.focus == list && m.view != runs && m.snap.Catalog.Root == "" && m.filter == "":
 		if m.snap.Total > 0 {
 			c.footerKeys(":runs", "Open history", "q", "Detach")

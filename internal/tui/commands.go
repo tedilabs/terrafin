@@ -10,7 +10,7 @@ import (
 	d "github.com/tedilabs/terrafin/internal/daemon"
 )
 
-var views = []string{projects, workspaces, modules, providers, runs}
+var views = []string{projects, workspaces, modules, providers, runs, configView}
 
 // Actions require a full command name. View names may be abbreviated.
 func (m *model) commands() []string {
@@ -365,6 +365,8 @@ func (m *model) commandDescription(cmd string) string {
 		return "Provider usage"
 	case runs:
 		return "Runs or #ID"
+	case configView:
+		return "Runtime settings"
 	case "parallel":
 		return fmt.Sprintf("Run limit · %d", m.snap.Settings.MaxParallel)
 	case "fmt":

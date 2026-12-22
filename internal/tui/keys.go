@@ -101,7 +101,15 @@ func (m *model) mainKey(e *tcell.EventKey) {
 	if k == tcell.KeyRune && m.view == runs && m.focus == list && m.runListKey(e) {
 		return
 	}
-	if m.action(e) {
+	if m.view == configView && m.focus != explorer {
+		switch k {
+		case tcell.KeyCtrlG:
+			return
+		case tcell.KeyCtrlL, tcell.KeyCtrlW, tcell.KeyCtrlR:
+			m.notice("Reopen Terrafin to reload startup settings")
+			return
+		}
+	} else if m.action(e) {
 		return
 	}
 	switch k {
