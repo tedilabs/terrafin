@@ -126,8 +126,8 @@ func workspaceColumns(w int, rows []row) []column {
 	}
 	return append([]column{{"WORKSPACE", n, func(r row) string {
 		if r.target.Current {
-			return tail(r.name, n-3) + " *"
+			return middle(r.name, n-3) + " *"
 		}
-		return tail(r.name, n-1)
+		return middle(r.name, n-1)
 	}}}, cols...)
 }

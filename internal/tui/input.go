@@ -10,7 +10,7 @@ import (
 type input struct {
 	prefix                    rune
 	value, previous, original string
-	log                       bool
+	log, tree                 bool
 	marked                    marks
 	matches                   []string
 	choice                    int
@@ -18,6 +18,10 @@ type input struct {
 }
 
 func (m *model) startFilter() {
+	if m.focus == explorer {
+		m.input = &input{prefix: '/', tree: true, value: m.treeFilter, previous: m.treeFilter, original: m.cursor["tree"]}
+		return
+	}
 	if m.view == runs && m.focus == preview {
 		m.input = &input{prefix: '/', log: true, value: m.logFilter, previous: m.logFilter}
 		return
@@ -30,7 +34,9 @@ func (m *model) edit(e *tcell.EventKey) {
 	i := m.input
 	switch e.Key() {
 	case tcell.KeyEsc, tcell.KeyCtrlC:
-		if i.log {
+		if i.tree {
+			m.treeFilter, m.cursor["tree"] = i.previous, i.original
+		} else if i.log {
 			m.logFilter = i.previous
 		} else if i.prefix == '/' {
 			m.filter = i.previous
@@ -63,7 +69,14 @@ func (m *model) edit(e *tcell.EventKey) {
 		return
 	}
 	i.matches = nil
-	if i.log {
+	if i.tree {
+		m.treeFilter, m.cursor["tree"] = i.value, i.original
+		rows := m.treeRows(m.rowScratch)
+		if len(rows) > 0 && i.value != "" {
+			m.cursor["tree"] = rows[m.index(rows, true)].id
+		}
+		m.releaseRows(rows)
+	} else if i.log {
 		m.logFilter = i.value
 		m.scroll = 0
 	} else if i.prefix == '/' {

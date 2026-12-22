@@ -63,6 +63,10 @@ and select workspaces in the list.
 - In the **explorer** (`1`), actions use the highlighted node regardless
   of list marks. Press `p` on a workspace to plan just that workspace,
   or `h` then `p` to plan its parent project. `2` restores the list selection.
+  Press `/` on a project to filter projects, or on a workspace to filter
+  only its siblings and itself. `Enter` keeps the explorer filter. `Esc`
+  while editing restores the previous filter and highlighted node. Press
+  `Esc` after accepting to clear the filter. List marks stay intact.
 
 | Action in Projects or Workspaces | Key |
 | --- | --- |

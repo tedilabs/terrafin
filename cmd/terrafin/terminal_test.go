@@ -248,8 +248,11 @@ module "worker" {
 	show("", "· plan #")
 	show("q", "0 included")
 	show("Escape", "[5 OPEN]")
-	show("1 h a", "Review plans")
-	show("Tab Enter", "0 included")
+	show("1 h", "Review plans before applying")
+	// The explorer hint already mentions "Review plans" before lookup finishes.
+	show("a", "[ Review plans ]")
+	show("Tab", "› [ Review plans ]")
+	show("Enter", "0 included")
 	show("j Enter", "dev.tfvars")
 	show("Space", "1 included")
 	show("Enter", "Space Exclude")

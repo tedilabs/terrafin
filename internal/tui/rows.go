@@ -172,14 +172,28 @@ func (m *model) releaseRows(rows []row) {
 
 func (m *model) treeRows(rows []row) []row {
 	s := &m.snap
+	// A workspace filter stays under the original parent. Never leave
+	// an actionable project row behind an empty workspace search.
+	query := ""
+	if m.focus == explorer {
+		query = strings.ToLower(m.treeFilter)
+	}
+	root, _, child := strings.Cut(m.cursor["tree"], "\x00")
 	rows = slices.Grow(rows, len(s.Catalog.Projects))
 	for _, p := range s.Catalog.Projects {
-		rows = append(rows, m.projectRow(p))
-		if m.expanded[p.Path] {
+		if query == "" || !child {
+			r := m.projectRow(p)
+			if query == "" || r.matches(query) {
+				rows = append(rows, r)
+			}
+		}
+		if m.expanded[p.Path] && (query == "" || child && p.Path == root) {
 			for _, t := range s.Workspaces[p.Path] {
 				r := m.workspaceRow(p, t)
-				r.id = p.Path + "\x00" + r.id
-				rows = append(rows, r)
+				if query == "" || r.matches(query) {
+					r.id = p.Path + "\x00" + r.id
+					rows = append(rows, r)
+				}
 			}
 		}
 	}
@@ -209,18 +223,20 @@ func (m *model) rows(tree bool) []row {
 	}
 	if m.filter != "" {
 		query := strings.ToLower(m.filter)
-		rows = slices.DeleteFunc(rows, func(r row) bool {
-			text := r.name
-			switch r.kind {
-			case projects:
-				text += " " + r.project.Kind
-			case workspaces:
-				text = r.target.Workspace + " " + r.target.ServerName
-			}
-			return !strings.Contains(strings.ToLower(text), query)
-		})
+		rows = slices.DeleteFunc(rows, func(r row) bool { return !r.matches(query) })
 	}
 	return rows
+}
+
+func (r row) matches(query string) bool {
+	text := r.name
+	switch r.kind {
+	case projects:
+		text += " " + r.project.Kind
+	case workspaces:
+		text = r.target.Workspace + " " + r.target.ServerName
+	}
+	return strings.Contains(strings.ToLower(text), query)
 }
 
 // Reuse a snapshot's rows until the filters change or a run ages out.
@@ -354,6 +370,13 @@ func (m *model) index(rows []row, tree bool) int {
 	}
 	return 0
 }
+func (m *model) visibleNode(r row) (row, bool) {
+	if m.focus == explorer && m.treeFilter != "" && !r.matches(strings.ToLower(m.treeFilter)) {
+		return row{}, false
+	}
+	return r, true
+}
+
 func (m *model) current(tree bool) (row, bool) {
 	// Resolve only the focused node. A workspace can disappear on reload,
 	// and falling back to the first project would widen the next action.
@@ -361,14 +384,14 @@ func (m *model) current(tree bool) (row, bool) {
 		root, ws, child := strings.Cut(id, "\x00")
 		p, ok := m.snap.Project(root)
 		if ok && !child {
-			return m.projectRow(p), true
+			return m.visibleNode(m.projectRow(p))
 		}
 		if ok && m.expanded[root] {
 			for _, t := range m.snap.Workspaces[root] {
 				if t.Workspace == ws {
 					r := m.workspaceRow(p, t)
 					r.id = id
-					return r, true
+					return m.visibleNode(r)
 				}
 			}
 		}

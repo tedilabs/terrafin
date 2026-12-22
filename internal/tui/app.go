@@ -77,6 +77,7 @@ type model struct {
 	focus            pane
 	cursor           map[string]string
 	expanded         map[string]bool
+	treeFilter       string
 	filter           string
 	input            *input
 	marked           marks

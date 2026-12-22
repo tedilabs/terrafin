@@ -85,7 +85,7 @@ func (m *model) columns(w int, rows []row) []column {
 			}
 			return runTarget(r, n-1)
 		}
-		return tail(r.name, n-1)
+		return middle(r.name, n-1)
 	}})
 	return append(cols, after...)
 }

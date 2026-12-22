@@ -110,7 +110,8 @@ func (m *model) defaultGuide() (string, []shortcut) {
 		g.add("Enter", "Browse this project or workspace")
 		g.add("→ l", "Expand a project or open a workspace")
 		g.add("← h", "Collapse a project or move to its parent")
-		g.add("Esc", "Return to the list")
+		g.add("/", "Filter projects or this project's workspaces")
+		g.add("Esc", "Clear the explorer filter or return to the list")
 		g.add("2", "Restore the previous list selection")
 		g.add("Ctrl+L", "Reload workspaces for this project")
 		if actionable {
@@ -398,7 +399,7 @@ func (m *model) navigationGuide(g *shortcuts, r row, hasRow, actionable bool) {
 	if hasRow && r.kind != configView && r.kind != providers && (r.kind != modules || r.dependency != nil) {
 		g.add("Ctrl+G", "Graph of the highlighted target · Tab switches graphs")
 	}
-	if hasRow && m.focus != preview && m.view != runs && m.view != configView {
+	if hasRow && m.focus == list && m.view != runs && m.view != configView {
 		g.add("/", "Filter the list")
 	}
 	g.add(":runs", "Follow runs and logs")

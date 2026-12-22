@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -176,5 +177,100 @@ func TestExplorerActionsIgnoreBackgroundView(t *testing.T) {
 				t.Fatal(job)
 			}
 		})
+	}
+}
+
+func TestExplorerFilterKeepsActionInHighlightedProject(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		key   tcell.Key
+		want  string
+	}{
+		{"prod", tcell.KeyEnter, "prod"},
+		{"prod", tcell.KeyEsc, "stage"},
+		{"prod", tcell.KeyCtrlC, "stage"},
+		{"missing", tcell.KeyEnter, ""},
+	} {
+		m := sample()
+		other := m.snap.Catalog.Projects[1].Path
+		for _, target := range m.snap.Workspaces[m.root] {
+			target.Root = other
+			target.Key = other + "/" + target.Workspace
+			m.snap.Workspaces[other] = append(m.snap.Workspaces[other], target)
+		}
+		m.cursor[workspaces] = "dev"
+		if tc.key != tcell.KeyEsc {
+			m.filter = "dev"
+			m.marked = marks{"dev": m.snap.Workspaces[m.root][1]}
+		}
+		filter, marksBefore := m.filter, len(m.marked)
+		m.expanded[other] = true
+		m.focus = explorer
+		m.cursor["tree"] = other + "\x00stage"
+		var jobs []tf.Job
+		m.send = func(req d.Request, reply func(d.Response, error)) {
+			if req.Op != d.Submit {
+				t.Fatal(req.Op)
+			}
+			jobs = req.Batch.Jobs
+		}
+		typeText(m, "/"+tc.query)
+		render(t, m, 80, 24)
+		press(m, tc.key)
+		if m.focus != explorer || m.filter != filter || len(m.marked) != marksBefore || m.cursor[workspaces] != "dev" {
+			t.Errorf("filter %s (%v) leaked to list focus=%v query=%q marks=%d", tc.query, tc.key, m.focus, m.filter, len(m.marked))
+		}
+		if tc.want == "" {
+			if v := render(t, m, 80, 24); strings.Contains(v, "Workspace  /  stage") || !strings.Contains(v, "No matches") || !strings.Contains(v, "서울") {
+				t.Error("empty filter showed a stale selection or lost the project", v)
+			}
+		}
+		typeText(m, "p")
+		if tc.want == "" {
+			if len(jobs) != 0 || m.dialog != nil {
+				t.Fatal("planned a hidden row")
+			}
+		} else if len(jobs) != 1 || jobs[0].Target.Root != other || jobs[0].Target.Workspace != tc.want {
+			t.Errorf("%s (%v) wanted %s/%s, got %v", tc.query, tc.key, other, tc.want, jobs)
+		}
+	}
+}
+
+func TestExplorerParentSurvivesScrolling(t *testing.T) {
+	m := sample()
+	for i := range 35 {
+		m.snap.Workspaces[m.root] = append(m.snap.Workspaces[m.root], tf.Target{Root: m.root, Workspace: "team-" + strconv.Itoa(i)})
+	}
+	typeText(m, "1")
+	m.cursor["tree"] = m.root + "\x00team-34"
+	if v := render(t, m, 56, 16); !strings.Contains(v, "team-34") || !strings.Contains(v, "network") {
+		t.Fatal(v)
+	}
+}
+
+func TestExplorerProjectFilterAndNames(t *testing.T) {
+	m := sample()
+	for i, env := range []string{"dev", "prod"} {
+		p := &m.snap.Catalog.Projects[i]
+		p.Name = env + "-platform-private-network-management-ap-northeast-2-blue/api"
+		p.Path = "/infra/" + p.Name
+	}
+	m.view = projects
+	for _, keys := range []string{"", "1"} {
+		typeText(m, keys)
+		if v := render(t, m, 80, 24); !strings.Contains(v, "dev-") || !strings.Contains(v, "prod-") {
+			t.Fatal(v)
+		}
+	}
+	typeText(m, "/prod")
+	press(m, tcell.KeyEnter)
+	r, ok := m.current(true)
+	if !ok || r.kind != projects || r.project.Path != m.snap.Catalog.Projects[1].Path || m.focus != explorer {
+		t.Fatal("incorrect filtered project", r.id)
+	}
+	press(m, tcell.KeyEsc)
+	r, ok = m.current(true)
+	if !ok || r.project.Path != m.snap.Catalog.Projects[1].Path || m.focus != explorer {
+		t.Fatal("clear did not keep highlighted project")
 	}
 }
