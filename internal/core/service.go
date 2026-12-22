@@ -349,7 +349,7 @@ func (a *Client) SetMaxParallel(expected, n int) error {
 		return errors.New("run limit must be a positive integer")
 	}
 	if expected != c.limit {
-		return fmt.Errorf("shared limit changed to %d. Confirm again", c.limit)
+		return fmt.Errorf("run limit changed to %d. Confirm again", c.limit)
 	}
 	c.limit = n
 	c.generation++

@@ -132,7 +132,7 @@ func writeLegacyHistory(t *testing.T, dir string, broken bool) time.Time {
 	return now
 }
 
-func TestMigrateSharedRuns(t *testing.T) {
+func TestMigrateRunHistory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "history")
 	now := writeLegacyHistory(t, dir, false)
 	for i, delay := range []time.Duration{time.Hour, 0} {

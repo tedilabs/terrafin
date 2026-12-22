@@ -82,12 +82,12 @@ metadata in plaintext.
 | --- | --- |
 | `terrafin` | Current directory |
 | `terrafin -a` or `terrafin --all` | Projects under the Git worktree root, or the current directory outside Git |
-| `terrafin --resume` | Shared Runs without scanning a checkout |
+| `terrafin --resume` | Runs without scanning a checkout |
 
-Terminals on the same daemon share runs, logs and reviews. Each keeps its
-own projects, filters and credentials. [Runs](docs/tui.md#runs) opens first
-for active jobs, pending reviews or unresolved writes. Use `:projects` to
-return to a scanned checkout or `Ctrl+L` on a run to load its project.
+All terminals connected to a daemon see the same runs, logs and reviews.
+Each keeps its own projects, filters and credentials. [Runs](docs/tui.md#runs)
+opens first for active jobs, pending reviews or unresolved writes. Use
+`:projects` to return to a scanned checkout or `Ctrl+L` on a run to load its project.
 Press `q` to detach while work continues.
 
 | State location | Requirements |

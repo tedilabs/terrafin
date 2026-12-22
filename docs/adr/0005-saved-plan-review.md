@@ -40,7 +40,7 @@ Journal the plan digest, CLI version and applicable local state digest.
 Bind them to the job, counts, deadline, environment and hosted credential
 fingerprint. Keep rendered plans and raw credentials out of history.
 
-After a [restart](0008-shared-runs.md), restore only intact, unconsumed plans
+After a [restart](0008-run-history.md), restore only intact, unconsumed plans
 with their original deadlines. Revalidate the checkout, credentials, CLI
 and target on first inspection. Rendering the same file again costs a read
 and keeps inspection rights local to the connection. State previews expire.

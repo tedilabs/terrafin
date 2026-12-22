@@ -29,7 +29,7 @@ by physical state.
 | HCP Terraform or TFE | Same canonical host and permanent workspace ID |
 | Project | Init, upgrade, format, validate and workspace deletion exclude other jobs in the same root |
 
-The [scheduler](0008-shared-runs.md) preserves submission order for conflicts.
+The [scheduler](0008-run-history.md) preserves submission order for conflicts.
 Deletion needs both project and state access. External writers still require
 backend locks, including S3 lockfiles or DynamoDB locking. Copies cost time
 and disk space. Providers and provisioners retain host access, and independent

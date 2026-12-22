@@ -309,7 +309,7 @@ func (m *model) begin(req d.Request) {
 				m.load(m.root)
 			}
 			if m.snap.RequestedLimit != 0 && m.snap.RequestedLimit != m.snap.Settings.MaxParallel {
-				m.notice(fmt.Sprintf("Shared limit %d · requested %d · :parallel to change", m.snap.Settings.MaxParallel, m.snap.RequestedLimit))
+				m.notice(fmt.Sprintf("Run limit %d · requested %d · :parallel to change", m.snap.Settings.MaxParallel, m.snap.RequestedLimit))
 			}
 			m.refresh()
 		})

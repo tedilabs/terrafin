@@ -30,7 +30,7 @@ type scalarOption struct {
 
 // Parse retention before checking the archive delay against it.
 var scalarOptions = []scalarOption{
-	{"max-parallel", "Run limit shared by all terminals", func(o Options) string { return strconv.Itoa(o.MaxParallel) }},
+	{"max-parallel", "Concurrent run limit across all terminals", func(o Options) string { return strconv.Itoa(o.MaxParallel) }},
 	{"lock-timeout", "State lock timeout for Terraform", func(o Options) string { return duration(o.LockTimeout) }},
 	{"log-retention-days", "Run and log retention in days after settlement", func(o Options) string { return strconv.Itoa(o.RetentionDays) }},
 	{"archive-after", "Archive delay after settlement (0s disables)", func(o Options) string { return duration(o.ArchiveAfter) }},
@@ -58,8 +58,8 @@ func (o Options) source(key string) Source {
 	return SourceDefault
 }
 
-// Entries reports the settings requested by this terminal. Only the shared
-// run limit can be overridden by the running daemon.
+// Entries reports the settings requested by this terminal. The running
+// daemon can override the run limit.
 func (o Options) Entries() []Entry {
 	defaults := Options{Settings: Defaults()}
 	entries := make([]Entry, 0, len(scalarOptions)+len(shortcuts))

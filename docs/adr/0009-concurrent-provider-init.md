@@ -21,6 +21,6 @@ Terraform checks linked packages against `.terraform.lock.hcl` with
 `-lockfile=readonly`. Outside processes can still modify the cache.
 
 Independent plans and [approved applies](0005-saved-plan-review.md) run
-in parallel up to the [shared limit](0008-shared-runs.md). Pending reviews
+in parallel up to the [run limit](0008-run-history.md). Pending reviews
 release their slots. Apply reuses the plan directory without another init,
 so keep linked packages available through apply. Backend locks still apply.

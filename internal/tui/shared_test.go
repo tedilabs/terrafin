@@ -281,7 +281,7 @@ func TestPinnedLogSurvivesArchiveAndArchivedRunsAreReadOnly(t *testing.T) {
 	}
 }
 
-func TestResumeAndActiveWorkOpenSharedRuns(t *testing.T) {
+func TestResumeAndActiveWorkOpenRuns(t *testing.T) {
 	for _, tc := range []struct {
 		root   string
 		status core.Status
@@ -301,10 +301,13 @@ func TestResumeAndActiveWorkOpenSharedRuns(t *testing.T) {
 			other(r, reply)
 		}
 		m.begin(d.Request{Op: d.Start, Root: tc.root, All: tc.root != ""})
-		if m.view != tc.want || m.boot || m.quick != openRuns || !strings.Contains(m.banner, "Shared limit 10") {
+		if m.view != tc.want || m.boot || m.quick != openRuns || !strings.Contains(m.banner, "Run limit 10") {
 			t.Fatalf("%q started on %s", tc.status, m.view)
 		}
 		typeText(m, ":sessions")
+		if v := render(t, m, 80, 24); !strings.Contains(v, "Enter Open Runs") {
+			t.Fatal(v)
+		}
 		press(m, tcell.KeyEnter)
 		if m.view != runs || slices.Contains(m.matches(""), "sessions") {
 			t.Fatal("legacy alias should only accept exact input")

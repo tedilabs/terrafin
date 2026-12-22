@@ -215,7 +215,7 @@ func TestChangeParallelLimitWithQueuedRuns(t *testing.T) {
 	joined := z.client("JOINED", 4)
 	snap, err := joined.Snapshot()
 	if err != nil || snap.Settings.MaxParallel != 7 || snap.RequestedLimit != 4 || snap.Settings.LimitSource != config.SourceRuntime {
-		t.Fatal("joining changed the shared limit", err)
+		t.Fatal("joining changed the run limit", err)
 	}
 }
 
@@ -718,7 +718,7 @@ func TestLocalGroupRejectsChangedStateBeforeStartingAnyApply(t *testing.T) {
 	z.wait(a, 2, Pending)
 }
 
-func TestSharedLimitSource(t *testing.T) {
+func TestRunLimitSource(t *testing.T) {
 	daemon := config.Defaults()
 	daemon.MaxParallel, daemon.LimitSource = 6, config.SourceEnv
 	c, err := Open(filepath.Join(t.TempDir(), "history"), daemon)

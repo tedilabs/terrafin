@@ -1,6 +1,6 @@
-# ADR 0008 · Share runs across terminals and archive completed work
+# ADR 0008 · Run scheduling and history across terminals
 
-2026-12-21 · Accepted · [Index](README.md) · [Terminal guide](../tui.md#open-shared-runs)
+2026-12-21 · Accepted · [Index](README.md) · [Terminal guide](../tui.md#open-runs)
 
 Jobs can outlive a terminal. Per-client queues would miss conflicts across
 checkouts. One daemon per OS user and state directory owns the queue,

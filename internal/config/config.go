@@ -43,7 +43,7 @@ const Usage = `terrafin — a Terraform workspace manager
 Usage
   terrafin                Open the current directory
   terrafin -a, --all      Discover projects from the Git root or current directory
-  terrafin --resume       Open shared Runs without scanning projects
+  terrafin --resume       Open Runs without scanning projects
 
 Options
   --max-parallel N        Concurrent runs across all terminals (default 10)
