@@ -24,8 +24,12 @@ brew install tedilabs/tap/terrafin
 **mise** with the GitHub backend
 
 ```sh
-mise use -g github:tedilabs/terrafin@latest
+mise use -g github:tedilabs/terrafin@0.1.0
 ```
+
+For another version, copy the command from its [release notes](https://github.com/tedilabs/terrafin/releases).
+Using `@latest` respects mise's [minimum release age](https://mise.jdx.dev/configuration/settings.html#minimum_release_age),
+which defaults to 24 hours.
 
 **Manual install** for macOS or Linux on amd64 or arm64
 

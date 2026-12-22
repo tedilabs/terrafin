@@ -100,8 +100,10 @@ formula on an Intel Mac and checks the reported version. A prerelease
 such as `v0.2.0-rc.1` leaves the stable formula unchanged. Keep GoReleaser
 pinned while using its deprecated `brews` publisher for Linuxbrew support.
 
-Verify the release on a clean machine with `brew test tedilabs/tap/terrafin`
-after installation and `mise exec github:tedilabs/terrafin@latest -- terrafin --version`.
+On a clean machine, run `brew test tedilabs/tap/terrafin` after installation.
+Test mise separately with the exact version from the release notes.
+Check that `terrafin --version` reports that version. A floating `@latest`
+may still resolve to an older release.
 
 ## Review priorities
 
