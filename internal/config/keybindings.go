@@ -92,6 +92,8 @@ var shortcuts = []struct{ name, key, views, description string }{
 	{"sort-latest", "Shift+L", "modules providers", "Sort by latest registry version"},
 	{"sort-projects", "Shift+P", "modules providers", "Sort by project count"},
 	{"sort-workspaces", "Shift+W", "modules providers", "Sort by workspace count"},
+	{"sort-key", "Shift+K", "config", "Sort settings by key"},
+	{"sort-source", "Shift+S", "config", "Sort settings by source"},
 }
 
 func bind(overrides map[string]string) (Keybindings, error) {

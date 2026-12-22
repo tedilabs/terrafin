@@ -14,9 +14,10 @@ type sortBinding struct {
 var dependencySorts = []sortBinding{{"T", "Type"}, {"L", "Latest"}, {"P", "Projects"}, {"W", "Workspaces"}}
 
 var sortBindings = map[string][]sortBinding{
-	runs:      {{"I", "Run ID"}, {"G", "Group"}, {"T", "Target"}, {"A", "Action"}, {"S", "Status"}},
-	modules:   slices.Concat([]sortBinding{{"M", "Module"}, {"VD", "Version"}}, dependencySorts),
-	providers: slices.Concat([]sortBinding{{"N", "Provider name"}, {"V", "Version constraint"}, {"K", "Locked version"}}, dependencySorts),
+	configView: {{"K", "Key"}, {"S", "Source"}},
+	runs:       {{"I", "Run ID"}, {"G", "Group"}, {"T", "Target"}, {"A", "Action"}, {"S", "Status"}},
+	modules:    slices.Concat([]sortBinding{{"M", "Module"}, {"VD", "Version"}}, dependencySorts),
+	providers:  slices.Concat([]sortBinding{{"N", "Provider name"}, {"V", "Version constraint"}, {"K", "Locked version"}}, dependencySorts),
 }
 
 func sortKey(view string, ch rune) rune {
@@ -36,6 +37,9 @@ func sortArrow(descending bool) string {
 }
 
 func (m *model) columnArrow(title string) string {
+	if m.view == configView && rune(title[0]) == m.configSort {
+		return sortArrow(m.configDesc)
+	}
 	if m.view == runs && m.sortColumn != 0 {
 		if title == "RUN" && m.sortColumn == 'I' || title != "TIME" && rune(title[0]) == m.sortColumn {
 			return sortArrow(m.descending)

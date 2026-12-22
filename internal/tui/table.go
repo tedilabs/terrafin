@@ -25,7 +25,7 @@ func (m *model) columns(w int, rows []row) []column {
 	status := column{"STATUS", 11, func(r row) string { return r.status }}
 	switch m.view {
 	case configView:
-		return configColumns(w)
+		return m.configColumns(w)
 	case modules, providers:
 		return m.dependencyColumns(w)
 	case projects:

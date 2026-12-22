@@ -65,9 +65,9 @@ func (m *model) footer(c canvas, r row, selected []row) {
 		case m.filter != "" && r.kind == "":
 			c.footerKeys("Esc", "Clear filter", "/", "Edit filter")
 		case m.filter != "":
-			c.footerKeys("Esc", "Clear filter", "Enter", "Details", "/", "Edit filter")
+			c.footerKeys("Esc", "Clear filter", "Enter", "Details", "/", "Edit", "Shift+K", "Key", "Shift+S", "Source")
 		default:
-			c.footerKeys("/", "Filter", "Enter", "Details", "Esc", "Back", ":", "Views")
+			c.footerKeys("/", "Filter", "Enter", "Details", "Esc", "Back", "Shift+K", "Key", "Shift+S", "Source", ":", "Views")
 		}
 	case m.focus == list && m.view != runs && m.snap.Catalog.Root == "" && m.filter == "":
 		if m.snap.Total > 0 {

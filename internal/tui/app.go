@@ -46,6 +46,8 @@ type model struct {
 	keybindings  config.Keybindings
 	settings     []config.Entry
 	configBack   string
+	configSort   rune
+	configDesc   bool
 	send         sendFunc
 	quit         bool
 	fatal        error
