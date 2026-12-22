@@ -5,6 +5,11 @@ Use English for product copy, docs, comments and pull requests. Check the
 expected behavior. Describe the input and expected result. Reproduce bugs
 in a test before changing the implementation.
 
+Follow the Tedilabs [code of conduct](https://github.com/tedilabs/.github/blob/main/.github/CODE_OF_CONDUCT.md).
+Use the [bug report form](https://github.com/tedilabs/terrafin/issues/new?template=bug-report.yml)
+for reproducible problems. Report vulnerabilities privately through the
+[security policy](https://github.com/tedilabs/.github/blob/main/.github/SECURITY.md).
+
 ## Make one change at a time
 
 Keep each pull request focused on one change. Create worktrees under
