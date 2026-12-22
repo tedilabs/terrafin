@@ -116,7 +116,7 @@ func (m *model) timelineTitle(project, action string) string {
 	}
 	title := "Timeline · " + scope
 	if project != "" {
-		title += " · " + tail(project, max(10, m.w/3))
+		title += " · " + middle(project, max(10, m.w/3))
 	}
 	if action != "" {
 		title += " · " + action
@@ -124,12 +124,12 @@ func (m *model) timelineTitle(project, action string) string {
 	return title
 }
 
-func (c canvas) timelineCounts(rows []*core.Run, end int) {
+func (c canvas) timelineCounts(rows []*core.Run, x, end int) {
 	counts := map[string]int{}
 	for _, r := range rows {
 		counts[r.DisplayStatus()]++
 	}
-	x := 3
+	start := x
 	for _, status := range []string{"check", "failed", "running", "queued", "canceling", "review", "succeeded", "clean", "canceled", "used", "expired", "stale", "interrupted"} {
 		if n := counts[status]; n > 0 {
 			label := fmt.Sprintf("%d %s", n, status)
@@ -137,7 +137,7 @@ func (c canvas) timelineCounts(rows []*core.Run, end int) {
 				label = fmt.Sprintf("%d run", n)
 			}
 			sep := ""
-			if x > 3 {
+			if x > start {
 				sep = " · "
 			}
 			if width(sep+label) > end-x {
@@ -262,7 +262,7 @@ func laneLabels(rows []row, n int, shared bool) func(row) string {
 		ws := r.target.Workspace
 		var label string
 		if shared {
-			label = tail(ws, n)
+			label = middle(ws, n)
 		} else {
 			label = runTarget(r, n)
 		}
@@ -296,8 +296,29 @@ func laneIdentity(run *core.Run) string {
 }
 
 func (m *model) drawTimeline(c canvas, mid int, rows []*core.Run, idx int, project, action string) {
-	axis := timeAxis(rows, m.now)
+	summary := m.runList.summary
+	axis := timeAxis(summary, m.now)
 	w := c.w - 2
+	peak := fmt.Sprintf("%s · Peak %d", timelineTime(axis.span), m.runList.peak)
+	left := 3
+	if len(summary) > len(rows) {
+		left = c.put(left, 2, w, "Group │ ", muted.Bold(true))
+	}
+	end, peakLine := w-width(peak)-2, 2
+	if len(rows) == 0 && w < 52 {
+		// Reuse the vacant column header so both success and failure counts fit.
+		end, peakLine = w-1, 3
+	}
+	c.timelineCounts(summary, left, end)
+	c.put(w-width(peak)-1, peakLine, width(peak), peak, sky.Bold(true))
+	if len(rows) == 0 {
+		m.drawEmpty(c, 1, 4, w, mid-4)
+		return
+	}
+
+	showGroup := m.runGroup == 0 && w >= 76 && slices.ContainsFunc(rows[1:], func(r *core.Run) bool {
+		return r.Group != rows[0].Group
+	})
 	height := mid - 4
 	if mid >= 8 {
 		height--
@@ -316,19 +337,19 @@ func (m *model) drawTimeline(c canvas, mid int, rows []*core.Run, idx int, proje
 			space -= width(label)
 		}
 		caption := "· wait   ━ execute"
-		if (w < 46 || w < 71 && (m.runGroup == 0 || action == "")) && idx >= 0 {
+		if (w < 46 || w < 71 && action == "" || m.runGroup == 0 && !showGroup) && idx >= 0 {
 			caption = laneIdentity(rows[idx])
 		} else if space >= 47 {
 			caption = "Started " + axis.origin.Local().Format("15:04:05") + "    " + caption
 		}
 		c.put(2, y, space+2, " "+caption+" ", muted)
 	}
-	peak := fmt.Sprintf("%s · Peak %d", timelineTime(axis.span), m.runList.peak)
-	c.timelineCounts(rows, w-width(peak)-2)
-	c.put(w-width(peak)-1, 2, width(peak), peak, sky.Bold(true))
 	var cols []column
 	if w >= 46 {
 		cols = append(cols, column{"RUN", 6, func(r row) string { return "#" + r.id }})
+	}
+	if showGroup {
+		cols = append(cols, column{"GROUP", 7, func(r row) string { return "G" + strconv.Itoa(r.run.Group) }})
 	}
 	target := min(30, max(10, w/4))
 	header := "TARGET"
@@ -350,7 +371,7 @@ func (m *model) drawTimeline(c canvas, mid int, rows []*core.Run, idx int, proje
 		cols = append(cols, column{"ACTION", 9, func(r row) string { return string(r.run.Action) }})
 	}
 	cols = append(cols, column{"STATUS", 12, func(r row) string { return r.status }})
-	if w >= 98 || w >= 73 && project != "" && action != "" {
+	if w >= 98 || w >= 73 && !showGroup && project != "" && action != "" {
 		cols = append(cols, column{"WAIT", 9, func(r row) string {
 			begin, end := interval(r.run, m.now)
 			if !r.run.Started.IsZero() {

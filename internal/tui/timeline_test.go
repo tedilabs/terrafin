@@ -581,3 +581,132 @@ func TestRetryDetectsAlreadyReloadedWorkspace(t *testing.T) {
 		t.Fatal("stale target offered for retry")
 	}
 }
+
+func TestTimelineIdentifiesConcurrentGroupsAndWorkspacePrefixes(t *testing.T) {
+	m := parallelSample()
+	for i, prefix := range []string{"dev", "prod", "stage"} {
+		m.snap.Runs[i].Job.Target.Workspace = prefix + "-platform-private-network-management-ap-northeast-2-blue"
+	}
+	typeText(m, "t")
+	for _, w := range []int{64, 80, 156} {
+		v := render(t, m, w, 24)
+		for _, name := range []string{"#1 dev", "#2 prod", "#3 stage"} {
+			if !strings.Contains(strings.Join(strings.Fields(v), " "), name) || strings.Contains(v, "GROUP") {
+				t.Errorf("single group at %d lacks %s or repeats its group\n%s", w, name, v)
+				break
+			}
+		}
+	}
+	m.snap.Run(5).Action = tf.Apply
+	m.setSnapshot(m.snap)
+	typeText(m, "*")
+	for _, w := range []int{76, 80, 156} {
+		v := render(t, m, w, 24)
+		if w < 80 {
+			if !strings.Contains(v, "#2 G1 plan") {
+				t.Errorf("missing selected group at %d\n%s", w, v)
+			}
+			continue
+		}
+		text := strings.Join(strings.Fields(v), " ")
+		for _, want := range []string{"RUN GROUP WORKSPACE ACTION STATUS", "#2 G1 prod", "#5 G5 default apply", "EXEC", "Peak 3"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("missing %s at %d\n%s", want, w, v)
+				break
+			}
+		}
+	}
+}
+
+func TestTimelineKeepsOpenGroupOutcomesWhenActiveRunsFinish(t *testing.T) {
+	m := parallelSample()
+	for i := range m.snap.Runs {
+		r := &m.snap.Runs[i]
+		r.Action, r.Commit = tf.Apply, true
+	}
+	r := m.snap.Run(1)
+	r.Status, r.Ended = core.Failed, m.now
+	m.snap.Run(5).Status = core.Failed
+	typeText(m, "t7")
+	v := render(t, m, 80, 24)
+	if !strings.Contains(v, "1 failed · 2 running · 1 queued") || !strings.Contains(v, "Peak 3") || len(m.runRows()) != 3 {
+		t.Errorf("missing group outcomes during execution\n%s", v)
+	}
+
+	m.snap.Run(4).Started = m.now
+	m.now = m.now.Add(time.Second)
+	for id := 2; id <= 4; id++ {
+		r := m.snap.Run(id)
+		r.Status, r.Ended = core.Succeeded, m.now
+	}
+	m.setSnapshot(m.snap)
+	for _, w := range []int{56, 80} {
+		v = render(t, m, w, 16)
+		for _, want := range []string{"G1 · network · apply", "No matches in G1", "1 failed · 3 succeeded", "Peak 3", "0 Reset"} {
+			if !strings.Contains(v, want) {
+				t.Errorf("missing %q after execution\n%s", want, v)
+				break
+			}
+		}
+	}
+	if v = render(t, m, 38, 16); !strings.Contains(v, "1 failed · 3 succeeded") || !strings.Contains(v, "Peak 3") {
+		t.Fatal("the empty timeline has room for both outcomes", v)
+	}
+	if _, ok := m.current(false); ok || len(m.runRows()) != 0 {
+		t.Fatal("a hidden job became actionable")
+	}
+	typeText(m, "0")
+	if len(m.runRows()) != 4 || m.runGroup != 1 {
+		t.Fatal("reset lost group scope")
+	}
+}
+
+func TestEmptyTimelineFindsOtherOpenGroups(t *testing.T) {
+	m := parallelSample()
+	// The only archived failure is outside the two matching open groups.
+	for _, id := range []int{6, 7, 8} {
+		m.snap.Runs = append(m.snap.Runs, core.Run{ID: id, Group: id, Status: core.Failed, Action: tf.Apply, Job: m.snap.Run(2).Job, Ended: m.now})
+	}
+	m.snap.Run(8).Archived = m.now
+	m.keybindings = readBindings(t, `keybindings:
+  previous-group: Ctrl+O
+  next-group: Ctrl+N
+`)
+	typeText(m, "t9")
+	v := render(t, m, 56, 16)
+	if !strings.Contains(v, "2 runs in 2 other groups") || !strings.Contains(v, "Ctrl+O Ctrl+N") || strings.Contains(v, "1 failed") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyCtrlN)
+	if m.runGroup != 6 || !m.filters.Issues || len(m.runRows()) != 1 {
+		t.Fatal("next group lost the filter or selected an archived run")
+	}
+	typeText(m, "0*7")
+	v = render(t, m, 80, 24)
+	summary, _, _ := strings.Cut(v, "Peak")
+	if !strings.Contains(v, "Peak 2") || strings.Contains(summary, "1 review") {
+		t.Fatal("all groups included filtered runs", v)
+	}
+}
+
+func TestTimelineTotalsRespectArchivePagesAndExpiringMatches(t *testing.T) {
+	m := parallelSample()
+	m.snap.Run(1).Archived = m.now
+	m.snap.Run(5).Status = core.Failed
+	m.filters.Window = 15 * time.Minute
+	typeText(m, "t9")
+	v := render(t, m, 80, 24)
+	if !strings.Contains(v, "1 run in 1 other group") || len(m.runList.summary) != 3 {
+		t.Fatal("OPEN should exclude archived peers", v)
+	}
+	m.now = m.snap.Run(5).Ended.Add(m.filters.Window)
+	v = render(t, m, 80, 24)
+	if strings.Contains(v, "other group") || !m.runList.nextChange.IsZero() {
+		t.Fatal("expired matches should not offer a jump", v)
+	}
+	m.snap.MoreArchives = true
+	typeText(m, "047")
+	if len(m.runRows()) != 3 || len(m.runList.summary) != 3 {
+		t.Fatal("a partial archive page should only summarize matching rows")
+	}
+}

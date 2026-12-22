@@ -99,14 +99,14 @@ func (m *model) drawPanes(c canvas) {
 	if timeline && h < 6 && current.run != nil {
 		title += " / " + laneIdentity(current.run)
 	} else if timeline {
-		project, action = m.sharedLabels(rows.runs)
+		project, action = m.sharedLabels(m.runList.summary)
 		title += "  /  " + m.timelineTitle(project, action)
 	}
 	c.pane(left, 1, w, h, title, m.focus == list)
 	if m.focus == list && current.run != nil && m.view == runs {
 		m.runTitleKeys(c, current.run, w-width(title)-7)
 	}
-	if timeline && rows.len() > 0 && h >= 6 {
+	if timeline && len(m.runList.summary) > 0 && h >= 6 {
 		m.drawTimeline(c, h, rows.runs, rows.index, project, action)
 	} else {
 		m.table(c, left+1, 3, w-2, h-3, rows)

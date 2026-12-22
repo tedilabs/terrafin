@@ -35,13 +35,21 @@ func (m *model) emptyRuns() (string, []string) {
 		return keys.Label("5") + " OPEN · active runs & reviews", []string{"5", "Open", "4", "All", "0", "Reset filters"}
 	case m.quick == openRuns && m.snap.Total > 0 && !slices.ContainsFunc(m.snap.Runs, core.Run.Open):
 		return "No open runs · " + keys.Label("6") + " Archived", []string{"6", "Archived", "4", "All"}
+	case m.timeline && m.runGroup != 0 && (m.quick == openRuns || m.filter == ""):
+		message := "No matches in G" + strconv.Itoa(m.runGroup)
+		if m.runList.otherRuns > 0 {
+			message += "\n" + countLabel(m.runList.otherRuns, "run") + " in " + countLabel(m.runList.otherGroups, "other group")
+			message += " · " + shortcutLabel(keys, "[]") + " Jump"
+		}
+		if m.filter != "" {
+			return message, []string{"Esc", "Clear text", "*", "All groups", "0", "Reset"}
+		}
+		return message, []string{"*", "All groups", "0", "Reset filters"}
 	case m.filter != "":
 		if m.quick != openRuns || f != (core.RunFilter{}) {
 			return "No matches · " + keys.Label("0") + " Reset filters", []string{"Esc", "Clear text", "0", "Reset"}
 		}
 		return "No matches · Esc clears the filter", []string{"Esc", "Clear filter"}
-	case m.timeline && m.runGroup != 0:
-		return "No matches in G" + strconv.Itoa(m.runGroup), []string{"*", "All groups", "0", "Reset filters"}
 	case f != (core.RunFilter{}):
 		message := "No matching runs"
 		if m.quick == openRuns {
