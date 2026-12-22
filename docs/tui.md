@@ -248,11 +248,19 @@ shows stdout and stderr from the original commands, including the
 emitted by `plan -json` and `apply -json`. Opening this view never reruns
 Terraform or counts as [reviewing a plan](#compare-and-apply).
 
-- Use `/` to filter, `j` or `k` to scroll, `g` for the start and `End` to follow.
+- Use `j` or `k` to scroll, `g` for the start and `End` to follow new output.
+  Scroll past a page edge to load older or newer lines. `/` filters the
+  loaded page and stays active across pages.
 - `Esc` clears the filter, then returns to the previous view. `q` closes the viewer.
 - **Output can contain secrets.** Every terminal connected to the daemon
-  can request it. The [bounded buffer](architecture.md#terraform-output)
-  is lost when the daemon exits. Use `3` for the persistent log.
+  can request it. Check the label at the bottom of the viewer.
+
+**Encrypted** output survives daemon restarts for up to 24 hours after the
+command ends, subject to the [256 MiB storage limit](architecture.md#terraform-output).
+Use `terrafin --resume` to reopen Runs. If the OS keyring is locked, restore
+access and restart the daemon before reading saved files. **Memory only**
+output is temporary and disappears when the daemon exits. `3` always opens
+the separate run journal.
 
 ### Act on one run
 

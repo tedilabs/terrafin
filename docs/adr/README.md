@@ -10,7 +10,7 @@
 | [0005](0005-saved-plan-review.md) | Bind approval to one saved plan and revision |
 | [0006](0006-credentials-helpers.md) | Resolve hosted credentials from the acting terminal |
 | [0007](0007-state-cache.md) | Validate inventory and encrypt cached state details |
-| [0008](0008-run-history.md) | Run scheduling and history across terminals |
+| [0008](0008-run-history.md) | Schedule runs and protect command output across terminals |
 | [0009](0009-concurrent-provider-init.md) | Run independent jobs in parallel and coordinate provider installs |
 | [0017](0017-transitive-dependencies.md) | Trace module and provider use through child modules |
 | [0018](0018-dependency-graphs.md) | Build dependency graphs for one target |

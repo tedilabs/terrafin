@@ -82,12 +82,7 @@ func (db *inventoryDB) StoreDetails(ctx context.Context, src tf.StateSource, bin
 	if key.aead == nil {
 		return false
 	}
-	// Reserve a seal before use, including attempts lost to cancellation.
-	res, err := db.ExecContext(ctx, "UPDATE cache_key SET seals=seals+1 WHERE id=? AND seals>=0 AND seals<4294967295", key.id)
-	if err != nil {
-		return false
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
+	if !db.reserve(ctx, key.id, 1) {
 		return false
 	}
 	plaintext, err := json.Marshal(rows)
@@ -96,7 +91,7 @@ func (db *inventoryDB) StoreDetails(ctx context.Context, src tf.StateSource, bin
 	}
 	defer clear(plaintext)
 	ciphertext := key.aead.Seal(nil, nil, plaintext, e.aad(key.id, src, binding))
-	res, err = db.ExecContext(ctx, `INSERT OR REPLACE INTO details(identity,payload)
+	res, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO details(identity,payload)
         SELECT identity,? FROM inventory WHERE identity=? AND version=? AND digest=?`, ciphertext, src.Key, src.Version, e.hash)
 	if err != nil {
 		return false

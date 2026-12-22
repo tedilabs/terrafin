@@ -63,7 +63,8 @@ func (m *model) defaultGuide() (string, []shortcut) {
 			{"g  End", "Go to the start or follow new output"},
 			{"Esc", "Clear the filter or go back"},
 			{"q", "Close Terraform output"},
-			{"", "May contain secrets · daemon memory only"},
+			{"", "Scroll past a page edge to load more output"},
+			{"", "May contain secrets · encrypted or memory only"},
 		}
 	}
 	if m.runGraph != nil || m.graph != nil {

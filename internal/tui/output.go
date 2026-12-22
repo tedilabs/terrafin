@@ -16,7 +16,7 @@ import (
 // output and return to the exact log, table or timeline that opened it.
 type outputView struct {
 	listControls
-	id                         int
+	id, growth, request        int
 	raw, follow, reading, done bool
 	problem                    string
 	data                       core.Output
@@ -37,18 +37,37 @@ func (m *model) openOutput() {
 func (m *model) readOutput() {
 	p := m.output
 	r := m.snap.Run(p.id)
-	if r == nil || p.reading || p.done {
+	if r == nil || p.reading || p.done || p.data.Next != 0 {
 		return
 	}
-	p.reading = true
-	// If the run settles during the request, fetch the final tail once more.
-	settled := !r.Status.Active()
 	after := p.data.Skipped + int64(len(p.data.Lines))
-	m.send(d.Request{Op: d.Output, Run: p.id, After: after}, func(out d.Response, err error) {
-		if m.output != p {
+	// Rebase a growing tail instead of retaining the entire stream in the TUI.
+	if p.growth >= 256<<10 && p.data.Encrypted {
+		if !p.follow {
 			return
 		}
-		p.reading, p.done = false, settled
+		after = 0
+	}
+	m.fetchOutput(core.OutputPage{}, after)
+}
+
+func (m *model) fetchOutput(page core.OutputPage, after int64) {
+	p := m.output
+	r := m.snap.Run(p.id)
+	if r == nil {
+		return
+	}
+	page.Raw = p.raw
+	p.reading = true
+	p.request++
+	request := p.request
+	// If the run settles during the request, fetch the final tail once more.
+	settled := !r.Status.Active()
+	m.send(d.Request{Op: d.Output, Run: p.id, After: after, OutputPage: page}, func(out d.Response, err error) {
+		if m.output != p || request != p.request {
+			return
+		}
+		p.reading, p.done = false, settled && !out.Output.Saving
 		if err != nil {
 			p.done = true
 			p.problem = "Cannot read Terraform output"
@@ -58,6 +77,26 @@ func (m *model) readOutput() {
 			return
 		}
 		delta := out.Output
+		if delta.PagedDiff && p.raw != page.Raw {
+			m.fetchOutput(core.OutputPage{}, 0)
+			return
+		}
+		p.problem = delta.Problem
+		if after == 0 || delta.Skipped >= after || delta.Problem != "" {
+			p.data = delta
+			p.layout = outputLayout{}
+			p.growth = 0
+			if page.Forward {
+				p.scroll = 0
+			} else if page.Offset != 0 {
+				p.scroll = 1 << 24
+			}
+			return
+		}
+		p.data.Encrypted, p.data.PagedDiff, p.data.Saving = delta.Encrypted, delta.PagedDiff, delta.Saving
+		for _, line := range delta.Lines {
+			p.growth += len(line.Text) + 64
+		}
 		if delta.Skipped > p.data.Skipped {
 			n := min(delta.Skipped-p.data.Skipped, int64(len(p.data.Lines)))
 			p.data.Lines = slices.Delete(p.data.Lines, 0, int(n))
@@ -86,11 +125,26 @@ func (m *model) outputKey(e *tcell.EventKey) {
 		m.readLog()
 	case e.Rune() == 'o':
 		p.raw = !p.raw
+		if p.data.PagedDiff {
+			p.follow = true
+			m.fetchOutput(core.OutputPage{}, 0)
+		}
 	case e.Rune() == '/':
 		p.startFilter()
 	case delta != 0:
 		p.follow = e.Key() == tcell.KeyEnd
-		p.scroll = min(p.limit, max(0, p.scroll+delta))
+		switch {
+		case p.follow && (p.data.Next != 0 || p.growth >= 256<<10):
+			m.fetchOutput(core.OutputPage{}, 0)
+		case (e.Key() == tcell.KeyHome || e.Rune() == 'g') && p.data.Before != 0:
+			m.fetchOutput(core.OutputPage{Forward: true}, 0)
+		case delta < 0 && p.scroll == 0 && p.data.Before != 0:
+			m.fetchOutput(core.OutputPage{Offset: p.data.Before}, 0)
+		case delta > 0 && p.scroll == p.limit && p.data.Next != 0:
+			m.fetchOutput(core.OutputPage{Offset: p.data.Next, Forward: true}, 0)
+		default:
+			p.scroll = min(p.limit, max(0, p.scroll+delta))
+		}
 	}
 }
 
@@ -100,8 +154,12 @@ func (p *outputView) empty(r *core.Run) string {
 		return "Run no longer available"
 	case p.problem != "":
 		return p.problem
+	case p.filter != "" && (p.data.Before != 0 || p.data.Next != 0):
+		return "No matches on this page · scroll to search adjacent pages"
 	case p.filter != "":
 		return "No matches · Esc clears the filter"
+	case p.raw && len(p.data.Lines) > 0:
+		return "Command stream no longer retained · o Text for the saved plan"
 	case r.Status == core.Queued:
 		return "Queued · waiting for a run slot"
 	case !p.done:
@@ -109,7 +167,7 @@ func (p *outputView) empty(r *core.Run) string {
 	case p.data.Skipped > 0:
 		return "Output evicted · Esc returns to the run log"
 	default:
-		return "No output retained for this run. Output is available only for commands captured by this daemon."
+		return "No output retained for this run. Use 3 for the journal."
 	}
 }
 
@@ -147,8 +205,22 @@ func (m *model) drawOutput(c canvas) {
 		c.put(3, 2+i, w, row.text, row.style)
 	}
 	note := "May contain secrets"
-	if p.data.Skipped > 0 {
-		note = "Earlier output evicted"
+	switch {
+	case p.data.Encrypted:
+		note += " · encrypted"
+	case p.data.Saving:
+		note += " · opening keyring"
+	case len(p.data.Lines) > 0:
+		note += " · memory only"
+	}
+	if p.data.Skipped > 0 && p.data.Before == 0 {
+		note += " · earlier output evicted"
+	}
+	if p.data.Before != 0 {
+		note = "↑ Older · " + note
+	}
+	if p.data.Next != 0 {
+		note = "↓ Newer · " + note
 	}
 	if p.filter != "" {
 		note = "/" + p.filter + " · " + note

@@ -89,7 +89,7 @@ resource "terraform_data" "fixture" {
 	if err != nil || strings.Count(fmt.Sprint(ev), "Cancellation requested") != 1 {
 		t.Fatal(ev, err)
 	}
-	output, err := a.Output(2, 0)
+	output, err := a.Output(2, 0, OutputPage{})
 	if err != nil || !strings.Contains(fmt.Sprint(output.Lines), `"apply_start"`) {
 		t.Fatal("missing Terraform output after cancellation", err)
 	}

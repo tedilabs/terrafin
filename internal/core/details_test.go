@@ -27,11 +27,15 @@ type testKeys struct {
 }
 
 func (k *testKeys) store() *keyStore {
+	return k.forService(keyService)
+}
+
+func (k *testKeys) forService(name string) *keyStore {
 	return &keyStore{
 		set: func(service, id, value string) error {
 			k.mu.Lock()
 			defer k.mu.Unlock()
-			if k.denied || service != keyService {
+			if k.denied || service != name {
 				return errors.New("PRIVATE_FAILURE")
 			}
 			k.saves++
@@ -42,7 +46,7 @@ func (k *testKeys) store() *keyStore {
 			k.mu.Lock()
 			defer k.mu.Unlock()
 			k.gets++
-			if k.denied || service != keyService || id != k.id {
+			if k.denied || service != name || id != k.id {
 				return "", errors.New("PRIVATE_FAILURE")
 			}
 			return k.secret, nil

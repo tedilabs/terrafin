@@ -7,6 +7,10 @@ import (
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
+func (c *outputCache) read(id int, after int64) Output {
+	return c.page(id, after, OutputPage{})
+}
+
 func TestOutputRetention(t *testing.T) {
 	var cache outputCache
 	add := func(id int, text string) {
