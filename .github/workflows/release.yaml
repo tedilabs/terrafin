@@ -104,20 +104,9 @@ jobs:
         test -n "$HOMEBREW_TAP_TOKEN" || { echo "::error::Missing HOMEBREW_TAP_TOKEN"; exit 1; }
         goreleaser release --clean
 
-  homebrew:
-    name: Test the published Homebrew formula
+  install:
     needs: release
     if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
-    runs-on: macos-26-intel
-    timeout-minutes: 15
-    permissions: {}
-
-    steps:
-    - name: Install and test Terrafin
-      run: |-
-        if brew help trust >/dev/null 2>&1; then
-          brew trust --formula tedilabs/tap/terrafin
-        fi
-        brew install tedilabs/tap/terrafin
-        brew test tedilabs/tap/terrafin
-        test "$(terrafin --version)" = "terrafin ${GORELEASER_CURRENT_TAG#v}"
+    uses: ./.github/workflows/verify-installation.yaml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}

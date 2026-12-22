@@ -95,15 +95,15 @@ and checks the tag again before publishing. Keep the original tag in place.
 
 Stable tags also update `Formula/terrafin.rb` in
 [tedilabs/homebrew-tap](https://github.com/tedilabs/homebrew-tap) using the
-`HOMEBREW_TAP_TOKEN` Actions secret. A separate job installs the published
-formula on an Intel Mac and checks the reported version. A prerelease
-such as `v0.2.0-rc.1` leaves the stable formula unchanged. Keep GoReleaser
-pinned while using its deprecated `brews` publisher for Linuxbrew support.
+`HOMEBREW_TAP_TOKEN` Actions secret. A prerelease such as `v0.2.0-rc.1` leaves
+the stable formula unchanged. Keep GoReleaser pinned while using its
+deprecated `brews` publisher for Linuxbrew support.
 
-On a clean machine, run `brew test tedilabs/tap/terrafin` after installation.
-Test mise separately with the exact version from the release notes.
-Check that `terrafin --version` reports that version. A floating `@latest`
-may still resolve to an older release.
+After each stable release, [Verify installation](.github/workflows/verify-installation.yaml)
+installs Terrafin through mise and Homebrew on Ubuntu and macOS. It checks
+both executables against the release tag and runs `brew test`. To repeat
+these checks without republishing, choose **Actions → Verify installation →
+Run workflow** on `main` and enter the current stable tag.
 
 ## Review priorities
 
