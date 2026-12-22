@@ -24,6 +24,7 @@ type targetPicker struct {
 	state, plan      int
 	revision         uint64
 	choices, visible []targetChoice
+	keys             instanceKeys
 	marked           map[string]bool
 	previous         map[string]string
 }
@@ -124,12 +125,14 @@ func (m *model) openTargets(p *targetPicker) {
 
 func (p *targetPicker) refilter() {
 	p.visible = slices.Grow(p.visible[:0], len(p.choices))
+	p.keys = instanceKeys{}
 	query := strings.ToLower(p.filter)
 	for _, choice := range p.choices {
 		previous := p.previous[choice.address]
 		if query == "" || strings.Contains(strings.ToLower(choice.address), query) || strings.Contains(changeLabel(choice.status), query) ||
 			previous != "" && strings.Contains("move from "+strings.ToLower(previous), query) {
 			p.visible = append(p.visible, choice)
+			p.keys.add(choice.address)
 		}
 	}
 	p.move(0)
@@ -146,6 +149,36 @@ func (p *targetPicker) hidden() int {
 		}
 	}
 	return hidden
+}
+
+// Separate off-screen marks in the confirmation without changing job order.
+// The change belongs to the source plan, not to the requested operation.
+func (p *targetPicker) selection() (hidden, visible []string) {
+	shown := make(map[string]bool, len(p.marked))
+	for _, v := range p.visible {
+		if p.marked[v.address] {
+			shown[v.address] = true
+		}
+	}
+	for _, v := range p.choices {
+		if !p.marked[v.address] {
+			continue
+		}
+		origin := "From State"
+		if p.plan != 0 {
+			origin = fmt.Sprintf("From plan #%d · %s", p.plan, changeLabel(v.status))
+		}
+		entry := origin + "\n    " + v.address
+		if old := p.previous[v.address]; old != "" {
+			entry += "\n    From  " + old
+		}
+		if shown[v.address] {
+			visible = append(visible, entry)
+		} else {
+			hidden = append(hidden, "Hidden by filter · "+entry)
+		}
+	}
+	return hidden, visible
 }
 
 func (p *targetPicker) backLabel() string {
@@ -247,7 +280,8 @@ func (m *model) drawTargets(c canvas, panel *dialog) {
 	if p.plan != 0 {
 		source = fmt.Sprintf("Plan #%d", p.plan)
 	}
-	c.pane(0, 1, c.w, c.h-2, "Targets  /  "+source+"  ·  "+m.label(p.target), true)
+	title := "Targets  /  " + source + "  ·  "
+	c.pane(0, 1, c.w, c.h-2, title+m.targetLabel(p.target, c.w-6-width(title)), true)
 	counts := fmt.Sprintf("%d selected", len(p.marked))
 	if hidden := p.hidden(); hidden > 0 {
 		counts += fmt.Sprintf(" · %d hidden", hidden)
@@ -264,7 +298,14 @@ func (m *model) drawTargets(c canvas, panel *dialog) {
 		label = "CHANGE"
 	}
 	c.put(column, 3, 11, label, muted.Bold(true))
-	p.page = c.h - 9
+	var preview []string
+	if width(p.cursor) > column-9 {
+		preview = wrap(p.cursor, c.w-6)
+		if len(preview) > min(c.h-12, 4) {
+			preview = nil
+		}
+	}
+	p.page = c.h - 9 - len(preview)
 	start := window(p.index(), len(p.visible), p.page)
 	if len(p.visible) == 0 {
 		c.put(3, 5, c.w-6, "No matches · Esc clears the filter", muted)
@@ -283,20 +324,23 @@ func (m *model) drawTargets(c canvas, panel *dialog) {
 		if p.previous[v.address] != "" {
 			x = c.put(x, y, 2, "→ ", sky.Background(bg))
 		}
-		c.put(x, y, column-x-1, tail(v.address, column-x-1), bright.Background(bg))
+		c.put(x, y, column-x-1, p.keys.label(v.address, column-x-1), bright.Background(bg))
 		text, style := v.status, color(v.status)
 		if p.plan != 0 {
 			text, style = changeLabel(v.status), graphStyle(v.status)
 		}
 		c.put(column, y, 11, text, style.Background(bg))
 	}
-	c.rule(2, c.h-5, c.w-4, border)
+	c.rule(2, c.h-5-len(preview), c.w-4, border)
+	for i, line := range preview {
+		c.put(3, c.h-4-len(preview)+i, c.w-6, line, bright)
+	}
 	if old := p.previous[p.cursor]; old != "" {
 		c.put(3, c.h-4, c.w-6, "Move from  "+tail(old, c.w-17), sky)
-	} else if width(p.cursor) > column-9 {
-		c.put(3, c.h-4, c.w-6, tail(p.cursor, c.w-6), bright)
+	} else if p.cursor == "" {
+		c.keys(3, c.h-4, c.w-6, "0", "Clear all", "Esc", "Clear filter")
 	} else {
-		c.keys(3, c.h-4, c.w-6, "Ctrl+A", "Add visible", "0", "Clear all", "Enter", "Show address")
+		c.keys(3, c.h-4, c.w-6, "Enter", "Address", "0", "Clear all", "Ctrl+A", "Add visible")
 	}
 	hint := "Terraform may add dependencies. Review the entire plan."
 	if p.previous[p.cursor] != "" {
@@ -314,6 +358,10 @@ func (m *model) drawTargets(c canvas, panel *dialog) {
 		c.put(3, c.h-3, c.w-6, hint, muted)
 	}
 	if !p.overlayFooter(c, teal) {
-		c.keys(1, c.h-1, c.w-10, "Space", "Mark", "/", "Filter", "p", "Plan", "a", "Review", "d", "Destroy", "Esc", p.backLabel())
+		mark := "Mark"
+		if p.marked[p.cursor] {
+			mark = "Unmark"
+		}
+		c.keys(1, c.h-1, c.w-10, "Space", mark, "/", "Filter", "p", "Plan", "a", "Review", "d", "Destroy", "Esc", p.backLabel())
 	}
 }

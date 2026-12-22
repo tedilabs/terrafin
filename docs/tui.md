@@ -116,7 +116,8 @@ Press **`b`** to open Targets for one workspace.
 | A pending plan or destroy plan in Runs or comparison | Planned changes, including new instances absent from state |
 
 1. Search with `/` by address, status or change. Try `/+ create` for additions
-   or `/replace` for either replacement order. `Enter` reveals the full address.
+   or `/replace` for either replacement order. State and Targets shorten long
+   instance keys for display. `Enter` in Targets reveals the full address.
 2. Mark at least one row. `Space` toggles a row and `Ctrl+A` adds visible
    rows. **Marks persist across searches.** Check the hidden count.
    `0` clears all marks. `Esc` clears the filter before closing Targets.
@@ -124,8 +125,9 @@ Press **`b`** to open Targets for one workspace.
    Selecting the row targets both addresses. A targeted destroy keeps
    that pair. Select every required move explicitly or review a full plan.
 4. Press `p` for a fresh plan, `a` to review changes or `d` to review
-   destruction. Verify the exact addresses and hidden marks, then confirm
-   with `Tab` and `Enter`.
+   destruction. The confirmation lists hidden marks first. **From plan**
+   describes the original change. A new plan can differ, especially for a
+   destroy request. Check all addresses, then confirm with `Tab` and `Enter`.
 
 Picking addresses leaves the original plan in Runs and grants no approval.
 Review can reuse the latest matching attempt only if it is pending for the

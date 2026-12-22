@@ -321,7 +321,7 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 			line += "  ·  " + t.VarFile
 		}
 		line = fmt.Sprintf("%d.  %s  ·  %s\n    %s", i+1, note, line, location(t))
-		if len(j.Addresses) > 0 {
+		if len(j.Addresses) > 0 && (source == nil || !j.Targeted()) {
 			line += "\n    " + strings.Join(j.Addresses, "\n    ")
 		}
 		if r.id != 0 {
@@ -406,9 +406,12 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 				scope = fmt.Sprintf("%d addresses", len(jobs[0].Addresses))
 				note += "\nMoves require both addresses. Verify each source and destination."
 			}
-			if hidden := source.hidden(); hidden > 0 {
-				scope += " · " + countLabel(hidden, "hidden mark")
+			hidden, visible := source.selection()
+			if len(hidden) > 0 {
+				scope += " · " + countLabel(len(hidden), "hidden mark")
+				note = strings.Join(hidden, "\n") + "\n\n" + note
 			}
+			lines = append(lines, visible...)
 		}
 		note += "\nTerraform may include dependencies. Follow with a full plan."
 	}

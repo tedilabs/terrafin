@@ -49,7 +49,7 @@ func (m *model) columns(w int, rows []row) []column {
 		return workspaceColumns(w, rows)
 	case stateView:
 		n := w - 4 - status.size
-		return []column{{"RESOURCE ADDRESS", n, func(r row) string { return tail(r.name, n-1) }}, status}
+		return []column{{"RESOURCE ADDRESS", n, func(r row) string { return m.state.keys.label(r.name, n-1) }}, status}
 	case runs:
 		title = "TARGET"
 		before = append(before, column{"RUN", 7, func(r row) string { return "#" + r.id }})
