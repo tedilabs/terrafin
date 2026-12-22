@@ -55,19 +55,37 @@ file when present. Reload workspaces after adding or removing one.
 
 ## Terraform output
 
-The daemon keeps a separate [output buffer](tui.md#read-terraform-output)
+The daemon keeps separate [command output](tui.md#read-terraform-output)
 for each run. It captures plan and apply streams, initialization, validation,
 formatting and state maintenance commands. The text view uses Terraform's
 `@message` and diagnostics, plus the existing `terraform show -no-color`
 rendering of a saved plan. State pulls, `show -json`, credentials helpers
 and discovery are excluded.
 
-The buffer allows about 4 MiB per run and 64 MiB in total, including line
-overhead. Old lines roll off first within a run. At the global limit the
-least recently written run loses its buffer. Individual lines are clipped
-at 1 MiB. The viewer wraps text and neutralizes terminal control characters.
-Output is available across reconnects to the same daemon until eviction,
-run deletion or daemon exit.
+Each run has one private file. Terrafin compresses blocks of about 64 KiB
+with gzip, then seals each block with AES-256-GCM. The authenticated context
+binds the format, key ID, run ID and byte offset. A final block marks a
+complete file. After an interruption, only authenticated blocks that reached
+disk can be recovered. The viewer starts at the last 256 KiB and reads adjacent
+blocks on demand. Pages can grow to fit a whole block or line. Individual
+lines are clipped at 1 MiB and terminal control characters are neutralized.
+
+The output key is separate from the [state key](adr/0007-state-cache.md).
+Terrafin requests it on first use from macOS Keychain or Linux Secret Service
+under `io.tedilabs.terrafin.output`. The daemon can reuse the unlocked key
+until exit. SQLite holds its fingerprint and usage counter. A missing or
+unverified key never triggers replacement of an existing key.
+
+When the keyring or storage is unavailable, the daemon keeps a tail of
+about 256 KiB per run in memory, allowing one longer line. All run buffers
+share a 4 MiB budget including line overhead. Temporary homes use this mode
+without contacting the desktop keyring.
+
+Output expires 24 hours after execution ends or when its run is deleted.
+Cleanup runs at startup and while the daemon is running. At 256 MiB of
+files, Terrafin evicts the oldest completed outputs first. If active runs
+leave no room, the affected writer falls back to memory. These limits are
+independent of [journal retention](#archive-and-retention).
 
 ## From plan to apply
 
@@ -119,8 +137,9 @@ Databases and recovered state use `0600`.
 
 | Path | Contents |
 | --- | --- |
-| `terrafin.db` | Run records, targets, links, selected log events, graph summaries and verification data for pending plans |
+| `terrafin.db` | Runs, links, selected events, graph summaries, plan verification data and output key metadata |
 | `inventory.db` | [Plaintext inventory and encrypted state details](adr/0007-state-cache.md) |
+| `output/run-<id>.tfo` | [Compressed and encrypted command output](#terraform-output), mode `0600` |
 | `work/run-<id>/` | Private source, data, optional plugin cache and saved plan. An apply uses its plan's directory |
 | `recovery/backup-*/before.tfstate` | State saved before a move, forget, taint or untaint |
 | `recovery/upload-*/errored.tfstate` | State rescued after a failed upload. If rescue fails, keep the reported working directory |

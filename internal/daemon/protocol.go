@@ -56,6 +56,7 @@ type Request struct {
 	Run            int
 	ExpectedStatus core.Status
 	After          int64
+	OutputPage     core.OutputPage
 	Known          core.Revision
 	RunRevision    uint64
 	ExpectedLimit  int
@@ -150,7 +151,7 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 	case Events:
 		out.Events, err = a.Events(r.Run, r.After)
 	case Output:
-		out.Output, err = a.Output(r.Run, r.After)
+		out.Output, err = a.Output(r.Run, r.After, r.OutputPage)
 	case RunGraph:
 		out.RunGraph, err = a.RunGraph(r.Run)
 	case SetLimit:

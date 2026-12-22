@@ -145,6 +145,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 	} else {
 		out, err = executor.Prepare(ctx, t.job, log)
 	}
+	c.output.finish(t.run, time.Now())
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t.cancel()

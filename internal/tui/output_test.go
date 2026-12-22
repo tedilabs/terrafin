@@ -197,3 +197,73 @@ func TestOutputHandlesEvictionAndFinalPoll(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestOutputPagesStayPinnedAndPreserveFilter(t *testing.T) {
+	m := parallelSample()
+	m.snap.Run(2).Status = core.Succeeded
+	var reads int
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Op != d.Output || req.Run != 2 || req.After != 0 {
+			t.Fatal(req)
+		}
+		reads++
+		page := req.OutputPage
+		p := core.Output{Encrypted: true}
+		switch page {
+		case core.OutputPage{}:
+			p.Before, p.Skipped = 20, 2
+		case core.OutputPage{Offset: 20}, core.OutputPage{Offset: 10, Forward: true}:
+			p.Before, p.Next, p.Skipped = 10, 20, 1
+		case core.OutputPage{Offset: 10}, core.OutputPage{Forward: true}:
+			p.Next = 10
+		default:
+			t.Fatal(page)
+		}
+		p.Lines = []tf.OutputLine{{Command: "init", Text: []string{"first-log", "middle-log", "last-log"}[p.Skipped]}}
+		reply(d.Response{Output: p}, nil)
+	}
+	check := func(want string) {
+		t.Helper()
+		if screen := render(t, m, 112, 18); !strings.Contains(screen, want) || !strings.Contains(screen, "encrypted") || strings.Contains(screen, "evicted") {
+			t.Fatal(screen)
+		}
+	}
+	typeText(m, "o")
+	check("last-log")
+	press(m, tcell.KeyPgUp)
+	check("middle-log")
+	typeText(m, "g")
+	check("first-log")
+	typeText(m, "/middle")
+	press(m, tcell.KeyEnter)
+	check("No matches")
+	press(m, tcell.KeyPgDn)
+	check("middle-log")
+	press(m, tcell.KeyEsc)
+	press(m, tcell.KeyEnd)
+	check("last-log")
+	if !m.output.follow || reads != 5 {
+		t.Fatal(reads)
+	}
+}
+
+func TestOutputModeChangedDuringPageRead(t *testing.T) {
+	m := parallelSample()
+	m.snap.Run(2).Status = core.Succeeded
+	var req d.Request
+	var accept func(d.Response, error)
+	m.send = func(r d.Request, f func(d.Response, error)) { req, accept = r, f }
+	typeText(m, "oo")
+	accept(d.Response{Output: core.Output{Encrypted: true, PagedDiff: true, Before: 123, Lines: []tf.OutputLine{{Command: "show", Text: "last diff"}}}}, nil)
+	if !req.OutputPage.Raw {
+		t.Fatal("raw stream was hidden behind a saved diff")
+	}
+	accept(d.Response{Output: core.Output{Encrypted: true, PagedDiff: true, Lines: []tf.OutputLine{{Command: "plan", Text: "terminal stream"}}}}, nil)
+	if s := render(t, m, 110, 21); !strings.Contains(s, "terminal stream") {
+		t.Fatal(s)
+	}
+	typeText(m, "o")
+	if req.OutputPage.Raw {
+		t.Fatal("did not return to saved diff")
+	}
+}

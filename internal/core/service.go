@@ -85,6 +85,7 @@ func Open(dir string, settings config.Settings) (*Core, error) {
 	if c.failure != nil {
 		return nil, errors.Join(c.failure, h.Close())
 	}
+	c.output.open(dir, h.DB, systemKeys(dir), c.runs)
 	c.inventory, _ = openInventory(dir)
 	c.probeSlots = make(chan struct{}, 4)
 	return c, nil
@@ -144,6 +145,7 @@ func (c *Core) Close() error {
 	}
 	c.mu.Unlock()
 	c.probes.Wait()
+	c.output.close()
 	if c.inventory != nil {
 		err = errors.Join(err, c.inventory.Close())
 	}

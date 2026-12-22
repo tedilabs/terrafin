@@ -139,6 +139,7 @@ func (a *Client) Resolve(id int, revision uint64, confirmation string) error {
 }
 
 func (c *Core) Tick(now time.Time) {
+	c.output.expire(now)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for id, v := range c.reviews {
