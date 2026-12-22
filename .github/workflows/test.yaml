@@ -7,7 +7,10 @@ on:
     - main
 
   pull_request: {}
-  workflow_call: {}
+  workflow_call:
+    inputs:
+      ref:
+        type: string
 
 
 permissions:
@@ -20,7 +23,7 @@ env:
 
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 
@@ -35,12 +38,13 @@ jobs:
       matrix:
         os:
         - ubuntu-latest
-        - macos-latest
+        - macos-26-intel
 
     steps:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
+        ref: ${{ inputs.ref }}
         persist-credentials: false
 
     - name: Set up Go, Terraform and GoReleaser
@@ -82,16 +86,12 @@ jobs:
     - name: Check Go formatting, vet and race tests
       run: make check
 
-    - name: Install tmux on Linux
-      if: runner.os == 'Linux'
-      run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
-
-    - name: Install tmux on macOS
-      if: runner.os == 'macOS'
-      run: command -v tmux || brew install tmux
-
-    - name: Test the terminal workflow
-      run: make smoke
+    - name: Test the terminal workflow with a prebuilt tmux
+      run: |
+        tmux_tool=tmux@3.8a
+        mise install "$tmux_tool"
+        tmux_bin=$(mise which tmux --tool "$tmux_tool")
+        PATH="$(dirname "$tmux_bin"):$PATH" make smoke
 
     - name: Check release dependencies for known vulnerabilities
       if: runner.os == 'Linux'

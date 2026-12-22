@@ -89,11 +89,16 @@ reruns the test matrix and checks that the commit is on `main`. GoReleaser
 publishes four archives and `checksums.txt` to GitHub Releases. The mise
 GitHub backend reads those assets directly.
 
+If a run stops before publication, use **Actions → Release → Run workflow**
+on `main` and enter the existing tag. The workflow tests the tagged commit
+and checks the tag again before publishing. Keep the original tag in place.
+
 Stable tags also update `Formula/terrafin.rb` in
 [tedilabs/homebrew-tap](https://github.com/tedilabs/homebrew-tap) using the
-`HOMEBREW_TAP_TOKEN` Actions secret. A prerelease such as `v0.2.0-rc.1`
-leaves the stable formula unchanged. Keep the GoReleaser version pinned
-while using its deprecated `brews` publisher for Linuxbrew support.
+`HOMEBREW_TAP_TOKEN` Actions secret. A separate job installs the published
+formula on an Intel Mac and checks the reported version. A prerelease
+such as `v0.2.0-rc.1` leaves the stable formula unchanged. Keep GoReleaser
+pinned while using its deprecated `brews` publisher for Linuxbrew support.
 
 Verify the release on a clean machine with `brew test tedilabs/tap/terrafin`
 after installation and `mise exec github:tedilabs/terrafin@latest -- terrafin --version`.
