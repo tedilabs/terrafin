@@ -16,7 +16,7 @@ require (
 	github.com/zalando/go-keyring v0.2.9
 	github.com/zclconf/go-cty v1.20.1
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/mod v0.43.0
+	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.37.0
 	gonum.org/v1/gonum v0.18.0
