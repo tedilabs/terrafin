@@ -27,7 +27,7 @@ func TestNonInteractiveCLI(t *testing.T) {
 		want string
 		code int
 	}{
-		{"-h", "terrafin --resume", 0},
+		{"-h", "Open Runs without scanning projects", 0},
 		{"--help", "terrafin -a, --all", 0},
 		{"--version", "terrafin " + version, 0},
 		{"--missing", "flag provided but not defined", 1},

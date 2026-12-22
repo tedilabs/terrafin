@@ -3,7 +3,7 @@
 [Terminal guide](tui.md) · [Configuration](../README.md#configuration) · [Decision records](adr/README.md)
 
 One executable runs both the terminal client and the daemon. One daemon
-per OS user and state directory [shares runs](adr/0008-shared-runs.md)
+per OS user and state directory [schedules runs](adr/0008-run-history.md)
 across checkouts. Each connection has its own catalog, environment and
 inspection records.
 

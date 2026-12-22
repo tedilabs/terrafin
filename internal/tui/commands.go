@@ -142,7 +142,7 @@ func (m *model) setLimit(n int) {
 		return
 	}
 	body := fmt.Sprintf("All terminals · %d → %d concurrent runs\n\nRaising the limit may start queued jobs immediately. Lowering it leaves running jobs alone. The limit lasts until the daemon exits.", old, n)
-	m.confirm("Change shared run limit", body, "Set limit", false, func(string) {
+	m.confirm("Change run limit", body, "Set limit", false, func(string) {
 		m.dialog = nil
 		req := d.Request{Op: d.SetLimit, ExpectedLimit: old}
 		req.Settings.MaxParallel = n
@@ -150,7 +150,7 @@ func (m *model) setLimit(n int) {
 			if err != nil {
 				m.warn(err)
 			} else {
-				m.notice(fmt.Sprintf("Shared run limit set to %d", n))
+				m.notice(fmt.Sprintf("Run limit set to %d", n))
 			}
 			m.refresh()
 		})
@@ -269,9 +269,9 @@ func (m *model) commandBar(c canvas, x, y int) {
 		case !strings.Contains(in.value, " "):
 			action, short = "Enter Edit · Esc Cancel", "Enter Edit"
 		case n > current:
-			action, short = "Enter reviews a higher shared limit", "Enter Raise limit"
+			action, short = "Enter Review increase", "Enter Raise limit"
 		case n > 0 && n < current:
-			action, short = "Enter reviews a lower shared limit", "Enter Lower limit"
+			action, short = "Enter Review decrease", "Enter Lower limit"
 		case n == current:
 			action, short = "Unchanged · Enter Close", "Enter Close"
 		}
@@ -284,7 +284,7 @@ func (m *model) commandBar(c canvas, x, y int) {
 	}
 	value := strings.ToLower(in.value)
 	if value == "sessions" {
-		hint("Enter Open shared Runs", muted)
+		hint("Enter Open Runs", muted)
 		return
 	}
 	options := in.matches

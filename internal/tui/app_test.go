@@ -195,7 +195,7 @@ func TestParallelCommand(t *testing.T) {
 		t.Fatal("limit editor did not show the current value")
 	}
 	typeText(m, "12")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "higher shared limit") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Enter Review increase") {
 		t.Fatal(v)
 	}
 	press(m, tcell.KeyEsc)
@@ -222,7 +222,7 @@ func TestParallelCommand(t *testing.T) {
 	}
 	m.filter = "prod"
 	typeText(m, ":parallel 6")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "lower shared limit") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Enter Review decrease") {
 		t.Fatal(v)
 	}
 	press(m, tcell.KeyEnter)
@@ -231,6 +231,9 @@ func TestParallelCommand(t *testing.T) {
 	}
 	press(m, tcell.KeyTab)
 	press(m, tcell.KeyEnter)
+	if m.banner != "Run limit set to 6" {
+		t.Fatal(m.banner)
+	}
 	if limit != 6 || m.input != nil || m.view != runs || !m.timeline || m.filter != "prod" {
 		t.Fatal("changing the run limit lost the current view")
 	}

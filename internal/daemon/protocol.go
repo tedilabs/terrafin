@@ -1,4 +1,4 @@
-// Package daemon connects the terminal and the shared run scheduler.
+// Package daemon connects the terminal to the run scheduler.
 package daemon
 
 import (

@@ -228,7 +228,7 @@ module "worker" {
 	show("v", "[5 OPEN]")
 	show("", ":parallel 10")
 	show(":pa Tab 2 0 Left DC", ":parallel 2 ")
-	show("Enter", "Change shared run limit")
+	show("Enter", "Change run limit")
 	show("Tab Enter", ":parallel 2")
 	show("a", "0 included")
 	show("C-g", "Saved changes ·")

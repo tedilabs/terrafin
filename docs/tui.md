@@ -168,7 +168,7 @@ applies leave completed changes in place.
 
 ![Run 6 applies plan 4 to api/stage. The log records the new replica and final outcome.](images/runs.png)
 
-### Open shared Runs
+### Open Runs
 
 Run `terrafin --resume` from any directory. Logs remain readable without
 the checkout. Check the recorded path before pressing `Ctrl+L` to load

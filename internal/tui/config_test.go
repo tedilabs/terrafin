@@ -63,7 +63,7 @@ func TestConfigBrowser(t *testing.T) {
 	}
 }
 
-func TestConfigSharedLimit(t *testing.T) {
+func TestConfigRunLimit(t *testing.T) {
 	requested, err := config.Parse([]string{"--resume", "--max-parallel=8"}, t.TempDir(), func(string) (string, bool) { return "", false })
 	if err != nil {
 		t.Fatal(err)

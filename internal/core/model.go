@@ -1,4 +1,4 @@
-// Package core owns the shared run history and the lifecycle of Terraform jobs.
+// Package core owns run history and the lifecycle of Terraform jobs.
 package core
 
 import (
