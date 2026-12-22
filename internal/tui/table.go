@@ -137,12 +137,7 @@ func (m *model) table(c canvas, x, y, w, h int, rows rowList) {
 		pos += col.size
 	}
 	if rows.len() == 0 {
-		for i, line := range wrap(m.empty(), w-5) {
-			if i >= h {
-				break
-			}
-			c.put(x+2, y+i, w-4, line, muted)
-		}
+		m.drawEmpty(c, x, y, w, h)
 		return
 	}
 	start := window(rows.index, rows.len(), h)
@@ -257,6 +252,15 @@ func (m *model) resumeHint() string {
 }
 
 const scanHint = "q then run terrafin -a"
+
+func (m *model) drawEmpty(c canvas, x, y, w, h int) {
+	for i, line := range wrapText(m.empty(), w-5, m.view == runs && m.timeline) {
+		if i >= h {
+			break
+		}
+		c.put(x+2, y+i, w-4, line, muted)
+	}
+}
 
 func (m *model) empty() string {
 	if isDependencyView(m.view) && !m.dependencies.choosing && m.missingDependencyScope() {

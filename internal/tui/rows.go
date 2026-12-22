@@ -251,10 +251,12 @@ type runView struct {
 }
 
 type runList struct {
-	view       runView
-	nextChange time.Time
-	peak       int
-	rows       []*core.Run
+	view                   runView
+	nextChange             time.Time
+	peak                   int
+	rows                   []*core.Run
+	summary                []*core.Run
+	otherRuns, otherGroups int
 }
 
 func (m *model) runRows() []*core.Run {
@@ -266,9 +268,20 @@ func (m *model) runRows() []*core.Run {
 	var nextChange time.Time
 	matches := core.RunMatcher(m.filter)
 	rows := make([]*core.Run, 0, len(s.Runs))
+	pinned := m.timeline && m.runGroup != 0
+	// Only OPEN contains a complete group. Archive pages can omit peers.
+	openGroup := pinned && m.quick == openRuns
+	filtered := m.filter != "" || m.filters != (core.RunFilter{})
+	var summary []*core.Run
 	for i := len(s.Runs) - 1; i >= 0; i-- {
 		r := &s.Runs[i]
-		if m.timeline && m.runGroup != 0 && r.Group != m.runGroup || !m.quick.matches(r) || !m.filters.Matches(r, m.now) || !matches(r) {
+		if pinned && r.Group != m.runGroup || !m.quick.matches(r) {
+			continue
+		}
+		if openGroup && filtered {
+			summary = append(summary, r)
+		}
+		if !m.filters.Matches(r, m.now) || !matches(r) {
 			continue
 		}
 		nextChange = m.filters.NextChange(r, nextChange)
@@ -281,7 +294,23 @@ func (m *model) runRows() []*core.Run {
 	}
 	m.runList = runList{view: view, rows: rows, nextChange: nextChange}
 	if m.timeline {
-		m.runList.peak = peakRuns(rows, m.now)
+		if summary == nil {
+			summary = rows
+		}
+		m.runList.summary = summary
+		m.runList.peak = peakRuns(summary, m.now)
+	}
+	if openGroup && len(rows) == 0 {
+		groups := make(map[int]bool)
+		for i := range s.Runs {
+			r := &s.Runs[i]
+			if r.Group != m.runGroup && r.Open() && m.filters.Matches(r, m.now) && matches(r) {
+				groups[r.Group] = true
+				m.runList.otherRuns++
+				m.runList.nextChange = m.filters.NextChange(r, m.runList.nextChange)
+			}
+		}
+		m.runList.otherGroups = len(groups)
 	}
 	return rows
 }

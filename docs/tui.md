@@ -231,8 +231,14 @@ diagnostics, which can include private values.
 
 Press `t` to toggle the selected group's [timeline](../README.md).
 Dots show queue time, lines show execution and triangles mark running jobs.
-**Peak** counts the most jobs running at once among matches. Switch groups with
-`[` and `]`. `*` toggles between one group and all matches.
+**Peak** counts the most jobs running at once. In a single **OPEN** group,
+filters narrow the lanes. When the summary says **Group**, its counts, time
+axis and peak still cover all open runs in that group, even after the last
+active job finishes. Other views summarize the loaded matches.
+
+Press `[` or `]` to jump between matching groups without clearing filters.
+Press `*` to compare groups. Look for **GROUP** beside the run ID, or read
+the selected run's group below the chart on a narrow screen.
 
 ### Follow a run graph
 
