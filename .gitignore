@@ -9,6 +9,17 @@ terraform.tfstate.d/
 crash.log
 crash.*.log
 
-# Local builds
+# Local builds and test output
+/terrafin
 /bin/
 /dist/
+*.test
+*.out
+coverage.*
+
+# Local editor and OS files
+.DS_Store
+._*
+*.swp
+*.swo
+*~
