@@ -25,8 +25,13 @@ subject such as `fix(tui): preserve the selected workspace after reload`.
 Run `pre-commit run --all-files` to check Go, Terraform formatting, YAML and
 trailing whitespace before opening a PR.
 
-Use Go 1.26 or newer, Git, Make, Terraform CLI 1.16.3 and tmux. Some tests
-skip when Terraform is missing. Check `terraform version` first.
+Use Go 1.26 or newer, Git, Make, Terraform CLI 1.16.3 and tmux. To match CI,
+run `mise install` with the versions in [mise.toml](mise.toml). Check
+`terraform version` first. Some tests skip when Terraform is missing.
+
+On pull requests and pushes to `main`, CI runs `make check` and `make smoke`
+on Linux and macOS. Linux also runs `govulncheck` and verifies all four
+archives from `make dist` and their checksums. CI does not publish packages.
 
 | Change | Check |
 | --- | --- |
