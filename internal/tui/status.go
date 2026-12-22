@@ -16,7 +16,7 @@ func (m *model) header(c canvas) {
 	switch {
 	case m.dialog != nil && m.dialog.targets != nil && !m.help:
 		links = []string{"Esc", m.dialog.targets.backLabel()}
-	case m.dialog != nil || m.help || m.graph != nil || m.runGraph != nil:
+	case m.dialog != nil || m.help || m.graph != nil || m.runGraph != nil || m.output != nil:
 		links = []string{"Esc", "Back"}
 	case m.input != nil:
 		links = []string{"Esc", "Cancel"}
@@ -84,6 +84,8 @@ func (m *model) statusBar(c canvas) {
 		if m.graph.target.Root == "" {
 			scope = "Module calls"
 		}
+	} else if m.output != nil {
+		scope = fmt.Sprintf("Output #%d", m.output.id)
 	} else if m.runGraph != nil {
 		scope = fmt.Sprintf("Graph #%d", m.runGraph.id)
 	} else if m.dialog != nil && m.dialog.targets != nil {
@@ -120,7 +122,7 @@ func (m *model) statusBar(c canvas) {
 		left = c.put(left, y, width(label), label, bright.Background(surface))
 		left = c.put(left, y, 1, arrow, muted.Background(surface))
 	}
-	if m.dialog != nil || m.help || m.graph != nil || m.runGraph != nil {
+	if m.dialog != nil || m.help || m.graph != nil || m.runGraph != nil || m.output != nil {
 		return
 	}
 	hint := ""

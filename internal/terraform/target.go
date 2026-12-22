@@ -25,7 +25,9 @@ type Runner struct {
 	Details DetailCache
 	// OnResource records the allowlisted event in place of its plain log line.
 	OnResource func(ResourceEvent)
-	transport  http.RoundTripper
+	// OnOutput receives stdout and stderr concurrently for an explicit run.
+	OnOutput  func(OutputLine)
+	transport http.RoundTripper
 }
 
 type Target struct {

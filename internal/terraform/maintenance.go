@@ -79,7 +79,7 @@ func (r Runner) validate(ctx context.Context, w work, log Log) error {
 	if err != nil {
 		return err
 	}
-	b, err := cmd.Output()
+	b, err := r.output(cmd, "validate")
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

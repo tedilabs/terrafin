@@ -40,6 +40,8 @@ func (m *model) editing() bool {
 		return m.graph.page().edit != nil
 	case m.runGraph != nil:
 		return m.runGraph.edit != nil
+	case m.output != nil:
+		return m.output.edit != nil
 	case m.dialog != nil:
 		return m.dialog.typing() || m.dialog.targets != nil && m.dialog.targets.edit != nil
 	default:

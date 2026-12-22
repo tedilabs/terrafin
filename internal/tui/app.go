@@ -71,6 +71,7 @@ type model struct {
 	dependencies     *dependencyPage
 	graph            *graphViewer
 	runGraph         *progressView
+	output           *outputView
 	graphID          uint64
 	lookupVersions   func(context.Context, []string, func(string, string, error))
 	focus            pane
@@ -399,6 +400,10 @@ func (m *model) refresh() {
 }
 
 func (m *model) readLog() {
+	if m.output != nil {
+		m.readOutput()
+		return
+	}
 	if m.view != runs {
 		return
 	}

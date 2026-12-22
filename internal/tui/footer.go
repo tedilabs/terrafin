@@ -128,11 +128,11 @@ func (m *model) previewFooter(c canvas) {
 	case m.view != runs:
 		c.footerKeys("↑↓", "Scroll", "Esc", "List")
 	case m.logFilter != "":
-		c.footerKeys("Esc", "Clear filter", "/", "Edit filter", "↑↓", "Scroll", "End", "Follow")
+		c.footerKeys("Esc", "Clear filter", "/", "Edit filter", "o", "Output", "↑↓", "Scroll", "End", "Follow")
 	case c.w < 49:
-		c.footerKeys("2", "Runs", "/", "Find", "End", "Live", "↑↓", "Scroll")
+		c.footerKeys("2", "Runs", "o", "Output", "/", "Find", "End", "Live", "↑↓", "Scroll")
 	default:
-		c.footerKeys("2", "Runs & filters", "/", "Find", "↑↓", "Scroll", "End", "Follow", "Esc", "List")
+		c.footerKeys("2", "Runs & filters", "o", "Output", "/", "Find", "↑↓", "Scroll", "End", "Follow", "Esc", "List")
 	}
 }
 

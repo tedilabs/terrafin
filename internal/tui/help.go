@@ -54,6 +54,18 @@ func (m *model) defaultGuide() (string, []shortcut) {
 			{"Esc", "Clear the filter, then close Targets"},
 		}
 	}
+	if m.output != nil {
+		return "Terraform output", shortcuts{
+			{"o", "Switch between Terraform text and Raw stdout/stderr"},
+			{"/", "Find text in this output"},
+			{"↑ ↓  k j", "Scroll and pause follow"},
+			{"PgUp PgDn", "Scroll by one page"},
+			{"g  End", "Go to the start or follow new output"},
+			{"Esc", "Clear the filter or go back"},
+			{"q", "Close Terraform output"},
+			{"", "May contain secrets · daemon memory only"},
+		}
+	}
 	if m.runGraph != nil || m.graph != nil {
 		return m.graphGuide()
 	}
@@ -74,6 +86,7 @@ func (m *model) defaultGuide() (string, []shortcut) {
 		}
 		if m.view == runs {
 			title = "Run log"
+			g.add("o", "Terraform output and raw stdout/stderr")
 			g.add("/", "Filter log entries in this run")
 			g.add("2", "Return to Runs and quick filters")
 			g.add("↑ ↓", "Scroll and pause live updates")
@@ -308,6 +321,7 @@ func (m *model) runGuide(g *shortcuts, r row) {
 	g.add("", "Run list")
 	g.add("v", "Open the resource graph for a plan or apply")
 	g.add("3", "Open the selected log")
+	g.add("o", "Terraform output and raw stdout/stderr")
 	g.add(":parallel N", "Confirm a new limit for all terminals")
 	g.add("Ctrl+L", "Open this run’s project and reload workspaces")
 	if r.run.Open() {

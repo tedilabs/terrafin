@@ -45,6 +45,8 @@ func (m *model) draw(s tcell.Screen) {
 		m.helpPanel(c)
 	case m.runGraph != nil:
 		m.drawProgress(c)
+	case m.output != nil:
+		m.drawOutput(c)
 	default:
 		m.drawPanes(c)
 	}

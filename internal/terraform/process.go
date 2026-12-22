@@ -2,7 +2,6 @@ package terraform
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -118,7 +117,7 @@ func (r Runner) capture(ctx context.Context, w work, ws string, args ...string) 
 	if err != nil {
 		return nil, err
 	}
-	out, err := cmd.Output()
+	out, err := r.output(cmd, args...)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -225,9 +224,7 @@ func text(s string) string {
 	}, s)
 }
 
-// ResourceEvent is the only part of a resource hook that crosses the
-// runner boundary. In particular, IDs, output values, @message and provider
-// diagnostics are never copied into the run graph or log.
+// Only this allowlisted subset of a hook enters the run graph and journal.
 type ResourceEvent struct {
 	Kind, Address, Action string
 }
@@ -304,16 +301,22 @@ func (r Runner) stream(ctx context.Context, w work, ws string, log Log, out *Out
 	if err != nil {
 		return -1, err
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stdout, stderr := r.outputWriters(args[0])
+	cmd.Stderr = stderr
+	defer stderr.flush()
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return -1, err
 	}
+	var source io.Reader = pipe
+	if r.OnOutput != nil {
+		source = io.TeeReader(pipe, stdout)
+		defer stdout.flush()
+	}
 	if err := cmd.Start(); err != nil {
 		return -1, err
 	}
-	verified, failure := readEvents(pipe, log, out, r.OnResource)
+	verified, failure := readEvents(source, log, out, r.OnResource)
 	err = cmd.Wait()
 	code := cmd.ProcessState.ExitCode()
 	if code == 0 || (args[0] == "plan" && code == 2) {
@@ -333,7 +336,7 @@ func (r Runner) stream(ctx context.Context, w work, ws string, log Log, out *Out
 		return code, failure
 	}
 	if err != nil {
-		return code, diagnostic(args[0], stderr.String())
+		return code, diagnostic(args[0], string(stderr.diagnostic))
 	}
 	return code, nil
 }

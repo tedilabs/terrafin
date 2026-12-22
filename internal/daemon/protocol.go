@@ -26,6 +26,7 @@ const (
 	OpenTarget       Operation = "open-target"
 	Snapshot         Operation = "snapshot"
 	Events           Operation = "events"
+	Output           Operation = "output"
 	SetLimit         Operation = "set-max-parallel"
 	Rescan           Operation = "rescan"
 	Load             Operation = "load"
@@ -69,6 +70,7 @@ type Response struct {
 	Snapshot  core.Snapshot
 	Blocked   *core.Blocked
 	Events    []core.Event
+	Output    core.Output
 	IDs       []int
 	Details   core.Details
 	Modules   []core.DependencyProject
@@ -147,6 +149,8 @@ func (h *handler) Do(r Request, out *Response) (err error) {
 		out.Snapshot, err = a.SnapshotSince(r.Known, r.Archive)
 	case Events:
 		out.Events, err = a.Events(r.Run, r.After)
+	case Output:
+		out.Output, err = a.Output(r.Run, r.After)
 	case RunGraph:
 		out.RunGraph, err = a.RunGraph(r.Run)
 	case SetLimit:
