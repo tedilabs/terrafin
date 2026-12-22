@@ -1,0 +1,110 @@
+name: Test
+
+
+on:
+  push:
+    branches:
+    - main
+
+  pull_request: {}
+
+
+permissions:
+  contents: read
+
+
+env:
+  GOTOOLCHAIN: local
+  CHECKPOINT_DISABLE: "1"
+
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+
+jobs:
+  test:
+    name: Go / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+        - ubuntu-latest
+        - macos-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Go and Terraform
+      uses: tedilabs/github-actions/.github/actions/mise.setup-tools@main
+      with:
+        install_args: go terraform
+        cache_key: "{{default}}-${{ hashFiles('go.mod', 'mise.toml') }}"
+
+    - name: Resolve Go cache paths
+      id: go-cache
+      shell: bash
+      run: |
+        {
+          echo "modules=$(go env GOMODCACHE)"
+          echo "build=$(go env GOCACHE)"
+          echo "version=$(go env GOVERSION)"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Cache Go modules and build outputs
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.go-cache.outputs.modules }}
+          ${{ steps.go-cache.outputs.build }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache.outputs.version }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache.outputs.version }}-
+
+    - name: Use the Terraform executable in isolated test homes
+      run: |
+        terraform_bin=$(mise which terraform)
+        dirname "$terraform_bin" >> "$GITHUB_PATH"
+
+    - name: Check Terraform example formatting
+      uses: tedilabs/github-actions/.github/actions/terraform.fmt@main
+      with:
+        target_dir: ./examples
+
+    - name: Check Go formatting, vet and race tests
+      run: make check
+
+    - name: Install tmux on Linux
+      if: runner.os == 'Linux'
+      run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
+
+    - name: Install tmux on macOS
+      if: runner.os == 'macOS'
+      run: command -v tmux || brew install tmux
+
+    - name: Test the terminal workflow
+      run: make smoke
+
+    - name: Check release dependencies for known vulnerabilities
+      if: runner.os == 'Linux'
+      run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+
+    - name: Verify packages and checksums
+      if: runner.os == 'Linux'
+      run: |-
+        make dist VERSION=ci
+        cd dist
+        test "$(wc -l < SHA256SUMS)" -eq 4
+        sha256sum --check SHA256SUMS
+        for target in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do
+          test "$(tar -tzf "terrafin_ci_${target}.tar.gz")" = terrafin
+        done
+        tar -xzf terrafin_ci_linux_amd64.tar.gz
+        test "$(./terrafin --version)" = "terrafin ci"
