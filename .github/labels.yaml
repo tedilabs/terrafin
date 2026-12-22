@@ -1,0 +1,13 @@
+# Components
+- color: "fbca04"
+  description: "Command-line options, startup and configuration."
+  name: ":floppy_disk: cli"
+- color: "fbca04"
+  description: "Terminal views, keyboard controls and rendering."
+  name: ":floppy_disk: tui"
+- color: "fbca04"
+  description: "Run scheduling, history and the local daemon."
+  name: ":floppy_disk: runs"
+- color: "fbca04"
+  description: "Project discovery, Terraform execution and state handling."
+  name: ":floppy_disk: terraform"

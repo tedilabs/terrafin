@@ -19,6 +19,12 @@ cd ~/.git-worktrees/tedilabs/terrafin/project-discovery
 
 ## Check your work
 
+With [pre-commit](https://pre-commit.com/) installed, run `pre-commit install`
+to enable the pre-commit and commit-msg hooks. Use a Conventional Commit
+subject such as `fix(tui): preserve the selected workspace after reload`.
+Run `pre-commit run --all-files` to check Go, Terraform formatting, YAML and
+trailing whitespace before opening a PR.
+
 Use Go 1.26 or newer, Git, Make, Terraform CLI 1.16.3 and tmux. Some tests
 skip when Terraform is missing. Check `terraform version` first.
 
@@ -54,7 +60,8 @@ TERRAFIN_TEST_RANDOM=1 go test -race -count=1 -run '^TestRegistryProvider$' ./in
 1. Stage only the intended files. Read `git diff --cached` and run
    `git diff --cached --check`. Check the committed diff with
    `git diff --check origin/main...HEAD`.
-2. Push the branch and open a PR against `main`. Describe the motivation,
+2. Push your branch and open a PR against `main` using the
+   [PR template](.github/pull_request_template.md). Describe the motivation,
    behavior, checks and anything left unverified. Include keys and screen
    transitions for UI changes, state and lock effects for runner changes.
 3. Check the final diff, required checks and feedback. A maintainer can

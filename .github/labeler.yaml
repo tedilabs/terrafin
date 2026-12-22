@@ -1,0 +1,44 @@
+":pencil2: documentation":
+- changed-files:
+  - any-glob-to-any-file:
+    - '**/*.md'
+    - docs/**
+
+":pencil2: maintenance":
+- changed-files:
+  - any-glob-to-any-file:
+    - .github/**
+    - .editorconfig
+    - .gitignore
+    - .pre-commit-config.yaml
+    - .yamlfmt.yaml
+    - .yamllint.yaml
+    - mise.toml
+    - go.mod
+    - go.sum
+    - Makefile
+    - scripts/**
+
+":floppy_disk: cli":
+- changed-files:
+  - any-glob-to-any-file:
+    - cmd/terrafin/**
+    - internal/config/**
+
+":floppy_disk: tui":
+- changed-files:
+  - any-glob-to-any-file:
+    - internal/tui/**
+
+":floppy_disk: runs":
+- changed-files:
+  - any-glob-to-any-file:
+    - internal/core/**
+    - internal/daemon/**
+
+":floppy_disk: terraform":
+- changed-files:
+  - any-glob-to-any-file:
+    - internal/project/**
+    - internal/terraform/**
+    - examples/**
