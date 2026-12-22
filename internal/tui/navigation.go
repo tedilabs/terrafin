@@ -150,6 +150,7 @@ func (m *model) setFocus(next pane) {
 		next = list
 	}
 	if next == explorer && next != m.focus {
+		m.treeFilter = ""
 		m.followTarget()
 	}
 	if next == preview && m.view == runs {
@@ -167,6 +168,8 @@ func (m *model) setFocus(next pane) {
 
 func (m *model) escape() {
 	switch {
+	case m.focus == explorer && m.treeFilter != "":
+		m.treeFilter = ""
 	case m.view == runs && m.focus == preview && m.logFilter != "":
 		m.logFilter = ""
 	case m.focus != list:
@@ -219,6 +222,7 @@ func (m *model) expand(open bool) {
 	if !ok {
 		return
 	}
+	m.treeFilter = ""
 	root := r.project.Path
 	if r.kind == workspaces {
 		if open {

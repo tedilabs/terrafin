@@ -250,7 +250,7 @@ func (m *model) workspaceTitle(w int, label, count string) string {
 	}
 	project := m.projectName(p.Path)
 	if room := w - 11 - width(label+count); room >= min(12, width(project)) {
-		return label + "  /  " + tail(project, room) + count
+		return label + "  /  " + middle(project, room) + count
 	}
 	// Keep the project and marks ahead of optional inventory totals.
 	if width(label)+width(project)+3 > w-6 {
@@ -261,7 +261,7 @@ func (m *model) workspaceTitle(w int, label, count string) string {
 	if m.filter != "" {
 		query = clip("  /"+m.filter, room-min(8, width(project)))
 	}
-	return label + " / " + tail(project, room-width(query)) + query
+	return label + " / " + middle(project, room-width(query)) + query
 }
 
 func countLabel(n int, noun string) string {
@@ -306,15 +306,24 @@ func (m *model) tree(c canvas, w int) {
 			m.cursor["tree"] = rows[idx].id
 		}
 	}
-	height := c.h - 4
+	height, top := c.h-4, 2
+	start := window(idx, len(rows), height)
+	filtering := m.focus == explorer && m.treeFilter != ""
 	if m.focus == explorer {
+		root, _, child := strings.Cut(m.cursor["tree"], "\x00")
+		// Keep the actionable parent in sight after scrolling or filtering.
+		if child && (filtering || len(rows) > 0 && rows[start].kind == workspaces && rows[start].project.Path == root) {
+			c.put(3, top, w-5, "▾ "+middle(m.projectName(root), w-7), sky.Bold(true))
+			top++
+			height--
+			start = window(idx, len(rows), height)
+		}
 		m.page = height
 	}
-	start := window(idx, len(rows), height)
 	showManaged := false
 	for i := start; i < min(len(rows), start+height); i++ {
 		r := rows[i]
-		y := 2 + i - start
+		y := top + i - start
 		st := base
 		marker := "  ▸ "
 		if m.nerdFont {
@@ -365,13 +374,19 @@ func (m *model) tree(c canvas, w int) {
 				labelW -= width(count) + 1
 			}
 		}
-		c.put(1+n, y, labelW, tail(label, labelW), st)
+		c.put(1+n, y, labelW, middle(label, labelW), st)
 	}
-	if showManaged {
+	if filtering {
+		c.put(15, 1, w-16, " /"+m.treeFilter+" ", sky.Bold(true))
+	} else if showManaged {
 		c.put(w-9, 1, 9, " MANAGED ", muted.Bold(true))
 	}
 	if len(rows) == 0 {
-		c.put(2, 3, w-3, "No projects", muted)
+		message := "No projects"
+		if filtering {
+			message = "No matches"
+		}
+		c.put(2, 3, w-3, message, muted)
 	}
 }
 

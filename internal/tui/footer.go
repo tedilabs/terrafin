@@ -173,6 +173,10 @@ func (m *model) dependencyFooter(c canvas, r row) {
 
 func (m *model) explorerFooter(c canvas) {
 	node, ok := m.current(true)
+	if !ok && m.treeFilter != "" {
+		c.footerKeys("Esc", "Clear filter", "/", "Edit filter", "2", "List")
+		return
+	}
 	if !ok {
 		c.footerKeys("↑↓", "Select target", "Esc", "List")
 		return
@@ -185,7 +189,11 @@ func (m *model) explorerFooter(c canvas) {
 	if node.kind == projects {
 		plan, review = "Plan all", "Review all"
 	}
-	pairs := []string{"p", plan, "a", review, "Enter", "Browse", "Esc", "List"}
+	back := "List"
+	if m.treeFilter != "" {
+		back = "Clear filter"
+	}
+	pairs := []string{"p", plan, "a", review, "Enter", "Browse", "Esc", back, "/", "Filter"}
 	if node.kind == workspaces {
 		pairs = append(pairs, "s", "State", "b", "Targets")
 	}

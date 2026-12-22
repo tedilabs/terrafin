@@ -89,6 +89,9 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 			location = t.Location
 		}
 		var lines []string
+		if m.focus == explorer {
+			lines = append(lines, field("Project", m.projectName(t.Root)))
+		}
 		if r.run != nil {
 			result := r.run.Result
 			if r.run.ReloadInputs && t.VarFile != r.run.Job.Target.VarFile {
@@ -141,10 +144,13 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		if t.ServerID != "" {
 			lines = append(lines, field("Server ID", t.ServerID))
 		}
-		return "Workspace  /  " + t.Workspace, strings.Join(lines, "\n")
+		return "Workspace  /  " + middle(t.Workspace, w-16), strings.Join(lines, "\n")
 	case stateView:
 		workspace := tail(m.label(r.target), (w-5)/2)
 		return workspace + " · " + m.state.keys.label(r.name, w-5-width(workspace)), r.name + "\n\n" + r.details
+	}
+	if m.focus == explorer && m.treeFilter != "" {
+		return "Details", "No matching target selected · Esc clears the filter"
 	}
 	return "Details", m.empty()
 }
