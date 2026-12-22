@@ -212,6 +212,12 @@ show as `A#6` in ALL.
 Sort by ID, group, target, action or status with `I`, `G`, `T`, `A` or `S`.
 Repeat to reverse. `f` finds the next failure or unresolved write in the group.
 
+For a failed plan or apply, press `o` (**Diagnose**) to read Terraform's
+explanation. The journal shows a short reason and the source location
+when available. Consecutive identical errors at the same location appear
+once. [Terraform output](#read-terraform-output) retains the individual
+diagnostics, which can include private values.
+
 ### Compare timing
 
 Press `t` to toggle the selected group's [timeline](../README.md).
@@ -235,12 +241,13 @@ that ID across filters and replays recorded events after resume.
 
 `j` or `k` pauses follow and selects an instance. `f` toggles follow.
 `Enter` or `i` shows timing, changed field names and references. `/` filters
-the graph. `Esc` steps back, `v` returns to Runs and `t` opens the timeline.
+the graph. `o` opens output for the same run. Close it to return to the graph.
+`Esc` steps back, `v` returns to Runs and `t` opens the timeline.
 [Review the plan](#compare-and-apply) to inspect values.
 
 ### Read Terraform output
 
-Press `o` on a run in the table, timeline or log. **Terraform output** shows
+Press `o` in the table, timeline, log or run graph. **Terraform output** shows
 Terraform's own messages, diagnostic details and the saved plan diff when
 available. Press `o` again to switch between text and **Raw output**. Raw
 shows stdout and stderr from the original commands, including the

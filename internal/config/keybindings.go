@@ -59,7 +59,7 @@ var shortcuts = []struct{ name, key, views, description string }{
 	{"resolve", "!", "runs", "Acknowledge a reconciled state write"},
 	{"timeline", "t", "runs progress", "Switch to or from the runs timeline"},
 	{"run-graph", "v", "runs progress", "Toggle the run's resource graph"},
-	{"run-output", "o", "runs preview", "Open Terraform output and toggle raw lines"},
+	{"run-output", "o", "runs preview progress", "Open Terraform output and toggle raw lines"},
 	{"next-failure", "f", "runs", "Jump to the next failure in this group"},
 	{"parent-run", "<", "runs", "Jump to the parent plan or run"},
 	{"next-run", ">", "runs review", "Jump to the latest retry or apply"},

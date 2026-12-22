@@ -13,7 +13,7 @@ import (
 )
 
 // The viewer owns its own filter and scroll position. Close it to drop all
-// output and return to the exact log, table or timeline that opened it.
+// output and return to the exact log, table, timeline or graph that opened it.
 type outputView struct {
 	listControls
 	id, growth, request        int
@@ -183,7 +183,8 @@ func (m *model) drawOutput(c canvas) {
 	r := m.snap.Run(p.id)
 	title := p.title() + " #" + strconv.Itoa(p.id)
 	if r != nil {
-		title += " · " + string(r.Action) + " · " + r.DisplayStatus() + " · " + m.label(r.Job.Target)
+		title += " · " + string(r.Action) + " · " + r.DisplayStatus() + " · "
+		title += runTarget(m.runRow(r), c.w-6-width(title))
 	}
 	c.pane(0, 1, c.w, c.h-2, title, true)
 	p.page = c.h - 4

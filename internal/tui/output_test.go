@@ -267,3 +267,51 @@ func TestOutputModeChangedDuringPageRead(t *testing.T) {
 		t.Fatal("did not return to saved diff")
 	}
 }
+
+func TestFailedRunDiagnosis(t *testing.T) {
+	m := parallelSample()
+	m.keybindings = readBindings(t, "keybindings:\n  run-output: F4\n")
+	r := m.snap.Run(2)
+	r.Status = core.Failed
+	r.Job.Target.Workspace = "private-management-ap-northeast-2-stage"
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		if req.Run != 2 {
+			t.Fatal("lost the failed run", req)
+		}
+		switch req.Op {
+		case d.Output:
+			reply(d.Response{Output: core.Output{Lines: []tf.OutputLine{{Command: "plan", Text: "private details"}}}}, nil)
+		case d.Events, d.RunGraph:
+			reply(d.Response{}, nil)
+		default:
+			t.Fatal(req.Op)
+		}
+	}
+	v := render(t, m, 80, 24)
+	if !strings.Contains(v, "F4 Diagnose") || strings.Contains(v, "private details") {
+		t.Error(v)
+	}
+	typeText(m, "v")
+	p := m.runGraph
+	if v := render(t, m, 80, 24); !strings.Contains(v, "F4 Output") || strings.Contains(v, "Enter Details") {
+		t.Error(v)
+	}
+	press(m, tcell.KeyF4)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Terraform output #2") || !strings.Contains(v, "-stage") || !strings.Contains(v, "private details") {
+		t.Fatal(v)
+	}
+	typeText(m, "/foo")
+	press(m, tcell.KeyEnter)
+	if m.output.filter != "foo" {
+		t.Fatal("remapping ate filter text")
+	}
+	press(m, tcell.KeyEsc)
+	press(m, tcell.KeyF4)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Raw output #2") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	if m.output != nil || m.runGraph != p || m.pinnedLog() != 2 {
+		t.Fatal("lost the graph")
+	}
+}

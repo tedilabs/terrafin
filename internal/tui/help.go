@@ -174,6 +174,7 @@ func (m *model) graphGuide() (string, []shortcut) {
 	if m.runGraph != nil {
 		return "Run graph", []shortcut{
 			{"↑ ↓  k j", "Select a resource and pause follow"},
+			{"o", "Open Terraform output for this run"},
 			{"f", "Follow active work or pause"},
 			{"/", "Filter addresses, changes, status or fields"},
 			{"Enter  i", "Inspect one instance and its block references"},

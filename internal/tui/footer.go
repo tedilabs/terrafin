@@ -264,6 +264,9 @@ func (m *model) runFooter(c canvas, r row) {
 	if r.run.Open() {
 		pairs = m.openRunHints(r, c.w, pairs)
 	}
+	if r.run.Status == core.Failed && r.run.HasRunGraph() {
+		pairs = append([]string{"o", "Diagnose"}, pairs...)
+	}
 	if r.run.Status != core.Pending || r.run.Job.Action.IsState() {
 		pairs = append(pairs, "Ctrl+G", "Graph")
 	}

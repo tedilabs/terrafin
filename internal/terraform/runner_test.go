@@ -373,6 +373,10 @@ removed {
 func TestInputFailureIsUsefulWithoutEchoingValues(t *testing.T) {
 	for summary, label := range map[string]string{
 		"Invalid value for input variable":          "invalid input variable value",
+		"Invalid value for variable":                "invalid input variable value",
+		"Resource precondition failed":              "resource precondition failed",
+		"Resource postcondition failed":             "resource postcondition failed",
+		"Module output value precondition failed":   "output precondition failed",
 		"Invalid count argument":                    "invalid count argument",
 		"Unterminated tuple constructor expression": "invalid expression",
 		"Missing expression":                        "invalid expression",
@@ -456,5 +460,17 @@ func TestWorkspaceInputsMatchListing(t *testing.T) {
 				t.Fatalf("wrong value after %s", op)
 			}
 		})
+	}
+}
+
+func TestRepeatedConditionFailures(t *testing.T) {
+	event := `{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Resource precondition failed","detail":"DO-NOT-LOG","range":{"filename":"private/main.tf","start":{"line":17}}}}` + "\n"
+	var lines []string
+	_, err := readEvents(strings.NewReader(event+event+strings.Replace(event, "17", "24", 1)), func(line string) {
+		lines = append(lines, line)
+	}, &Outcome{}, nil)
+	const reason = "terraform: resource precondition failed"
+	if err == nil || err.Error() != reason || strings.Join(lines, "\n") != "See main.tf:17\n"+reason+"\nSee main.tf:24\n"+reason {
+		t.Fatalf("unexpected journal %q, error %v", lines, err)
 	}
 }

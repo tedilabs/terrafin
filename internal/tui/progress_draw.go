@@ -67,12 +67,13 @@ func (s *resourceStep) elapsed(r *core.Run, now time.Time) string {
 func (m *model) drawProgress(c canvas) {
 	p := m.runGraph
 	r := m.snap.Run(p.id)
-	p.footer(c)
 	if r == nil {
+		c.keys(1, c.h-1, c.w-10, "v", "Back")
 		c.put(1, 2, c.w-2, fmt.Sprintf("Run #%d is no longer available", p.id), amber)
 		return
 	}
 	p.layout(r)
+	p.footer(c)
 	title := fmt.Sprintf("#%d  %s  ", r.ID, r.Action)
 	x := c.put(1, 1, c.w-2, title, bright)
 	x = c.put(x, 1, c.w-x-1, r.DisplayStatus(), color(r.DisplayStatus()).Bold(true)) + 2
@@ -100,7 +101,7 @@ func (m *model) drawProgress(c canvas) {
 		case r.Status == core.Pending:
 			message = "No resource events · check the review for output or state changes"
 		case r.Status == core.Failed:
-			message = "Failed before resource events · see the run log"
+			message = "Failed before resource events · check Terraform output"
 		}
 		for i, line := range wrapText(message, c.w-6, true) {
 			if i >= h-2 {
@@ -322,9 +323,17 @@ func (p *progressView) footer(c canvas) {
 	if p.overlayFooter(c, teal) {
 		return
 	}
+	if len(p.rows) == 0 {
+		if p.filter != "" {
+			c.keys(1, y, c.w-10, "Esc", "Clear filter", "/", "Edit filter", "o", "Output", "v", "Back")
+		} else {
+			c.keys(1, y, c.w-10, "o", "Output", "v", "Back", "t", "Timeline")
+		}
+		return
+	}
 	follow := "Follow"
 	if p.follow {
 		follow = "Pause"
 	}
-	c.keys(1, y, c.w-10, "Enter", "Details", "/", "Filter", "f", follow, "v", "Back", "t", "Timeline", "j/k", "Move")
+	c.keys(1, y, c.w-10, "Enter", "Details", "/", "Filter", "f", follow, "o", "Output", "v", "Back", "t", "Timeline", "j/k", "Move")
 }
