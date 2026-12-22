@@ -16,6 +16,10 @@ history and [run limit](../tui.md#change-the-run-limit).
 - Record jobs before dispatch and selected events in SQLite. Resolve links
   before paging the archive. [Archive and retention](../architecture.md#archive-and-retention)
   begin at settlement so pending work stays visible.
+- Keep [command output](../architecture.md#terraform-output) in bounded
+  daemon memory. Diagnostics and provisioners can expose secrets. Fetch
+  output only for the requested run, separately from snapshots, journal
+  events and approval checks.
 
 ## Daemon lifetime
 

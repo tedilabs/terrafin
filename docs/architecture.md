@@ -53,6 +53,22 @@ noninteractive mode, and preserves `TF_VAR_*`. Terraform reads its normal
 variable files. Terrafin also passes a regular `<CLI-workspace>.tfvars`
 file when present. Reload workspaces after adding or removing one.
 
+## Terraform output
+
+The daemon keeps a separate [output buffer](tui.md#read-terraform-output)
+for each run. It captures plan and apply streams, initialization, validation,
+formatting and state maintenance commands. The text view uses Terraform's
+`@message` and diagnostics, plus the existing `terraform show -no-color`
+rendering of a saved plan. State pulls, `show -json`, credentials helpers
+and discovery are excluded.
+
+The buffer allows about 4 MiB per run and 64 MiB in total, including line
+overhead. Old lines roll off first within a run. At the global limit the
+least recently written run loses its buffer. Individual lines are clipped
+at 1 MiB. The viewer wraps text and neutralizes terminal control characters.
+Output is available across reconnects to the same daemon until eviction,
+run deletion or daemon exit.
+
 ## From plan to apply
 
 1. The core records one run per target and groups jobs submitted together.

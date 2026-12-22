@@ -108,7 +108,7 @@ Press `?` for the focused pane's keys or `:` for commands.
 | --- | --- |
 | [Plan](docs/tui.md#choose-the-scope) and [approve](docs/tui.md#compare-and-apply) | On a project row, `p` plans **all workspaces**. `a` opens review |
 | [Target individual instances](docs/tui.md#target-individual-instances) | `b` on a workspace or in State. Use `b` on a pending plan for new or moved instances |
-| [Track a run](docs/tui.md#follow-a-run-graph) | `:runs #6` opens run 6. `3` shows the log and `v` shows resource progress |
+| [Track a run](docs/tui.md#follow-a-run-graph) | `:runs #6` opens run 6. `3` shows the log, `o` opens [Terraform output](docs/tui.md#read-terraform-output) and `v` shows resource progress |
 | [Explore dependencies](docs/tui.md#explore-graphs) | `Ctrl+G` for the highlighted target. `:modules` and `:providers` show [consumers](docs/tui.md#trace-a-dependency) |
 | [Inspect state](docs/tui.md#state) | `s` on a workspace. [Reconcile interrupted writes](docs/tui.md#reconcile-an-interrupted-run) before retrying |
 

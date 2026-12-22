@@ -34,6 +34,10 @@ func (m *model) key(e *tcell.EventKey) {
 		if !m.paste || m.graph.page().edit != nil {
 			m.graphKey(e)
 		}
+	case m.output != nil:
+		if !m.paste || m.output.edit != nil {
+			m.outputKey(e)
+		}
 	case m.runGraph != nil:
 		if !m.paste || m.runGraph.edit != nil {
 			m.progressKey(e)
@@ -96,6 +100,10 @@ func (m *model) mainKey(e *tcell.EventKey) {
 	}
 	if delta := key.Motion(e, m.page); delta != 0 {
 		m.move(delta)
+		return
+	}
+	if k == tcell.KeyRune && m.view == runs && m.focus != explorer && ch == 'o' {
+		m.openOutput()
 		return
 	}
 	if k == tcell.KeyRune && m.view == runs && m.focus == list && m.runListKey(e) {

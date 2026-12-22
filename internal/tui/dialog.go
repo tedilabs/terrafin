@@ -257,19 +257,7 @@ func (m *model) drawDialog(c canvas) {
 		if i >= p.page {
 			break
 		}
-		style := base
-		trim := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(trim, "-"), strings.HasPrefix(trim, "Warning"), strings.HasPrefix(trim, "Blocked"):
-			style = red
-		case strings.HasPrefix(trim, "+"):
-			style = green
-		case strings.HasPrefix(trim, "~"), strings.HasPrefix(trim, "Note"):
-			style = amber
-		case strings.HasPrefix(trim, "#"), strings.HasPrefix(trim, "Plan:"):
-			style = sky.Bold(true)
-		}
-		c.put(3, top+i, c.w-6, line, style)
+		c.put(3, top+i, c.w-6, line, planLineStyle(line))
 	}
 	if p.limit > 0 {
 		note := fmt.Sprintf(" %d–%d of %d ", p.offset+1, p.offset+p.page, len(lines))
@@ -305,4 +293,19 @@ func (m *model) drawDialog(c canvas) {
 		}
 		c.keys(1, y, c.w-2, append(pairs, "↑↓", "Scroll", "PgDn", "More")...)
 	}
+}
+
+func planLineStyle(line string) tcell.Style {
+	trim := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(trim, "-"), strings.HasPrefix(trim, "Warning"), strings.HasPrefix(trim, "Blocked"):
+		return red
+	case strings.HasPrefix(trim, "+"):
+		return green
+	case strings.HasPrefix(trim, "~"), strings.HasPrefix(trim, "Note"):
+		return amber
+	case strings.HasPrefix(trim, "#"), strings.HasPrefix(trim, "Plan:"):
+		return sky.Bold(true)
+	}
+	return base
 }

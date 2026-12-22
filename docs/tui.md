@@ -238,6 +238,22 @@ that ID across filters and replays recorded events after resume.
 the graph. `Esc` steps back, `v` returns to Runs and `t` opens the timeline.
 [Review the plan](#compare-and-apply) to inspect values.
 
+### Read Terraform output
+
+Press `o` on a run in the table, timeline or log. **Terraform output** shows
+Terraform's own messages, diagnostic details and the saved plan diff when
+available. Press `o` again to switch between text and **Raw output**. Raw
+shows stdout and stderr from the original commands, including the
+[JSON lines](https://developer.hashicorp.com/terraform/internals/machine-readable-ui)
+emitted by `plan -json` and `apply -json`. Opening this view never reruns
+Terraform or counts as [reviewing a plan](#compare-and-apply).
+
+- Use `/` to filter, `j` or `k` to scroll, `g` for the start and `End` to follow.
+- `Esc` clears the filter, then returns to the previous view. `q` closes the viewer.
+- **Output can contain secrets.** Every terminal connected to the daemon
+  can request it. The [bounded buffer](architecture.md#terraform-output)
+  is lost when the daemon exits. Use `3` for the persistent log.
+
 ### Act on one run
 
 | Key | Action |
@@ -455,7 +471,7 @@ Some terminals and multiplexers intercept shortcuts.
 | State | `state` s · `move` m · `replace` e · `taint` t · `untaint` u |
 | Selection | `mark` Space · `select-visible` Ctrl+A · `clear-targets` 0 |
 | Dependencies | `modules` m · `providers` o · `scope` s · `scan-issues` ! |
-| Runs | `cancel` c · `retry` r · `resolve` ! · `next-failure` f · `parent-run` < · `next-run` > |
+| Runs | `run-output` o · `cancel` c · `retry` r · `resolve` ! · `next-failure` f · `parent-run` < · `next-run` > |
 | Timeline | `timeline` t · `all-groups` * · `previous-group` [ · `next-group` ] |
 | Graphs | `graph` Ctrl+G · `graph-view` v · `graph-info` i · `graph-workspace` w · `run-graph` v · `follow` f |
 | Quick filters | `filter-all` 4 · `filter-open` 5 · `filter-archived` 6 · `filter-active` 7 · `filter-review` 8 · `filter-issues` 9 · `filter-time` w · `filter-action` x · `filter-reset` 0 |

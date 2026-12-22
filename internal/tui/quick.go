@@ -67,6 +67,9 @@ func (m *model) emptyRuns() (string, []string) {
 }
 
 func (m *model) pinnedLog() int {
+	if m.output != nil {
+		return m.output.id
+	}
 	if m.runGraph != nil {
 		return m.runGraph.id
 	}

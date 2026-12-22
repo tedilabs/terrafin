@@ -160,6 +160,7 @@ func (c *Core) Tick(now time.Time) {
 	c.runs = slices.DeleteFunc(c.runs, func(r Run) bool {
 		_, drop := slices.BinarySearch(ids, r.ID)
 		if drop {
+			c.output.remove(r.ID)
 			c.forget(r.ID)
 		}
 		return drop

@@ -135,6 +135,7 @@ func (c *Core) execute(ctx context.Context, t *task) {
 	executor := t.executor
 	if runner, ok := executor.(tf.Runner); ok {
 		runner.OnResource = func(e tf.ResourceEvent) { record(e.Line(), &e) }
+		runner.OnOutput = func(line tf.OutputLine) { c.output.add(t.run, line) }
 		executor = runner
 	}
 	var out tf.Outcome

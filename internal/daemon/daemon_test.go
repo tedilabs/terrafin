@@ -170,6 +170,19 @@ resource "terraform_data" "node" {
 	}
 	call(t, changed, Request{Op: Start, Settings: config.Defaults()})
 	call(t, changed, Request{Op: OpenTarget, Run: 1, RunRevision: details.Revision})
+	output := call(t, changed, Request{Op: Output, Run: 1}).Output
+	if text := fmt.Sprint(output.Lines); !strings.Contains(text, "example-private-input") || !strings.Contains(text, `"@message"`) {
+		t.Fatal("missing plan text or actual Terraform events")
+	}
+	if delta := call(t, changed, Request{Op: Output, Run: 1, After: int64(len(output.Lines))}); len(delta.Output.Lines) != 0 {
+		t.Fatal("repeated completed output")
+	}
+	for _, suffix := range []string{"", "-wal"} {
+		data, e := os.ReadFile(filepath.Join(Dir(home), "terrafin.db"+suffix))
+		if e != nil || strings.Contains(string(data), "example-private-input") {
+			t.Fatal("journal isolation", suffix, e)
+		}
+	}
 	if _, err = changed.Call(approve); err == nil || !strings.Contains(err.Error(), "inspect and confirm") {
 		t.Fatal("inspection leaked", err)
 	}
@@ -190,6 +203,10 @@ resource "terraform_data" "node" {
 		}
 	}
 	status(b, 2, core.Running)
+	until(t, func() bool {
+		lines := call(t, b, Request{Op: Output, Run: 2}).Output.Lines
+		return strings.Contains(fmt.Sprint(lines), "apply_start")
+	})
 	// Detach both connections while the provider is busy.
 	_ = a.Close()
 	_ = b.Close()
@@ -215,6 +232,9 @@ resource "terraform_data" "node" {
 	stopped := func() bool { _, e := os.Lstat(path); return errors.Is(e, os.ErrNotExist) }
 	until(t, stopped)
 	c = resume()
+	if len(call(t, c, Request{Op: Output, Run: 1}).Output.Lines) != 0 {
+		t.Fatal("command output survived a daemon restart")
+	}
 	_ = c.Close()
 	until(t, stopped)
 }

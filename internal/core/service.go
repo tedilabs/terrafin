@@ -26,6 +26,7 @@ type Core struct {
 	mu            sync.Mutex
 	dir           string
 	history       *history
+	output        outputCache
 	inventory     *inventoryDB
 	probes        sync.WaitGroup
 	probeSlots    chan struct{}
