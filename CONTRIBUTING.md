@@ -5,6 +5,11 @@ Use English for product copy, docs, comments and pull requests. Check the
 expected behavior. Describe the input and expected result. Reproduce bugs
 in a test before changing the implementation.
 
+Follow the Tedilabs [code of conduct](https://github.com/tedilabs/.github/blob/main/.github/CODE_OF_CONDUCT.md).
+Use the [bug report form](https://github.com/tedilabs/terrafin/issues/new?template=bug-report.yml)
+for reproducible problems. Report vulnerabilities privately through the
+[security policy](https://github.com/tedilabs/.github/blob/main/.github/SECURITY.md).
+
 ## Make one change at a time
 
 Keep each pull request focused on one change. Create worktrees under
@@ -25,8 +30,13 @@ subject such as `fix(tui): preserve the selected workspace after reload`.
 Run `pre-commit run --all-files` to check Go, Terraform formatting, YAML and
 trailing whitespace before opening a PR.
 
-Use Go 1.26 or newer, Git, Make, Terraform CLI 1.16.3 and tmux. Some tests
-skip when Terraform is missing. Check `terraform version` first.
+Use Go 1.26 or newer, Git, Make, Terraform CLI 1.16.3 and tmux. To match CI,
+run `mise install` with the versions in [mise.toml](mise.toml). Check
+`terraform version` first. Some tests skip when Terraform is missing.
+
+On pull requests and pushes to `main`, CI runs `make check` and `make smoke`
+on Linux and macOS. Linux also runs `govulncheck` and verifies all four
+archives from `make dist` and their checksums. CI does not publish packages.
 
 | Change | Check |
 | --- | --- |
