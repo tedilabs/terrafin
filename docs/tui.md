@@ -8,8 +8,8 @@
 
 Press `?` for keys in the focused pane. Type `:` for commands, `Tab` to
 complete a name and `Enter` to run it. Switch views with `:projects`,
-`:workspaces`, `:runs`, `:modules` or `:providers`. Allow 38×9 cells for
-navigation and at least 48×14 for review.
+`:workspaces`, `:runs`, `:modules`, `:providers` or `:config`. Allow 38×9 cells
+for navigation and at least 48×14 for review.
 
 | Key | Action |
 | --- | --- |
@@ -26,6 +26,23 @@ The status bar counts runs across all terminals, including hidden rows.
 On narrow screens `Σ` counts retained runs, `…` queued jobs, `○` reviews,
 `×` failures, `!` unresolved writes and `●` running jobs against the limit.
 Press `?` for the Nerd Font equivalents.
+
+### Inspect runtime settings
+
+Open `:config` to compare every `config.yaml` key, including individual
+[shortcuts](#customize-shortcuts) such as `keybindings.plan`. Press `Enter`
+for the full description, flag and environment variable or the views that
+use a shortcut. Try `/env_var` to find environment overrides or
+`/keybindings.` to browse shortcuts.
+
+**Source** shows the winning input, even if it equals the default.
+Precedence is `CLI_OPT`, `ENV_VAR`, `CONFIG_FILE`, then `DEFAULT`.
+This view is read-only. Reopen Terrafin to pick up file or environment changes.
+
+`max-parallel` follows the running daemon. The details show this terminal’s
+request if it differs. A confirmed [`:parallel` change](#change-the-run-limit)
+appears as `RUNTIME` in every terminal. `DAEMON` means an older daemon
+reports the limit without its source.
 
 ## Choose the scope
 

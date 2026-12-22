@@ -195,7 +195,7 @@ func TestChangeParallelLimitWithQueuedRuns(t *testing.T) {
 	}
 	second := z.next()
 	after, err := viewer.SnapshotSince(before.Revision, ArchiveQuery{})
-	if err != nil || after.Unchanged || after.Settings.MaxParallel != 2 {
+	if err != nil || after.Unchanged || after.Settings.MaxParallel != 2 || after.Settings.LimitSource != config.SourceRuntime {
 		t.Fatal("limit not visible to viewer", err)
 	}
 	z.wait(a, 3, Queued)
@@ -214,7 +214,7 @@ func TestChangeParallelLimitWithQueuedRuns(t *testing.T) {
 	}
 	joined := z.client("JOINED", 4)
 	snap, err := joined.Snapshot()
-	if err != nil || snap.Settings.MaxParallel != 7 || snap.RequestedLimit != 4 {
+	if err != nil || snap.Settings.MaxParallel != 7 || snap.RequestedLimit != 4 || snap.Settings.LimitSource != config.SourceRuntime {
 		t.Fatal("joining changed the shared limit", err)
 	}
 }
@@ -233,7 +233,7 @@ func TestLimitChangeRequiresHistory(t *testing.T) {
 	first.done <- errors.New("worker stopped")
 	z.wait(a, 1, Failed)
 	snap, err := a.Snapshot()
-	if err != nil || snap.Settings.MaxParallel != 1 || snap.Run(2).Status != Canceled || len(z.calls) != 0 {
+	if err != nil || snap.Settings.MaxParallel != 1 || snap.Settings.LimitSource != config.SourceDefault || snap.Run(2).Status != Canceled || len(z.calls) != 0 {
 		t.Fatal("published the new limit or dispatched queued work after a failed save", err)
 	}
 }
@@ -716,4 +716,28 @@ func TestLocalGroupRejectsChangedStateBeforeStartingAnyApply(t *testing.T) {
 	}
 	z.wait(a, started[0], Succeeded)
 	z.wait(a, 2, Pending)
+}
+
+func TestSharedLimitSource(t *testing.T) {
+	daemon := config.Defaults()
+	daemon.MaxParallel, daemon.LimitSource = 6, config.SourceEnv
+	c, err := Open(filepath.Join(t.TempDir(), "history"), daemon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	a := c.Connect(nil)
+	defer a.Close()
+	requested := config.Defaults()
+	requested.MaxParallel, requested.LimitSource = 6, config.SourceCLI
+	if err := a.Start(t.Context(), "", "", false, requested); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetMaxParallel(5, 7); err == nil {
+		t.Fatal("accepted a stale limit")
+	}
+	snap, err := a.Snapshot()
+	if err != nil || snap.Settings.MaxParallel != 6 || snap.Settings.LimitSource != config.SourceEnv {
+		t.Fatal("replaced the daemon's source with the joining terminal's", snap.Settings, err)
+	}
 }

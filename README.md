@@ -115,7 +115,8 @@ Press `?` for the focused pane's keys or `:` for commands.
 ## Configuration
 
 Flags override environment variables, which override the settings in
-`~/.config/terrafin/config.yaml`. The defaults are shown below.
+`~/.config/terrafin/config.yaml`. Open [`:config`](docs/tui.md#inspect-runtime-settings)
+to compare the effective values and their sources with the defaults below.
 
 ```yaml
 max-parallel: 10

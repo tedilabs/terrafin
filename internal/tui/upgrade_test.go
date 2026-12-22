@@ -8,13 +8,14 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/tedilabs/terrafin/internal/config"
 	"github.com/tedilabs/terrafin/internal/core"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
 
 func TestUpgradeForceRequiresCurrentTypedConfirmation(t *testing.T) {
 	for _, waiting := range []bool{false, true} {
-		m := newModel("v2.0.0", false)
+		m := newModel("v2.0.0", config.Options{})
 		var forced int
 		u := &upgrade{version: "v1.0.0", choose: func(bool) { t.Fatal("unexpected regular choice") }}
 		m.upgrade = u
@@ -90,7 +91,7 @@ func TestUpgradeForceRequiresCurrentTypedConfirmation(t *testing.T) {
 
 func TestUpgradeChoice(t *testing.T) {
 	for _, version := range []string{"v1.9.9", ""} {
-		m := newModel("v1.10.0", false)
+		m := newModel("v1.10.0", config.Options{})
 		var choices []bool
 		reconnect := false
 		m.upgrade = &upgrade{
@@ -140,7 +141,7 @@ func TestUpgradeChoice(t *testing.T) {
 
 func TestUpgradeKeepsDaemonByDefault(t *testing.T) {
 	for _, key := range []tcell.Key{tcell.KeyEsc, tcell.KeyEnter, tcell.KeyCtrlC} {
-		m := newModel("v2.0.0", false)
+		m := newModel("v2.0.0", config.Options{})
 		var keep bool
 		m.upgrade = &upgrade{version: "v1.0.0", choose: func(restart bool) {
 			if restart {

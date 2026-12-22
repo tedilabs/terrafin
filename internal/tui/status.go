@@ -88,6 +88,10 @@ func (m *model) statusBar(c canvas) {
 		scope = fmt.Sprintf("Graph #%d", m.runGraph.id)
 	} else if m.dialog != nil && m.dialog.targets != nil {
 		scope = m.label(m.dialog.targets.target)
+	} else if m.view == configView {
+		if c.w >= 44 {
+			scope = "Runtime"
+		}
 	} else if m.view == runs {
 		scope = "All projects"
 		if c.w < 50 {

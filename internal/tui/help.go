@@ -103,6 +103,11 @@ func (m *model) defaultGuide() (string, []shortcut) {
 				g.add("s", "Inspect state")
 			}
 		}
+	case m.view == configView:
+		g.add("Enter / 3", "Inspect the selected setting and its source")
+		g.add("/", "Find a key, value, source or description")
+		g.add("Esc", "Clear the filter or leave Config")
+		g.add(":parallel N", "Confirm a new limit for all terminals")
 	case m.view != runs && m.snap.Catalog.Root == "":
 		if m.snap.Total == 0 {
 			g.add("q", "Run terrafin -a to scan a repository")
@@ -364,10 +369,10 @@ func (m *model) targetGuide(g *shortcuts, r row) {
 
 func (m *model) navigationGuide(g *shortcuts, r row, hasRow, actionable bool) {
 	g.add("", "Navigation")
-	if hasRow && r.kind != providers && (r.kind != modules || r.dependency != nil) {
+	if hasRow && r.kind != configView && r.kind != providers && (r.kind != modules || r.dependency != nil) {
 		g.add("Ctrl+G", "Graph of the highlighted target · Tab switches graphs")
 	}
-	if hasRow && m.focus != preview && m.view != runs {
+	if hasRow && m.focus != preview && m.view != runs && m.view != configView {
 		g.add("/", "Filter the list")
 	}
 	g.add(":runs", "Follow runs and logs")
@@ -376,6 +381,7 @@ func (m *model) navigationGuide(g *shortcuts, r row, hasRow, actionable bool) {
 	g.add(":providers", "Browse provider versions and consumers")
 	g.add(":projects", "Browse Terraform roots")
 	g.add(":workspaces", "Open the workspace list")
+	g.add(":config", "Inspect runtime settings and keyboard shortcuts")
 	g.add("Tab ⇧Tab", "Next or previous pane or command match")
 	g.add("1 2 3", "Explorer, list and details")
 	g.add("Ctrl+D/U", "Move half a page down or up")

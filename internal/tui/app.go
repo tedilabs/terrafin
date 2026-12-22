@@ -37,12 +37,15 @@ const (
 	workspaces = "workspaces"
 	runs       = "runs"
 	stateView  = "state"
+	configView = "config"
 )
 
 type model struct {
 	version      string
 	nerdFont     bool
 	keybindings  config.Keybindings
+	settings     []config.Entry
+	configBack   string
 	send         sendFunc
 	quit         bool
 	fatal        error
@@ -102,8 +105,12 @@ type model struct {
 	pausedAt              int
 }
 
-func newModel(version string, nerdFont bool) *model {
-	return &model{version: version, nerdFont: nerdFont, focus: list, view: projects, boot: true, cursor: map[string]string{}, expanded: map[string]bool{}, loading: map[string]bool{}, issues: map[string]string{}, now: time.Now(), follow: true}
+func newModel(version string, options config.Options) *model {
+	return &model{
+		version: version, nerdFont: options.NerdFont, keybindings: options.Keybindings, settings: options.Entries(),
+		focus: list, view: projects, boot: true, now: time.Now(), follow: true,
+		cursor: map[string]string{}, expanded: map[string]bool{}, loading: map[string]bool{}, issues: map[string]string{},
+	}
 }
 
 func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options config.Options) (result error) {
@@ -132,8 +139,7 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	m := newModel(build.Version, options.NerdFont)
-	m.keybindings = options.Keybindings
+	m := newModel(build.Version, options)
 	answers := make(chan func(), 16)
 	m.send = func(req d.Request, accept func(d.Response, error)) {
 		go func() {

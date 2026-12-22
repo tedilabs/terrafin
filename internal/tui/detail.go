@@ -26,6 +26,8 @@ func (m *model) body(r row, w int, stacked bool) (string, string) {
 		return fmt.Sprintf("%-13s%s", label, strings.Join(wrapText(value, w-13, true), "\n             "))
 	}
 	switch r.kind {
+	case configView:
+		return r.name, configDetails(r)
 	case projects:
 		p := r.project
 		title := "Project  /  " + m.projectName(p.Path)
@@ -221,7 +223,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 		} else {
 			title, content = m.body(r, w-6, stacked)
 		}
-		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects)
+		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects || r.kind == configView)
 	}
 	c.pane(x, y, w, h, "3 "+title, m.focus == preview)
 	for i, line := range info {

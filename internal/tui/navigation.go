@@ -42,6 +42,17 @@ func (m *model) switchToScope(view string, scope dependencyScope) {
 		m.state = stateTable{}
 	}
 	back := m.view
+	if view == configView {
+		if isDependencyView(back) {
+			back = m.dependencies.back
+		}
+		if back == stateView {
+			back = workspaces
+		}
+		if back != configView {
+			m.configBack = back
+		}
+	}
 	m.view = view
 	m.filter = ""
 	if isDependencyView(view) {
@@ -112,7 +123,7 @@ func (m *model) open(r row) {
 		} else {
 			m.startState(tf.Job{Target: r.target, Action: tf.State})
 		}
-	case stateView:
+	case stateView, configView:
 		m.setFocus(preview)
 	case runs:
 		if !r.run.Open() {
@@ -164,6 +175,8 @@ func (m *model) escape() {
 		m.marked = nil
 	case m.filter != "":
 		m.filter = ""
+	case m.view == configView:
+		m.switchTo(m.configBack)
 	case isDependencyView(m.view) && m.dependencies.choosing:
 		m.dependencies.choosing = false
 		m.cursor[m.view], m.filter = m.dependencies.savedID, m.dependencies.savedFilter
