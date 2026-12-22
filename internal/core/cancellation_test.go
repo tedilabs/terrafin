@@ -41,7 +41,9 @@ resource "terraform_data" "fixture" {
 	snap, _ := a.Snapshot()
 	j := tf.Job{Action: tf.Plan, Target: snap.Workspaces[z.root][0]}
 	z.send(a, "plan", j)
-	z.wait(a, 1, Pending)
+	// Real plans run several CLI commands before review, including on a cold CI runner.
+	const planTimeout = 15 * time.Second
+	z.waitWithin(a, 1, Pending, planTimeout)
 	if _, err = a.Inspect(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +89,10 @@ resource "terraform_data" "fixture" {
 	if err != nil || strings.Count(fmt.Sprint(ev), "Cancellation requested") != 1 {
 		t.Fatal(ev, err)
 	}
+	output, err := a.Output(2, 0)
+	if err != nil || !strings.Contains(fmt.Sprint(output.Lines), `"apply_start"`) {
+		t.Fatal("missing Terraform output after cancellation", err)
+	}
 	if _, err = os.Stat(filepath.Join(z.root, ".terraform.tfstate.lock.info")); !os.IsNotExist(err) {
 		t.Fatal("lock still held")
 	}
@@ -94,5 +100,5 @@ resource "terraform_data" "fixture" {
 		t.Fatal(err)
 	}
 	z.send(b, "replan", j)
-	z.wait(b, 4, Pending)
+	z.waitWithin(b, 4, Pending, planTimeout)
 }
