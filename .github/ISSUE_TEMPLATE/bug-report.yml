@@ -1,0 +1,40 @@
+name: 🐛 Bug Report
+description: File a bug report here
+title: "[BUG]: "
+labels: [":warning: bug"]
+body:
+- type: markdown
+  attributes:
+    value: |
+      For vulnerabilities, follow the [Tedilabs security policy](https://github.com/tedilabs/.github/blob/main/.github/SECURITY.md).
+      Keep Terraform state, saved plans, credentials and raw logs out of this issue.
+- type: checkboxes
+  id: new-bug
+  attributes:
+    label: Is there an existing issue for this?
+    description: Please search to see if an issue already exists for the bug you encountered.
+    options:
+    - label: I have searched the existing issues
+      required: true
+- type: textarea
+  id: bug-description
+  attributes:
+    label: Description of the bug
+    description: Tell us what bug you encountered and what should have happened
+  validations:
+    required: true
+- type: textarea
+  id: steps-to-reproduce
+  attributes:
+    label: Steps To Reproduce
+    description: Include commands or keys. For display issues, include the terminal name and window size.
+    placeholder: Please write the steps in a list form
+  validations:
+    required: true
+- type: input
+  id: versions
+  attributes:
+    label: Terrafin build
+    description: Paste the output of `terrafin --version`. Include the OS and Terraform CLI version when relevant.
+  validations:
+    required: true
