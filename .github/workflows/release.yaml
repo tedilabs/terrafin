@@ -6,24 +6,68 @@ on:
     tags:
     - 'v*'
 
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing unpublished version tag on main
+        type: string
+        required: true
+
 
 permissions:
   contents: read
 
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-refs/tags/${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 
+env:
+  GORELEASER_CURRENT_TAG: ${{ inputs.tag || github.ref_name }}
+
+
 jobs:
+  source:
+    if: github.repository == 'tedilabs/terrafin' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Resolve an unpublished version tag on main
+      id: resolve
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |-
+        tag="$GORELEASER_CURRENT_TAG"
+        [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+        sha=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+        if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          test "$sha" = "$(git rev-parse HEAD)"
+        fi
+        git merge-base --is-ancestor "$sha" origin/main
+        published=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' --jq '.[].tag_name')
+        if grep -Fxq "$tag" <<< "$published"; then
+          echo "::error::Release $tag already exists"
+          exit 1
+        fi
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   verify:
-    if: github.repository == 'tedilabs/terrafin'
+    needs: source
     uses: ./.github/workflows/test.yaml
+    with:
+      ref: ${{ needs.source.outputs.sha }}
 
   release:
     name: Release
-    needs: verify
+    needs: [source, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -34,16 +78,17 @@ jobs:
       GOTOOLCHAIN: local
 
     steps:
-    - name: Checkout
+    - name: Checkout the tested commit
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
+        ref: ${{ needs.source.outputs.sha }}
         fetch-depth: 0
         persist-credentials: false
 
-    - name: Require a version tag on main
+    - name: Confirm the tag still points to the tested commit
       run: |
-        [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-        git merge-base --is-ancestor HEAD origin/main
+        tagged=$(git rev-parse --verify "refs/tags/$GORELEASER_CURRENT_TAG^{commit}")
+        test "$(git rev-parse HEAD)" = "$tagged"
 
     - name: Set up Go and GoReleaser
       uses: tedilabs/github-actions/.github/actions/mise.setup-tools@main
@@ -58,3 +103,21 @@ jobs:
       run: |-
         test -n "$HOMEBREW_TAP_TOKEN" || { echo "::error::Missing HOMEBREW_TAP_TOKEN"; exit 1; }
         goreleaser release --clean
+
+  homebrew:
+    name: Test the published Homebrew formula
+    needs: release
+    if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    permissions: {}
+
+    steps:
+    - name: Install and test Terrafin
+      run: |-
+        if brew help trust >/dev/null 2>&1; then
+          brew trust --formula tedilabs/tap/terrafin
+        fi
+        brew install tedilabs/tap/terrafin
+        brew test tedilabs/tap/terrafin
+        test "$(terrafin --version)" = "terrafin ${GORELEASER_CURRENT_TAG#v}"
