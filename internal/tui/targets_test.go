@@ -324,3 +324,98 @@ func TestStateTargetsRequireEveryMarkedInstance(t *testing.T) {
 		}
 	}
 }
+
+func TestLongInstanceKeysStayDistinct(t *testing.T) {
+	m := stateSample()
+	m.state.resources = nil
+	for _, name := range []string{"ingress", "egress"} {
+		for _, env := range []string{"dev", "prod", "stage"} {
+			addr := "terraform_data." + name + `_application_public_runtime_profile["` + env + `-platform-private-service-network-management-ap-northeast-2-availability-zone-blue"]`
+			m.state.resources = append(m.state.resources, tf.Resource{Address: addr, Mode: "managed"})
+		}
+	}
+	m.state.visible = nil
+	for _, keys := range []string{"", "b"} {
+		typeText(m, keys)
+		v := render(t, m, 80, 24)
+		for _, name := range []string{"ingress", "egress"} {
+			for _, env := range []string{"dev", "prod", "stage"} {
+				if !slices.ContainsFunc(strings.Split(v, "\n"), func(line string) bool {
+					return strings.Contains(line, name) && strings.Contains(line, env)
+				}) {
+					t.Fatalf("cannot identify %s/%s\n%s", name, env, v)
+				}
+			}
+		}
+	}
+	typeText(m, " ")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "Space Unmark") || !strings.Contains(v, "Enter Address") || !strings.Contains(v, "0 Clear all") {
+		t.Fatal(v)
+	}
+	want := m.dialog.targets.cursor
+	press(m, tcell.KeyEnter)
+	if m.dialog.body != want {
+		t.Fatal("full address was changed")
+	}
+}
+
+func TestLongAddressMiddleStaysVisible(t *testing.T) {
+	m := stateSample()
+	m.state.resources = nil
+	for _, key := range []string{"billing-edge-primary", "billing-edge-secondary", "payments-edge-primary", "payments-edge-secondary"} {
+		address := `module.foo["a.b"].terraform_data.firewall_rule_production_to_shared_services_internal["platform-` + key + `-europe-north-1-high-availability-egress"]`
+		m.state.resources = append(m.state.resources, tf.Resource{Address: address, Mode: "managed"})
+	}
+	m.state.visible = nil
+	typeText(m, "b")
+	for _, w := range []int{56, 80, 142} {
+		v := render(t, m, w, 18)
+		for _, k := range []string{"billing-edge-primary", "billing-edge-secondary", "payments-edge-primary", "payments-edge-secondary"} {
+			if !strings.Contains(v, k) {
+				t.Fatalf("lost %s at %d\n%s", k, w, v)
+			}
+		}
+	}
+}
+
+func TestHiddenTargetProvenance(t *testing.T) {
+	m := targetRunSample(t)
+	typeText(m, "bj /create")
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyCtrlA)
+	typeText(m, "d")
+	body := m.dialog.body
+	if !strings.Contains(body, "Hidden") || !strings.Contains(body, "~ update") || !strings.Contains(body, "+ create") || strings.Index(body, east) >= strings.Index(body, west) {
+		t.Fatal(body)
+	}
+	if v := render(t, m, 56, 16); !strings.Contains(v, "Hidden") || !strings.Contains(v, "east") {
+		t.Fatal("hidden address not visible on entry", v)
+	}
+	press(m, tcell.KeyEsc)
+	typeText(m, "0")
+	if len(m.dialog.targets.marked) > 0 {
+		t.Fatal("hidden marks survived clear")
+	}
+}
+
+func TestInstanceLabelRespectsAddressSyntax(t *testing.T) {
+	addr := `module.network["us.east"].terraform_data.gateway["서울-서쪽[\"live\"]-network-0123456789012345"]`
+	base, key := splitKey(addr)
+	if base != `module.network["us.east"].terraform_data.gateway` || key != `서울-서쪽[\"live\"]-network-0123456789012345` {
+		t.Fatal(base, key)
+	}
+	var keys instanceKeys
+	keys.add(addr)
+	keys.add(strings.Replace(addr, "서쪽", "서편", 1))
+	for n := 1; n <= width(addr); n++ {
+		label := keys.label(addr, n)
+		if width(label) > n || strings.ToValidUTF8(label, "") != label || (n == width(addr) && label != addr) {
+			t.Fatalf("%d cells: %q", n, label)
+		}
+	}
+	for _, a := range []string{base, base + "[12]"} {
+		if keys.label(a, 23) != tail(a, 23) {
+			t.Fatalf("unexpected label for %s", a)
+		}
+	}
+}

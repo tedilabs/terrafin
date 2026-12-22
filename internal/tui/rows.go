@@ -42,10 +42,10 @@ func runTarget(r row, n int) string {
 	} else {
 		root = tail(root, room)
 	}
-	return root + "/" + compactWorkspace(ws, n-width(root)-1)
+	return root + "/" + middle(ws, n-width(root)-1)
 }
 
-func compactWorkspace(ws string, n int) string {
+func middle(ws string, n int) string {
 	if width(ws) <= n {
 		return ws
 	}

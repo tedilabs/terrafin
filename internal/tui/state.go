@@ -23,6 +23,7 @@ type stateTable struct {
 	// Indexes and wrapped line counts belong to this read.
 	filter    string
 	visible   []int
+	keys      instanceKeys
 	lineWidth int
 	heights   []int
 }
@@ -37,6 +38,7 @@ func stateStatus(res tf.Resource) string {
 func (s *stateTable) invalidate() {
 	s.stale = true
 	s.resources = nil
+	s.keys = instanceKeys{}
 	s.filter, s.visible = "", nil
 	s.lineWidth, s.heights = 0, nil
 }
@@ -46,11 +48,13 @@ func (s *stateTable) matching(filter string) []int {
 		return s.visible
 	}
 	s.filter = filter
+	s.keys = instanceKeys{}
 	s.visible = slices.Grow(s.visible[:0], len(s.resources))
 	query := strings.ToLower(filter)
 	for i, r := range s.resources {
 		if query == "" || strings.Contains(strings.ToLower(r.Address+" "+stateStatus(r)), query) {
 			s.visible = append(s.visible, i)
+			s.keys.add(r.Address)
 		}
 	}
 	return s.visible

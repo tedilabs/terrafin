@@ -128,7 +128,7 @@ func TestConfiguredTargetsAndState(t *testing.T) {
 	typeText(m, "/east")
 	press(m, tcell.KeyEnter)
 	typeText(m, "=")
-	if v := render(t, m, 80, 24); !strings.Contains(v, "1 selected") || !strings.Contains(v, "Ctrl+P Plan") || !strings.Contains(v, "= Mark") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "1 selected") || !strings.Contains(v, "Ctrl+P Plan") || !strings.Contains(v, "= Unmark") {
 		t.Fatal(v)
 	}
 	press(m, tcell.KeyCtrlP)

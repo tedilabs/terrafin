@@ -115,7 +115,7 @@ func (m *model) drawReviewTable(c canvas, state *comparison, height int, wide bo
 		t := r.job.Target
 		label := m.targetLabel(t, labelW-1)
 		if sameRoot && t.Workspace != "" && width(m.label(t)) >= labelW {
-			label = compactWorkspace(t.Workspace, labelW-1)
+			label = middle(t.Workspace, labelW-1)
 		}
 		c.put(targetX, y, labelW-1, label, bright.Background(bg))
 		if inputs > 0 {
@@ -212,7 +212,7 @@ func (m *model) drawReviewDetails(c canvas, y int, chosen reviewRow, wide bool) 
 		if width(label+" → "+t.ServerName) <= targetW {
 			label += " → " + t.ServerName
 		} else {
-			label = compactWorkspace(t.ServerName, targetW)
+			label = middle(t.ServerName, targetW)
 		}
 	}
 	c.put(3, y+1, targetW+width(prefix), prefix+label, bright)
