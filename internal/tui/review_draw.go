@@ -112,11 +112,12 @@ func (m *model) drawReviewTable(c canvas, state *comparison, height int, wide bo
 			c.put(1, y, 1, "›", teal.Background(bg))
 		}
 		c.put(planX, y, 9, r.plan, base.Background(bg))
-		label := m.label(r.job.Target)
-		if sameRoot && r.job.Target.Workspace != "" && width(label) >= labelW {
-			label = r.job.Target.Workspace
+		t := r.job.Target
+		label := m.targetLabel(t, labelW-1)
+		if sameRoot && t.Workspace != "" && width(m.label(t)) >= labelW {
+			label = compactWorkspace(t.Workspace, labelW-1)
 		}
-		c.put(targetX, y, labelW-1, tail(label, labelW-1), bright.Background(bg))
+		c.put(targetX, y, labelW-1, label, bright.Background(bg))
 		if inputs > 0 {
 			file := r.job.Target.VarFile
 			if file == "" {
@@ -193,14 +194,11 @@ func (m *model) reviewRow(item *reviewItem) reviewRow {
 
 func (m *model) drawReviewDetails(c canvas, y int, chosen reviewRow, wide bool) {
 	t := chosen.job.Target
-	target := m.label(t)
+	prefix := ""
 	if chosen.job.Targeted() {
-		target = countLabel(len(chosen.job.Addresses), "target") + "  ·  " + target
+		prefix = countLabel(len(chosen.job.Addresses), "target") + "  ·  "
 	} else if chosen.job.Action == tf.Replace {
-		target = "Full workspace  ·  " + target
-	}
-	if t.ServerName != "" && t.ServerName != t.Workspace {
-		target += " → " + t.ServerName
+		prefix = "Full workspace  ·  "
 	}
 	targetW := c.w - 6
 	if chosen.ready && !wide {
@@ -208,7 +206,16 @@ func (m *model) drawReviewDetails(c canvas, y int, chosen reviewRow, wide bool) 
 		targetW -= width(expiry) + 2
 		c.put(c.w-width(expiry)-3, y+1, width(expiry), expiry, muted)
 	}
-	c.put(3, y+1, targetW, tail(target, targetW), bright)
+	targetW -= width(prefix)
+	label := m.targetLabel(t, targetW)
+	if t.ServerName != "" && t.ServerName != t.Workspace {
+		if width(label+" → "+t.ServerName) <= targetW {
+			label += " → " + t.ServerName
+		} else {
+			label = compactWorkspace(t.ServerName, targetW)
+		}
+	}
+	c.put(3, y+1, targetW+width(prefix), prefix+label, bright)
 	c.put(3, y+2, 10, "State", muted)
 	c.put(13, y+2, c.w-16, tail(t.Backend+" · "+location(t), c.w-16), base)
 	input := t.VarFile
@@ -241,6 +248,9 @@ func (m *model) drawReviewDetails(c canvas, y int, chosen reviewRow, wide bool) 
 
 func (m *model) drawReviewKeys(c canvas, state *comparison, chosen reviewRow, canReview bool) {
 	var keys []string
+	if chosen.run != nil && chosen.run.Status == core.Failed {
+		keys = append(keys, "o", "Diagnose")
+	}
 	if chosen.ready {
 		label := "Inspect"
 		if c.w < 64 {
@@ -279,6 +289,7 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 		text, target string
 	}
 	var overview, details []line
+	count := 0
 	var warning string
 	for _, item := range p.review.items {
 		if !item.included {
@@ -286,7 +297,8 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 		}
 		t := item.job.Target
 		run := m.snap.Run(item.id)
-		target := fmt.Sprintf("#%d  %s", item.id, m.label(t))
+		id := fmt.Sprintf("#%d  ", item.id)
+		target := id + m.label(t)
 		impact := planImpact(run.Counts)
 		note := m.inputWarning(run)
 		if note != "" {
@@ -295,10 +307,20 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 			}
 			impact = "! " + impact
 		}
-		overview = append(overview, line{text: target + "   " + impact})
+		room := c.w - 6 - width(id) - width(impact) - 3
+		if room >= 10 {
+			overview = append(overview, line{text: id + m.targetLabel(t, room) + "   " + impact})
+		} else {
+			overview = append(overview, line{text: id + m.targetLabel(t, c.w-6-width(id))})
+			for _, part := range wrapText(impact, c.w-6, true) {
+				overview = append(overview, line{text: part})
+			}
+		}
+		count++
+		context := id + m.targetLabel(t, c.w-8-width(id))
 		add := func(text string) {
 			for _, part := range wrapText(text, c.w-6, true) {
-				details = append(details, line{part, target})
+				details = append(details, line{part, context})
 			}
 		}
 		add(target + "  ·  " + t.Backend + "  ·  " + planImpact(run.Counts))
@@ -322,7 +344,6 @@ func (m *model) drawApproval(c canvas, p *dialog, st tcell.Style, total tf.Count
 			add(address)
 		}
 	}
-	count := len(overview)
 	lines := append(overview, details...)
 	c = c.reviewFrame(len(lines) + 10)
 	action := p.review.items[0].job.Action

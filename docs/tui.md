@@ -146,13 +146,16 @@ Run a full plan after applying.
 2. Move between pending plans with `[` and `]`. Press `Enter` to inspect
    each saved plan in the approving terminal. Check warnings, outputs,
    replacements and forgotten bindings. A `state change` can have zero
-   resource actions.
+   resource actions. On a failed row, press `o` to diagnose it. `Esc` returns
+   to the same comparison with the inspected and included plans intact.
+   Reading output never marks a plan as inspected.
 3. Press `Space` to include the plan or `Esc` to return. `Space` toggles
    any inspected row. For each destroy plan or plan that deletes objects
    or forgets bindings, type the displayed phrase, then `Tab` and `Enter`.
 4. Press `Tab` to check the included IDs, state locations, inputs and
-   combined changes. `Esc` returns to comparison. **`Enter` submits the
-   selected applies without another Terraform prompt.**
+   combined changes. Long names are abbreviated beside the per-plan counts.
+   Scroll down to check the full paths. `Esc` returns to comparison.
+   **`Enter` submits the selected applies without another Terraform prompt.**
 
 A [saved plan](adr/0005-saved-plan-review.md) lasts up to one hour and can
 be used once. Unselected plans stay pending until discarded, invalidated
@@ -247,10 +250,11 @@ the graph. `o` opens output for the same run. Close it to return to the graph.
 
 ### Read Terraform output
 
-Press `o` in the table, timeline, log or run graph. **Terraform output** shows
-Terraform's own messages, diagnostic details and the saved plan diff when
-available. Press `o` again to switch between text and **Raw output**. Raw
-shows stdout and stderr from the original commands, including the
+Press `o` in the table, timeline, log or run graph, or on a failed plan in
+comparison. **Terraform output** shows Terraform's own messages, diagnostic
+details and the saved plan diff when available. Press `o` again to switch
+between text and **Raw output**. Raw shows stdout and stderr from the
+original commands, including the
 [JSON lines](https://developer.hashicorp.com/terraform/internals/machine-readable-ui)
 emitted by `plan -json` and `apply -json`. Opening this view never reruns
 Terraform or counts as [reviewing a plan](#compare-and-apply).

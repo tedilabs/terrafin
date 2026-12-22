@@ -13,7 +13,7 @@ import (
 )
 
 // The viewer owns its own filter and scroll position. Close it to drop all
-// output and return to the exact log, table, timeline or graph that opened it.
+// output and return to the view that opened it.
 type outputView struct {
 	listControls
 	id, growth, request        int
@@ -30,7 +30,11 @@ func (m *model) openOutput() {
 		return
 	}
 	m.cursor[runs] = r.id
-	m.output = &outputView{id: r.run.ID, follow: true}
+	m.showOutput(r.run.ID)
+}
+
+func (m *model) showOutput(id int) {
+	m.output = &outputView{id: id, follow: true}
 	m.readOutput()
 }
 

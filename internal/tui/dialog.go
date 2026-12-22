@@ -186,11 +186,15 @@ func (m *model) drawDialog(c canvas) {
 	}
 	if !p.deadline.IsZero() {
 		remaining := p.deadline.Sub(m.now)
-		if remaining <= 0 {
-			title += " · expired"
-		} else {
-			title += " · " + remaining.Round(time.Second).String() + " left"
+		expiry := " · expired"
+		if remaining > 0 {
+			expiry = " · " + remaining.Round(time.Second).String() + " left"
 		}
+		if p.plan != nil {
+			title += "  /  "
+			title += m.targetLabel(p.plan.job.Target, c.w-6-width(title+expiry))
+		}
+		title += expiry
 	}
 	c.box(0, 1, c.w, c.h-2, title, st)
 	top, bottom := 3, c.h-4

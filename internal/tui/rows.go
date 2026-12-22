@@ -32,13 +32,29 @@ func runTarget(r row, n int) string {
 	if !ok || ws == "" || n < 10 || width(r.name) <= n {
 		return tail(r.name, n)
 	}
-	root = tail(root, max(7, n/3, n-1-width(ws)))
-	room := n - width(root) - 1
-	if width(ws) > room {
-		first, _ := cut(ws, room/2)
-		ws = first + tail(ws, room-width(first))
+	room := max(7, n/3, n-1-width(ws))
+	// A shared leaf such as blue/cache and green/cache can hide the
+	// distinguishing parent when only the tail of the path fits.
+	if parent, leaf := filepath.Split(root); parent != "" && width(root) > room && width(leaf)+3 > room {
+		room = max(room, n*2/5)
+		left := max(4, room*2/3)
+		root = tail(strings.TrimSuffix(parent, "/"), left) + "/" + tail(leaf, room-left-1)
+	} else {
+		root = tail(root, room)
 	}
-	return root + "/" + ws
+	return root + "/" + compactWorkspace(ws, n-width(root)-1)
+}
+
+func compactWorkspace(ws string, n int) string {
+	if width(ws) <= n {
+		return ws
+	}
+	first, _ := cut(ws, n*2/5)
+	return first + tail(ws, n-width(first))
+}
+
+func (m *model) targetLabel(t tf.Target, n int) string {
+	return runTarget(row{name: m.label(t), target: t}, n)
 }
 
 func (m *model) projectName(root string) string {

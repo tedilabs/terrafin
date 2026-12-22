@@ -1,6 +1,10 @@
 package tui
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/tedilabs/terrafin/internal/core"
+)
 
 type shortcut struct {
 	key, action string
@@ -255,6 +259,9 @@ func (m *model) reviewGuide(c *comparison) shortcuts {
 		{"Tab", "Review the selection before applying"},
 		{"[ ]", "Previous or next pending plan"},
 		{"↑ ↓  k j", "Move between workspaces"},
+	}
+	if r := m.snap.Run(item.id); r != nil && r.Status == core.Failed {
+		g.add("o", "Diagnose this failure without leaving review")
 	}
 	if m.ready(item) && canPickPlan(m.snap.Run(item.id)) {
 		g.add("b", "Choose targets from this plan")
