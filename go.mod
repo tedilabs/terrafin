@@ -14,7 +14,7 @@ require (
 	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/rivo/uniseg v0.4.7
 	github.com/zalando/go-keyring v0.2.9
-	github.com/zclconf/go-cty v1.19.0
+	github.com/zclconf/go-cty v1.20.1
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.43.0
 	golang.org/x/sys v0.50.0
