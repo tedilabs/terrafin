@@ -103,6 +103,12 @@ func (m *model) mainKey(e *tcell.EventKey) {
 	}
 	if m.view == configView && m.focus != explorer {
 		switch k {
+		case tcell.KeyRune:
+			if column := sortKey(configView, ch); m.focus == list && column != 0 {
+				m.configDesc = m.configSort == column && !m.configDesc
+				m.configSort = column
+				return
+			}
 		case tcell.KeyCtrlG:
 			return
 		case tcell.KeyCtrlL, tcell.KeyCtrlW, tcell.KeyCtrlR:

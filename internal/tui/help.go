@@ -146,6 +146,9 @@ func (m *model) defaultGuide() (string, []shortcut) {
 		g.add("Space", "Toggle a target")
 		g.add("Ctrl+A", "Select all visible rows")
 	}
+	if m.view == configView && m.focus == list {
+		g.sortKeys(m.view)
+	}
 	if actionable {
 		m.targetGuide(&g, r)
 	}

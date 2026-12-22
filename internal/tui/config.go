@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,16 +38,34 @@ func (m *model) configRows() []row {
 		}
 		rows = append(rows, r)
 	}
+	if m.configSort != 0 {
+		slices.SortFunc(rows, func(a, b row) int {
+			order := strings.Compare(a.name, b.name)
+			if m.configSort == 'S' {
+				if a.status == b.status {
+					return order
+				}
+				order = strings.Compare(a.status, b.status)
+			}
+			if m.configDesc {
+				return -order
+			}
+			return order
+		})
+	}
 	return rows
 }
 
-func configColumns(w int) []column {
+func (m *model) configColumns(w int) []column {
 	key := func(n int) column { return column{"KEY", n, func(r row) string { return tail(r.name, n-1) }} }
 	def := column{"DEFAULT", 9, func(r row) string { return r.setting.Default }}
 	actual := column{"EFFECTIVE", 11, func(r row) string { return r.details }}
 	source := column{"SOURCE", 12, func(r row) string { return r.status }}
 	room := w - 4 - actual.size
 	if room < 19+source.size {
+		if m.configSort == 'S' {
+			return []column{key(w - 4 - source.size), source}
+		}
 		return []column{key(room), actual}
 	}
 	room -= source.size

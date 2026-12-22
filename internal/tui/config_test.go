@@ -129,3 +129,58 @@ func TestConfigReturnsFromDependencies(t *testing.T) {
 		t.Fatal("stuck in config", m.view)
 	}
 }
+
+func TestConfigSorting(t *testing.T) {
+	m := sample()
+	m.settings = []config.Entry{
+		{Key: "max-parallel", Source: config.SourceCLI},
+		{Key: "nerd-font", Source: config.SourceFile},
+		{Key: "lock-timeout", Source: config.SourceEnv},
+		{Key: "archive-after", Source: config.SourceFile},
+	}
+	m.snap.Settings.LimitSource = config.SourceRuntime
+	m.sortColumn, m.descending = 'T', true
+	m.switchTo(configView)
+	check := func(keys, heading, order string) {
+		t.Helper()
+		typeText(m, keys)
+		v := render(t, m, 80, 24)
+		var names []string
+		for _, r := range m.rows(false) {
+			names = append(names, r.name)
+		}
+		if strings.Join(names, " ") != order || !strings.Contains(v, heading) || m.cursor[configView] != "max-parallel" {
+			t.Fatalf("after %q, expected %s and %s\n%s", keys, heading, order, v)
+		}
+	}
+	check("", "KEY", "max-parallel nerd-font lock-timeout archive-after")
+	check("K", "KEY↑", "archive-after lock-timeout max-parallel nerd-font")
+	check("K", "KEY↓", "nerd-font max-parallel lock-timeout archive-after")
+	check("S", "SOURCE↑", "archive-after nerd-font lock-timeout max-parallel")
+	check("S", "SOURCE↓", "max-parallel lock-timeout archive-after nerd-font")
+	if v := render(t, m, 38, 9); !strings.Contains(v, "SOURCE↓") || !strings.Contains(v, "RUNTIME") {
+		t.Fatal(v)
+	}
+	typeText(m, "/a")
+	press(m, tcell.KeyEnter)
+	check("S", "SOURCE↑", "archive-after lock-timeout max-parallel")
+	if m.sortColumn != 'T' || !m.descending {
+		t.Fatal("sorting Config changed Runs")
+	}
+}
+
+func TestConfigSortBindings(t *testing.T) {
+	m := sample()
+	m.keybindings = readBindings(t, "keybindings:\n  sort-key: Shift+Y\n  sort-source: Shift+U\n")
+	m.switchTo(configView)
+	typeText(m, "YS")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "KEY↑") || !strings.Contains(v, "Shift+U") {
+		t.Fatal(v)
+	}
+	typeText(m, "/keybindings.")
+	press(m, tcell.KeyEnter)
+	typeText(m, "UK")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "SOURCE↑") || !strings.Contains(v, "Shift+Y") || !strings.Contains(v, "Shift+U") {
+		t.Fatal(v)
+	}
+}

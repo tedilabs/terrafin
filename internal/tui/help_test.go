@@ -110,6 +110,12 @@ func TestGuideMapsEachSortKeyToItsColumn(t *testing.T) {
 	typeText(m, "/not-found")
 	press(m, tcell.KeyEnter)
 	check(m, providerKeys)
+	m.switchTo(configView)
+	configKeys := map[string]string{"K": "Key", "S": "Source"}
+	check(m, configKeys)
+	typeText(m, "/not-found")
+	press(m, tcell.KeyEnter)
+	check(m, configKeys)
 }
 
 func TestGuideExplainsHowToRecoverAnEmptyList(t *testing.T) {

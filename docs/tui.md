@@ -35,6 +35,12 @@ for the full description, flag and environment variable or the views that
 use a shortcut. Try `/env_var` to find environment overrides or
 `/keybindings.` to browse shortcuts.
 
+Press `Shift+K` to sort by key or `Shift+S` to sort by source. Both start
+in alphabetical order. Press the same shortcut again to reverse the order.
+Within each source, keys stay in alphabetical order. On narrow screens,
+sorting by source shows **Source** in place of **Effective**. Press `Enter`
+to see both.
+
 **Source** shows the winning input, even if it equals the default.
 Precedence is `CLI_OPT`, `ENV_VAR`, `CONFIG_FILE`, then `DEFAULT`.
 This view is read-only. Reopen Terrafin to pick up file or environment changes.
@@ -453,5 +459,6 @@ Some terminals and multiplexers intercept shortcuts.
 | Timeline | `timeline` t · `all-groups` * · `previous-group` [ · `next-group` ] |
 | Graphs | `graph` Ctrl+G · `graph-view` v · `graph-info` i · `graph-workspace` w · `run-graph` v · `follow` f |
 | Quick filters | `filter-all` 4 · `filter-open` 5 · `filter-archived` 6 · `filter-active` 7 · `filter-review` 8 · `filter-issues` 9 · `filter-time` w · `filter-action` x · `filter-reset` 0 |
+| Config sort | `sort-key` K · `sort-source` S |
 | Runs sort | `sort-id` I · `sort-group` G · `sort-target` T · `sort-action` A · `sort-status` S |
 | Dependency sort | `sort-module` M · `sort-provider` N · `sort-version` V · `sort-locked` K · `sort-type` T · `sort-latest` L · `sort-projects` P · `sort-workspaces` W |
