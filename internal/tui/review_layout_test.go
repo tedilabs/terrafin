@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -393,5 +394,103 @@ func TestPendingNavigationRemainsVisible(t *testing.T) {
 		if m.graph != nil || m.dialog != p || !p.focused || p.review.cursor != 2 || !item.included {
 			t.Fatal("graph shortcut escaped final confirmation")
 		}
+	}
+}
+
+func TestReviewKeepsLongTargetsAndCounts(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 3)
+	for i, env := range []string{"dev", "prod", "stage"} {
+		r := &m.snap.Runs[i]
+		r.Job.Target.Workspace = env + "-platform-private-network-management-ap-northeast-2-blue"
+		r.Counts.Add = i + 1
+	}
+	m.view = runs
+	typeText(m, "a")
+	for i := range m.dialog.review.items {
+		item := &m.dialog.review.items[i]
+		item.seen, item.included = true, true
+	}
+	check := func(w int) {
+		t.Helper()
+		v := render(t, m, w, 24)
+		for i, env := range []string{"dev-", "prod-", "stage-"} {
+			id := "#" + strconv.Itoa(i+1) + " "
+			_, rest, found := strings.Cut(v, id)
+			line, _, _ := strings.Cut(rest, "\n")
+			if !found || !strings.Contains(line, env) || !strings.Contains(line, "blue") || !strings.Contains(line, m.snap.Runs[i].Counts.String()) {
+				t.Errorf("lost workspace or counts at width %d: %s%s", w, id, line)
+			}
+		}
+	}
+	check(80)
+	press(m, tcell.KeyTab)
+	check(80)
+	check(156)
+}
+
+func TestReviewDistinguishesSharedProjectNames(t *testing.T) {
+	m := sample()
+	addPlans(m, tf.Plan, 3)
+	for i, color := range []string{"blue", "green", "blue"} {
+		r := &m.snap.Runs[i]
+		r.Job.Target.Root = "/infra/applications-europe-northern-region-" + color + "/shared-cache"
+		r.Job.Target.Workspace = "production-edge-router-primary"
+	}
+	m.snap.Runs[2].Job.Target.Workspace = "production-edge-router-secondary"
+	m.view = runs
+	typeText(m, "a")
+	v := render(t, m, 56, 16)
+	if !strings.Contains(v, "mary") || !strings.Contains(v, "dary") {
+		t.Error(v)
+	}
+	v = render(t, m, 80, 24)
+	for _, want := range []string{"blue", "green"} {
+		if !strings.Contains(v, want) {
+			t.Error(v)
+		}
+	}
+}
+
+func TestReviewDiagnoseKeepsSelection(t *testing.T) {
+	m := sample()
+	m.keybindings = readBindings(t, "keybindings:\n  run-output: F4\n")
+	addPlans(m, tf.Plan, 2)
+	m.snap.Runs[1].Status = core.Failed
+	m.view = runs
+	m.cursor[runs] = "1"
+	typeText(m, "a")
+	p := m.dialog
+	p.review.items[0].seen = true
+	typeText(m, " j")
+	if v := render(t, m, 80, 24); !strings.Contains(v, "F4 Diagnose") {
+		t.Error("no diagnosis shortcut", v)
+	}
+	m.send = func(req d.Request, reply func(d.Response, error)) {
+		switch req.Op {
+		case d.Output:
+			if req.Run != 2 {
+				t.Fatal("wrong failed run", req.Run)
+			}
+			reply(d.Response{Output: core.Output{Lines: []tf.OutputLine{{Command: "plan", Text: "condition detail"}}}}, nil)
+		case d.Events:
+			reply(d.Response{}, nil)
+		default:
+			t.Fatal("unexpected inspection or write", req.Op)
+		}
+	}
+	press(m, tcell.KeyF4)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "condition detail") || !strings.Contains(v, "output #2") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEnter)
+	press(m, tcell.KeyEsc)
+	if m.dialog != p || p.review.cursor != 1 || p.review.items[1].seen || !p.review.items[0].seen || !p.review.items[0].included || m.cursor[runs] != "1" {
+		t.Fatal("diagnosis changed the comparison or selection")
+	}
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyF4)
+	if m.output != nil || !p.focused {
+		t.Fatal("confirmation let another command through")
 	}
 }

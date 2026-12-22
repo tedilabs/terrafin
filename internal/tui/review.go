@@ -203,7 +203,7 @@ func (m *model) inspectPlan(p *dialog, item *reviewItem, readOnly bool) {
 		item.seen = true
 		item.revision = out.Details.Revision
 		item.challenge = out.Details.Challenge
-		title := fmt.Sprintf("#%d  /  %s  /  %s", item.id, item.job.Action, m.label(item.job.Target))
+		title := fmt.Sprintf("#%d  /  %s", item.id, item.job.Action)
 		body := m.target(item.job) + "\n\n" + strings.TrimSpace(out.Details.Body)
 		if warning := m.inputWarning(r); warning != "" {
 			body = "Warning · " + warning + "\n\n" + body
@@ -312,6 +312,10 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 		m.dispatch(d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: choices}}, nil)
 	case p.focused:
 		p.scroll(e)
+	case k == tcell.KeyRune && ch == 'o':
+		if r := m.snap.Run(item.id); r != nil && r.Status == core.Failed {
+			m.showOutput(r.ID)
+		}
 	case k == tcell.KeyRune && ch == 'b' && m.ready(item):
 		m.planTargets(m.snap.Run(item.id))
 	case k == tcell.KeyRune && ch == '>':

@@ -31,6 +31,8 @@ func (m *model) draw(s tcell.Screen) {
 	c.h--
 	m.header(c)
 	switch {
+	case m.output != nil && !m.help:
+		m.drawOutput(c)
 	case m.graph != nil:
 		if m.help {
 			m.helpPanel(c)
@@ -43,8 +45,6 @@ func (m *model) draw(s tcell.Screen) {
 		c.put(2, c.h/2, c.w-4, "Connecting to terrafin…", teal)
 	case m.help:
 		m.helpPanel(c)
-	case m.output != nil:
-		m.drawOutput(c)
 	case m.runGraph != nil:
 		m.drawProgress(c)
 	default:
