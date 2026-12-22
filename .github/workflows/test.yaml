@@ -7,6 +7,7 @@ on:
     - main
 
   pull_request: {}
+  workflow_call: {}
 
 
 permissions:
@@ -42,10 +43,10 @@ jobs:
       with:
         persist-credentials: false
 
-    - name: Set up Go and Terraform
+    - name: Set up Go, Terraform and GoReleaser
       uses: tedilabs/github-actions/.github/actions/mise.setup-tools@main
       with:
-        install_args: go terraform
+        install_args: go terraform goreleaser
         cache_key: "{{default}}-${{ hashFiles('go.mod', 'mise.toml') }}"
 
     - name: Resolve Go cache paths
@@ -96,13 +97,21 @@ jobs:
       if: runner.os == 'Linux'
       run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
-    - name: Verify packages and checksums
+    - name: Verify packages, checksums and the Homebrew formula
       if: runner.os == 'Linux'
       run: |-
+        # Exit 2 means a valid config using the deprecated brews publisher for Linuxbrew.
+        goreleaser check || test "$?" -eq 2
         make dist VERSION=ci
         cd dist
         test "$(wc -l < SHA256SUMS)" -eq 4
         sha256sum --check SHA256SUMS
+        formula=goreleaser/homebrew/Formula/terrafin.rb
+        ruby -c "$formula"
+        while read -r digest archive; do
+          grep -Fq "/$archive\"" "$formula"
+          grep -Fq "sha256 \"$digest\"" "$formula"
+        done < SHA256SUMS
         for target in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do
           test "$(tar -tzf "terrafin_ci_${target}.tar.gz")" = terrafin
         done

@@ -10,6 +10,7 @@
     - .github/**
     - .editorconfig
     - .gitignore
+    - .goreleaser.yaml
     - .pre-commit-config.yaml
     - .yamlfmt.yaml
     - .yamllint.yaml

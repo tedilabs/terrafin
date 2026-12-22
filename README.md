@@ -3,12 +3,47 @@
 Plan changes across Terraform workspaces, compare saved plans and apply
 only the ones you approve. Independent plans and applies can run in parallel.
 
-Terrafin is a pre-release terminal app named after the terrapin. It runs
-the Terraform CLI locally on macOS and Linux.
+Terrafin is a terminal app named after the terrapin. It runs the Terraform
+CLI locally on macOS and Linux.
 
 [Terminal guide](docs/tui.md) · [Configuration](#configuration) · [Architecture](docs/architecture.md) · [Decisions](docs/adr/README.md) · [Contributing](CONTRIBUTING.md)
 
 ![Timeline of six applies with two running and one queued. Dots mark time in the queue and solid lines show execution.](docs/images/timeline.png)
+
+## Install
+
+Choose one installation method. Terrafin uses the Terraform CLI on your
+`PATH`, so your projects can keep their own Terraform versions.
+
+**Homebrew** on macOS or Linux
+
+```sh
+brew install tedilabs/tap/terrafin
+```
+
+**mise** with the GitHub backend
+
+```sh
+mise use -g github:tedilabs/terrafin@latest
+```
+
+**Manual install** for macOS or Linux on amd64 or arm64
+
+Download the archive for your platform and `checksums.txt` from the
+[latest release](https://github.com/tedilabs/terrafin/releases/latest).
+Compare the archive's `shasum -a 256` output with its entry in `checksums.txt`,
+extract `terrafin` and place it on your `PATH`.
+
+**From source** with Go 1.26 or newer, Git and Make
+
+```sh
+make build
+export PATH="$PWD/bin:$PATH"
+```
+
+Run `terrafin --version` and `terraform version` in your project to check
+both executables. See [backend requirements](#work-with-a-project) before
+connecting to remote state.
 
 ## Try it locally
 
@@ -32,14 +67,6 @@ using local state. No cloud credentials are needed.
    reopen this sandbox with its state and history intact.
 
 ## Work with a project
-
-Build from the checkout and add the binary to this shell's `PATH`.
-
-```sh
-make build
-export PATH="$PWD/bin:$PATH"
-terrafin --version
-```
 
 Open **trusted projects only**. Listing workspaces can read backend state.
 Planning can run provider code with your credentials. Protect your terminal

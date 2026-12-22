@@ -1,0 +1,60 @@
+name: Release
+
+
+on:
+  push:
+    tags:
+    - 'v*'
+
+
+permissions:
+  contents: read
+
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+
+jobs:
+  verify:
+    if: github.repository == 'tedilabs/terrafin'
+    uses: ./.github/workflows/test.yaml
+
+  release:
+    name: Release
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: write
+
+    env:
+      GOTOOLCHAIN: local
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Require a version tag on main
+      run: |
+        [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+        git merge-base --is-ancestor HEAD origin/main
+
+    - name: Set up Go and GoReleaser
+      uses: tedilabs/github-actions/.github/actions/mise.setup-tools@main
+      with:
+        install_args: go goreleaser
+        cache_key: "{{default}}-release-${{ hashFiles('go.mod', 'mise.toml') }}"
+
+    - name: Publish GitHub Release and Homebrew formula
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      run: |-
+        test -n "$HOMEBREW_TAP_TOKEN" || { echo "::error::Missing HOMEBREW_TAP_TOKEN"; exit 1; }
+        goreleaser release --clean

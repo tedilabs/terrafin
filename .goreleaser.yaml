@@ -1,0 +1,71 @@
+version: 2
+project_name: terrafin
+dist: dist/goreleaser
+
+snapshot:
+  version_template: '{{ .Env.VERSION }}'
+
+builds:
+- main: ./cmd/terrafin
+  binary: terrafin
+  env:
+  - CGO_ENABLED=0
+  flags: [-trimpath, -buildvcs=false]
+  ldflags:
+  - -s -w -X main.version={{ .Version }} -X main.commitTime={{ .CommitTimestamp }}
+  mod_timestamp: '{{ .CommitTimestamp }}'
+  goos: [darwin, linux]
+  goarch: [amd64, arm64]
+
+archives:
+- formats: [tar.gz]
+  name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+  files:
+  - none*
+
+checksum:
+  algorithm: sha256
+  name_template: checksums.txt
+
+release:
+  github:
+    owner: tedilabs
+    name: terrafin
+  prerelease: auto
+  header: |
+    Install Terrafin on macOS or Linux. Terraform must be on your PATH.
+
+    ```sh
+    brew install tedilabs/tap/terrafin  # latest stable release
+    # or
+    mise use -g github:tedilabs/terrafin@{{ .Version }}
+    ```
+
+# Like tfvault, use a formula to support Linuxbrew as well as macOS.
+# GoReleaser's replacement Homebrew casks are macOS-only.
+brews:
+- name: terrafin
+  repository:
+    owner: tedilabs
+    name: homebrew-tap
+    token: '{{ .Env.HOMEBREW_TAP_TOKEN }}'
+  directory: Formula
+  homepage: https://github.com/tedilabs/terrafin
+  description: Terminal UI for managing Terraform runs across projects and workspaces
+  commit_msg_template: "feat: update {{ .ProjectName }} to {{ .Tag }}"
+  skip_upload: auto
+  install: |
+    bin.install "terrafin"
+  caveats: |
+    Terrafin runs the Terraform CLI from your PATH.
+    Check the version in your project with terraform version.
+  test: |
+    assert_equal "terrafin #{version}", shell_output("#{bin}/terrafin --version").strip
+
+changelog:
+  use: git
+  filters:
+    exclude:
+    - '^chore\(deps\):'
+    - '^ci:'
+    - '^test:'

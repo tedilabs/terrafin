@@ -1,3 +1,4 @@
 [tools]
 go = "1.27.5"
+goreleaser = "2.20.6"
 terraform = "1.16.3"

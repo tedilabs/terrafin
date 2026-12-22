@@ -36,7 +36,9 @@ run `mise install` with the versions in [mise.toml](mise.toml). Check
 
 On pull requests and pushes to `main`, CI runs `make check` and `make smoke`
 on Linux and macOS. Linux also runs `govulncheck` and verifies all four
-archives from `make dist` and their checksums. CI does not publish packages.
+archives from `make dist`, their checksums and the Homebrew formula. These
+checks use the GoReleaser version pinned in [mise.toml](mise.toml) and
+publish nothing.
 
 | Change | Check |
 | --- | --- |
@@ -78,6 +80,23 @@ TERRAFIN_TEST_RANDOM=1 go test -race -count=1 -run '^TestRegistryProvider$' ./in
    squash merge the reviewed commit. Never bypass required checks.
 4. Fast-forward the main checkout with `git pull --ff-only`. Verify the
    merged files and remove only your own clean worktree and merged branch.
+
+## Publish a release
+
+After the checks on `main` pass, tag the tested commit with `vMAJOR.MINOR.PATCH`
+and push that tag to `origin`. The [release workflow](.github/workflows/release.yaml)
+reruns the test matrix and checks that the commit is on `main`. GoReleaser
+publishes four archives and `checksums.txt` to GitHub Releases. The mise
+GitHub backend reads those assets directly.
+
+Stable tags also update `Formula/terrafin.rb` in
+[tedilabs/homebrew-tap](https://github.com/tedilabs/homebrew-tap) using the
+`HOMEBREW_TAP_TOKEN` Actions secret. A prerelease such as `v0.2.0-rc.1`
+leaves the stable formula unchanged. Keep the GoReleaser version pinned
+while using its deprecated `brews` publisher for Linuxbrew support.
+
+Verify the release on a clean machine with `brew test tedilabs/tap/terrafin`
+after installation and `mise exec github:tedilabs/terrafin@latest -- terrafin --version`.
 
 ## Review priorities
 
