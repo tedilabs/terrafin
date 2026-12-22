@@ -125,6 +125,8 @@ func (m *model) progressKey(e *tcell.EventKey) {
 		} else {
 			m.closeProgress()
 		}
+	case ch == 'o':
+		m.openOutput()
 	case ch == 't':
 		m.closeProgress()
 		if !m.timeline {

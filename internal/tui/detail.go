@@ -226,7 +226,7 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects || r.kind == configView)
 	}
 	c.pane(x, y, w, h, "3 "+title, m.focus == preview)
-	if r.kind == runs && m.focus == list {
+	if r.kind == runs && m.focus == list && !(r.run.Status == core.Failed && r.run.HasRunGraph()) {
 		hint := " " + c.bindings.Label("o") + " Output "
 		if n := width(hint); width(title)+n+9 <= w {
 			c.put(x+w-n-2, y, n, hint, sky.Bold(true))

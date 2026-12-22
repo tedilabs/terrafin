@@ -147,6 +147,10 @@ func diagnostic(op, msg string) error {
 	for _, pair := range [][2]string{
 		{"moved resource instances excluded by targeting", "include both addresses of every moved instance or review a full plan"},
 		{"invalid value for input variable", "invalid input variable value"},
+		{"invalid value for variable", "invalid input variable value"},
+		{"resource precondition failed", "resource precondition failed"},
+		{"resource postcondition failed", "resource postcondition failed"},
+		{"module output value precondition failed", "output precondition failed"},
 		{"invalid count argument", "invalid count argument"},
 		{"unterminated tuple constructor expression", "invalid expression"},
 		{"unterminated object constructor expression", "invalid expression"},
@@ -280,12 +284,7 @@ func (e event) report(out *Outcome, log Log, notify func(ResourceEvent)) error {
 	case "diagnostic":
 		d := e.Diagnostic
 		if d.Severity == "error" {
-			err := diagnostic("terraform", d.Summary+"\n"+d.Detail)
-			if d.Range != nil {
-				log(fmt.Sprintf("See %s:%d", text(filepath.Base(d.Range.Filename)), d.Range.Start.Line))
-			}
-			log(err.Error())
-			return err
+			return diagnostic("terraform", d.Summary+"\n"+d.Detail)
 		}
 		log("Terraform warning · inspect the plan before applying")
 	case "provision_progress":
@@ -346,6 +345,7 @@ func readEvents(pipe io.Reader, log Log, out *Outcome, notify func(ResourceEvent
 	scan := bufio.NewScanner(pipe)
 	scan.Buffer(nil, 8<<20)
 	var failure error
+	var previous, location string
 	var supported, summarized, invalid bool
 	for scan.Scan() {
 		var e event
@@ -371,9 +371,28 @@ func readEvents(pipe io.Reader, log Log, out *Outcome, notify func(ResourceEvent
 				invalid = true
 			}
 		}
-		if err := e.report(out, log, notify); err != nil && failure == nil {
+		err := e.report(out, log, notify)
+		if err == nil {
+			previous = ""
+			continue
+		}
+		if failure == nil {
 			failure = err
 		}
+		// Terraform can repeat a condition for each instance. Collapse
+		// adjacent identical journal entries, keeping every original in Output.
+		at := ""
+		if r := e.Diagnostic.Range; r != nil {
+			at = fmt.Sprintf("See %s:%d", text(filepath.Base(r.Filename)), r.Start.Line)
+		}
+		if previous == err.Error() && location == at {
+			continue
+		}
+		previous, location = err.Error(), at
+		if at != "" {
+			log(at)
+		}
+		log(previous)
 	}
 	if scan.Err() != nil {
 		invalid = true

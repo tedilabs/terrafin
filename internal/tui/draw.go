@@ -43,10 +43,10 @@ func (m *model) draw(s tcell.Screen) {
 		c.put(2, c.h/2, c.w-4, "Connecting to terrafin…", teal)
 	case m.help:
 		m.helpPanel(c)
-	case m.runGraph != nil:
-		m.drawProgress(c)
 	case m.output != nil:
 		m.drawOutput(c)
+	case m.runGraph != nil:
+		m.drawProgress(c)
 	default:
 		m.drawPanes(c)
 	}
