@@ -132,7 +132,11 @@ func (z *rig) next() step {
 }
 func (z *rig) wait(a *Client, id int, status Status) Run {
 	z.Helper()
-	until := time.Now().Add(3 * time.Second)
+	return z.waitWithin(a, id, status, 3*time.Second)
+}
+func (z *rig) waitWithin(a *Client, id int, status Status, timeout time.Duration) Run {
+	z.Helper()
+	until := time.Now().Add(timeout)
 	for {
 		snap, err := a.Snapshot()
 		if err != nil {
