@@ -83,6 +83,10 @@ TERRAFIN_TEST_RANDOM=1 go test -race -count=1 -run '^TestRegistryProvider$' ./in
 
 ## Publish a release
 
+For a stable release, update the [mise install example](README.md#install)
+in a PR before tagging. Pin the exact version without the leading `v` so
+users can install it immediately. The release notes use the tag automatically.
+
 After the checks on `main` pass, tag the tested commit with `vMAJOR.MINOR.PATCH`
 and push that tag to `origin`. The [release workflow](.github/workflows/release.yaml)
 reruns the test matrix and checks that the commit is on `main`. GoReleaser
