@@ -24,7 +24,7 @@ brew install tedilabs/tap/terrafin
 **mise** with the GitHub backend
 
 ```sh
-mise use -g github:tedilabs/terrafin@0.1.0
+mise use -g github:tedilabs/terrafin@0.2.0
 ```
 
 For another version, copy the command from its [release notes](https://github.com/tedilabs/terrafin/releases).
