@@ -105,7 +105,7 @@ func TestReopenDestructivePlan(t *testing.T) {
 	v := out.Review
 	p := v.Record()
 	review, err := r.Reopen(ctx, p.Restore(v.work.dir, job, v.Counts, v.Expires), p)
-	if err != nil || review.Challenge != "apply "+job.Target.Label() {
+	if err != nil || review.Challenge != job.Target.Label() {
 		t.Fatal("missing destructive confirmation", err)
 	}
 	if _, err = r.Commit(ctx, review, "", log); err == nil {

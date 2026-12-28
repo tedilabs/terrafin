@@ -84,13 +84,16 @@ resource "terraform_data" "unrelated" {}
 	// Force one replacement while two unrelated creates are still pending.
 	replacement := prepare(Replace, east)
 	v = replacement.Review
-	if v == nil || v.Job.Targeted() || v.Challenge == "" || replacement.Counts != (Counts{Add: 3, Remove: 1}) {
+	if v == nil || v.Job.Targeted() || v.Challenge != "" || replacement.Counts != (Counts{Add: 3, Remove: 1}) {
 		t.Fatal("replacement did not produce a full workspace plan", replacement.Counts)
 	}
 	record = v.Record()
 	reopened, err = r.Reopen(ctx, record.Restore(v.work.dir, v.Job, v.Counts, v.Expires), record)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if reopened.Challenge != "" {
+		t.Fatal("reopened replacement requires typing")
 	}
 	for _, body := range []string{v.Body, reopened.Body} {
 		if !strings.Contains(body, "all changes in this workspace plan") || !strings.Contains(body, "Additional changes (2)") ||
@@ -105,7 +108,7 @@ resource "terraform_data" "unrelated" {}
 		t.Fatal("reopened plan omitted a replacement", err)
 	}
 	destroy := prepare(Destroy, east)
-	if destroy.Review == nil || destroy.Review.Challenge == "" || destroy.Counts.Remove != 1 {
+	if destroy.Review == nil || destroy.Review.Challenge != destroy.Review.Job.Target.Label() || destroy.Counts.Remove != 1 {
 		t.Fatal("expected one reviewed destruction")
 	}
 	if _, err := r.Commit(ctx, destroy.Review, "", log); err == nil {

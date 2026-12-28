@@ -606,7 +606,7 @@ func TestReplacementReviewRetainsFullWorkspaceScope(t *testing.T) {
 		if req.Op != d.Inspect {
 			t.Fatal(req.Op)
 		}
-		reply(d.Response{Details: core.Details{Challenge: "apply network/default", Body: "Additional changes (1)\n  create  terraform_data.extra"}}, nil)
+		reply(d.Response{Details: core.Details{Body: "Additional changes (1)\n  create  terraform_data.extra"}}, nil)
 	}
 	typeText(m, "a")
 	if v := render(t, m, 80, 24); !strings.Contains(v, "Full workspace") {
@@ -616,9 +616,7 @@ func TestReplacementReviewRetainsFullWorkspaceScope(t *testing.T) {
 	if v := render(t, m, 80, 24); !strings.Contains(v, "Full workspace") || !strings.Contains(v, "terraform_data.extra") {
 		t.Fatal(v)
 	}
-	typeText(m, " apply network/default")
-	press(m, tcell.KeyTab)
-	press(m, tcell.KeyEnter)
+	typeText(m, " ")
 	press(m, tcell.KeyTab)
 	for _, cols := range []int{60, 80, 124} {
 		v := render(t, m, cols, 24)
