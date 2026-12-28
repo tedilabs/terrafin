@@ -691,8 +691,10 @@ func TestLocalGroupRejectsChangedStateBeforeStartingAnyApply(t *testing.T) {
 	}
 	ids := z.send(a, "group", jobs...)
 	batch := Approval{Request: "both", Confirmed: true}
+	// These runs invoke the real Terraform CLI, as in TestCancelRealApply.
+	const cliTimeout = 15 * time.Second
 	for _, id := range ids {
-		z.wait(a, id, Pending)
+		z.waitWithin(a, id, Pending, cliTimeout)
 		d, err := a.Inspect(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
@@ -718,7 +720,7 @@ func TestLocalGroupRejectsChangedStateBeforeStartingAnyApply(t *testing.T) {
 	if err != nil || len(started) != 1 {
 		t.Fatal(err)
 	}
-	z.wait(a, started[0], Succeeded)
+	z.waitWithin(a, started[0], Succeeded, cliTimeout)
 	z.wait(a, 2, Pending)
 }
 
