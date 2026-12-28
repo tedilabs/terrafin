@@ -190,6 +190,7 @@ func (m *model) drawOutput(c canvas) {
 		title += " · " + string(r.Action) + " · " + r.DisplayStatus() + " · "
 		title += runTarget(m.runRow(r), c.w-6-width(title))
 	}
+	c.padding = 2
 	c.pane(0, 1, c.w, c.h-2, title, true)
 	p.page = c.h - 4
 	w := c.w - 6

@@ -40,6 +40,9 @@ func (m *model) keyGuide() (string, []shortcut) {
 			items[i].key = shortcutLabel(keys, items[i].key)
 		}
 	}
+	if m.mouse.enabled {
+		items = append(items, shortcut{"", "Copy visible text"}, shortcut{"Drag", "Select in a pane · y copy · Esc clear"})
+	}
 	return title, items
 }
 

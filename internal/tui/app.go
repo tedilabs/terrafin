@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -43,6 +44,7 @@ const (
 type model struct {
 	version      string
 	nerdFont     bool
+	mouse        mouseCopy
 	keybindings  config.Keybindings
 	settings     []config.Entry
 	configBack   string
@@ -112,9 +114,22 @@ type model struct {
 func newModel(version string, options config.Options) *model {
 	return &model{
 		version: version, nerdFont: options.NerdFont, keybindings: options.Keybindings, settings: options.Entries(),
+		mouse: mouseCopy{enabled: options.MouseCopy},
 		focus: list, view: projects, boot: true, now: time.Now(), follow: true,
 		cursor: map[string]string{}, expanded: map[string]bool{}, loading: map[string]bool{}, issues: map[string]string{},
 	}
+}
+
+// Some tmux builds advertise screen, whose tcell entry omits OSC 52.
+// Use tmux capabilities locally without changing TERM for Terraform.
+func newScreen(mouse bool) (tcell.Screen, error) {
+	term := os.Getenv("TERM")
+	if mouse && os.Getenv("TMUX") != "" && (term == "screen" || term == "screen-256color") {
+		if info, err := tcell.LookupTerminfo("tmux" + strings.TrimPrefix(term, "screen")); err == nil {
+			return tcell.NewTerminfoScreenFromTtyTerminfo(nil, info)
+		}
+	}
+	return tcell.NewScreen()
 }
 
 func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options config.Options) (result error) {
@@ -127,7 +142,7 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options
 			result = errors.Join(result, client.Close())
 		}
 	}()
-	screen, err := tcell.NewScreen()
+	screen, err := newScreen(options.MouseCopy)
 	if err != nil {
 		return err
 	}
@@ -136,6 +151,9 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options
 	}
 	defer screen.Fini()
 	screen.EnablePaste()
+	if options.MouseCopy {
+		screen.EnableMouse(tcell.MouseDragEvents)
+	}
 	events := make(chan tcell.Event, 32)
 	stop := make(chan struct{})
 	defer close(stop)
@@ -246,17 +264,7 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options
 				m.quit = true
 				break
 			}
-			switch x := ev.(type) {
-			case *tcell.EventResize:
-				m.w, m.h = x.Size()
-				screen.Sync()
-			case *tcell.EventPaste:
-				m.paste = x.Start()
-			case *tcell.EventKey:
-				m.key(x)
-			case *tcell.EventError:
-				m.fatal = x
-			}
+			m.terminalEvent(screen, ev)
 		case answer := <-answers:
 			answer()
 		case <-stopped:
@@ -279,6 +287,29 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options
 		}
 	}
 	return m.fatal
+}
+
+func (m *model) terminalEvent(screen tcell.Screen, ev tcell.Event) {
+	switch x := ev.(type) {
+	case *tcell.EventResize:
+		m.mouse.reset()
+		m.w, m.h = x.Size()
+		screen.Sync()
+	case *tcell.EventPaste:
+		m.paste = x.Start()
+	case *tcell.EventMouse:
+		if m.mouse.enabled && !m.paste {
+			m.mouse.move(screen, x)
+		}
+	case *tcell.EventKey:
+		if !m.mouse.active() {
+			m.key(x)
+		} else if !m.paste {
+			m.mouse.key(screen, x, m.now)
+		}
+	case *tcell.EventError:
+		m.fatal = x
+	}
 }
 
 func (m *model) begin(req d.Request) {

@@ -27,6 +27,21 @@ On narrow screens `Σ` counts retained runs, `…` queued jobs, `○` reviews,
 `×` failures, `!` unresolved writes and `●` running jobs against the limit.
 Press `?` for the Nerd Font equivalents.
 
+### Copy text
+
+Drag with the left mouse button inside a pane. Selection stays in that
+pane, even across borders. Press `y` to copy the highlighted text or
+`Esc` to clear it. Releasing the button leaves the clipboard untouched.
+
+The visible text stays still while runs and the status bar keep updating.
+Copying or clearing the selection resumes the view. Resizing clears it.
+Only visible lines are copied, including line wraps and indentation.
+Check raw output for secrets before copying.
+
+Copy uses OSC 52. Your terminal and any multiplexer must allow clipboard
+writes. If you prefer native selection, run `terrafin --mouse-copy=false`
+or set `mouse-copy: false` in [configuration](../README.md#configuration).
+
 ### Inspect runtime settings
 
 Open `:config` to compare every `config.yaml` key, including individual

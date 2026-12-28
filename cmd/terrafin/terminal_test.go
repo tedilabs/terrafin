@@ -149,7 +149,8 @@ module "worker" {
 		wait(func() bool { _, err := tmux("has-session", "-t", "ui"); return err != nil }, func() string { return "UI did not detach" })
 	}
 
-	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, bin, "-a", "--max-parallel=10")
+	// Some tmux builds advertise screen-256color even with OSC 52 enabled.
+	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, "env", "TERM=screen-256color", bin, "-a", "--max-parallel=10")
 	show("", "gateway")
 	out, err := command(bin, "--version").Output()
 	if err != nil {
@@ -161,6 +162,17 @@ module "worker" {
 	show(": co Tab", "› :config")
 	show("Enter", "Source  CLI_OPT")
 	show("", "TERRAFIN_MAX_PARALLEL")
+	// Capture OSC 52 in this detached server. Drag over the first key at 80×24.
+	must("set-option", "-s", "set-clipboard", "on")
+	must("send-keys", "-t", "ui", "-l", "\x1b[<0;5;4M\x1b[<32;16;4M\x1b[<0;16;4m")
+	show("", "y Copy  Esc Clear selection")
+	if buffers, err := tmux("list-buffers"); err != nil || buffers != "" {
+		t.Fatal("drag changed the clipboard", buffers, err)
+	}
+	show("y", "Copy sent to terminal")
+	if copied, err := tmux("save-buffer", "-"); err != nil || copied != "max-parallel" {
+		t.Fatal("unexpected selection", copied, err)
+	}
 	show("K", "KEY↑")
 	show("K", "KEY↓")
 	show("S", "SOURCE↑")

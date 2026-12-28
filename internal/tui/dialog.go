@@ -196,6 +196,7 @@ func (m *model) drawDialog(c canvas) {
 		}
 		title += expiry
 	}
+	c.padding = 2
 	c.box(0, 1, c.w, c.h-2, title, st)
 	top, bottom := 3, c.h-4
 	if p.submit != nil {

@@ -124,6 +124,7 @@ lock-timeout: 30s
 archive-after: 12h
 log-retention-days: 30
 nerd-font: false
+mouse-copy: true
 ```
 
 | Flag | Environment | Effect |
@@ -133,6 +134,7 @@ nerd-font: false
 | `--archive-after` | `TERRAFIN_ARCHIVE_AFTER` | Delay after settlement. `0s` disables archiving |
 | `--log-retention-days` | `TERRAFIN_LOG_RETENTION_DAYS` | Days to keep settled history |
 | `--nerd-font` | `TERRAFIN_NERD_FONT` | Optional icons for this terminal. `--nerd-font=false` disables them |
+| `--mouse-copy` | `TERRAFIN_MOUSE_COPY` | [Drag in a pane and press `y` to copy](docs/tui.md#copy-text). `--mouse-copy=false` restores terminal selection |
 
 Use positive limits and timeouts. The archive delay must be shorter than
 [retention](docs/architecture.md#archive-and-retention). Each job uses the

@@ -35,6 +35,7 @@ var scalarOptions = []scalarOption{
 	{"log-retention-days", "Run and log retention in days after settlement", func(o Options) string { return strconv.Itoa(o.RetentionDays) }},
 	{"archive-after", "Archive delay after settlement (0s disables)", func(o Options) string { return duration(o.ArchiveAfter) }},
 	{"nerd-font", "Nerd Font icons in this terminal", func(o Options) string { return strconv.FormatBool(o.NerdFont) }},
+	{"mouse-copy", "Drag in a pane and press y to copy", func(o Options) string { return strconv.FormatBool(o.MouseCopy) }},
 }
 
 func duration(d time.Duration) string {
@@ -61,7 +62,7 @@ func (o Options) source(key string) Source {
 // Entries reports the settings requested by this terminal. The running
 // daemon can override the run limit.
 func (o Options) Entries() []Entry {
-	defaults := Options{Settings: Defaults()}
+	defaults := defaultOptions()
 	entries := make([]Entry, 0, len(scalarOptions)+len(shortcuts))
 	for _, s := range scalarOptions {
 		entries = append(entries, Entry{
