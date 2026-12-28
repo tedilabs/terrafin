@@ -33,7 +33,7 @@ func (s Settings) Valid() bool {
 type Options struct {
 	Settings
 	All, Resume, Help, Version bool
-	NerdFont                   bool
+	NerdFont, MouseCopy        bool
 	Keybindings                Keybindings
 	sources                    map[string]Source
 }
@@ -51,6 +51,7 @@ Options
   --archive-after DURATION  Archive settled runs after 12h by default (0s disables)
   --log-retention-days N  Keep settled history for N days (default 30)
   --nerd-font[=false]     Use Nerd Font icons in this terminal (default off)
+  --mouse-copy[=false]    Drag in a pane and press y to copy (default on)
   -h, --help              Show help
   --version               Show version
 
@@ -60,8 +61,14 @@ Use :parallel N to change the run limit for all terminals until the daemon exits
 Press ? in the terminal for shortcuts. Use q to detach without stopping runs.
 `
 
+func defaultOptions() Options {
+	return Options{Settings: Defaults(), MouseCopy: true}
+}
+
 func Parse(args []string, home string, lookup func(string) (string, bool)) (Options, error) {
-	o := Options{Settings: Defaults(), sources: make(map[string]Source)}
+	o := defaultOptions()
+	o.sources = make(map[string]Source)
+	booleans := map[string]*bool{"nerd-font": &o.NerdFont, "mouse-copy": &o.MouseCopy}
 	fs := flag.NewFlagSet("terrafin", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.BoolVar(&o.All, "a", false, "")
@@ -72,8 +79,8 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 	fs.BoolVar(&o.Help, "help", false, "")
 	for _, option := range scalarOptions {
 		key := option.key
-		if key == "nerd-font" {
-			fs.Bool(key, false, "")
+		if setting := booleans[key]; setting != nil {
+			fs.Bool(key, *setting, "")
 		} else {
 			fs.String(key, "", "")
 		}
@@ -119,12 +126,12 @@ func Parse(args []string, home string, lookup func(string) (string, bool)) (Opti
 			continue
 		}
 		o.sources[k] = origin
-		if k == "nerd-font" {
+		if setting := booleans[k]; setting != nil {
 			enabled, err := strconv.ParseBool(v)
 			if err != nil {
-				return o, fmt.Errorf("%s: nerd-font must be true or false", source)
+				return o, fmt.Errorf("%s: %s must be true or false", source, k)
 			}
-			o.NerdFont = enabled
+			*setting = enabled
 		} else if k == "archive-after" {
 			d, e := time.ParseDuration(v)
 			if e != nil || d < 0 {

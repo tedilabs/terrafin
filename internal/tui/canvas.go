@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"image"
 	"os"
 	"strings"
 	"unicode"
@@ -46,6 +47,8 @@ type canvas struct {
 	plain    bool
 	top      int
 	bindings config.Bindings
+	mouse    *mouseCopy
+	padding  int
 }
 
 func surfaceFor(s tcell.Screen) canvas {
@@ -193,6 +196,10 @@ func (c canvas) box(x, y, w, h int, title string, st tcell.Style) {
 func (c canvas) frame(x, y, w, h int, title string, st tcell.Style) {
 	if w < 3 || h < 2 {
 		return
+	}
+	if c.mouse != nil {
+		body := image.Rect(x+1, c.top+y+1, x+w-1, c.top+y+h-1)
+		c.mouse.panes = append(c.mouse.panes, copyArea{body, c.padding})
 	}
 	for row := 1; row < h-1; row++ {
 		c.put(x, y+row, 1, "│", st)

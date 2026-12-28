@@ -12,12 +12,25 @@ var titles = map[string]string{projects: "Projects", modules: "Modules", provide
 
 func (m *model) draw(s tcell.Screen) {
 	c := surfaceFor(s)
+	defer c.Show()
+	// Keep the displayed text stable while the model and run counts advance.
+	if m.mouse.active() {
+		c.fill(0, 0, c.w, base)
+		m.header(c)
+		c.fill(0, c.h-2, c.w, base)
+		c.keys(1, c.h-2, c.w-2, "y", "Copy", "Esc", "Clear selection")
+		m.statusBar(c)
+		return
+	}
+	m.mouse.panes = m.mouse.panes[:0]
+	if m.mouse.enabled && m.upgrade == nil && m.picker == nil && !m.editing() {
+		c.mouse = &m.mouse
+	}
 	c.bindings = m.bindings()
 	m.w, m.h = c.w, c.h
 	c.SetStyle(c.style(base))
 	c.Clear()
 	c.HideCursor()
-	defer c.Show()
 	if c.w < 38 || c.h < 9 {
 		c.put(0, 0, c.w, "terrafin · enlarge to 38 × 9", teal)
 		c.put(0, 1, c.w, "q Detach", base)

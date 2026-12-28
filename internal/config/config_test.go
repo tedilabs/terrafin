@@ -13,7 +13,7 @@ func TestOptions(t *testing.T) {
 	empty := func(string) (string, bool) { return "", false }
 	o, err := Parse(nil, home, empty)
 	defaults := Settings{MaxParallel: 10, LimitSource: SourceDefault, LockTimeout: 30 * time.Second, RetentionDays: 30, ArchiveAfter: 12 * time.Hour}
-	if err != nil || o.All || o.Resume || o.NerdFont || o.Settings != defaults {
+	if err != nil || o.All || o.Resume || o.NerdFont || !o.MouseCopy || o.Settings != defaults {
 		t.Fatal(o, err)
 	}
 	file := filepath.Join(home, ".config", "terrafin", "config.yaml")
@@ -48,12 +48,12 @@ func TestOptions(t *testing.T) {
 	if err != nil || o.MaxParallel != 7 || o.LimitSource != SourceFile {
 		t.Fatal(o, err)
 	}
-	for _, s := range []string{"--nerd-font=unknown", "-a --resume", "--archive-after -1s", "--archive-after=5", "--archive-after 120h", "--max-parallel=0", "--lock-timeout=0", "--log-retention-days=-1", "unexpected", "--other"} {
+	for _, s := range []string{"--mouse-copy=unknown", "--nerd-font=unknown", "-a --resume", "--archive-after -1s", "--archive-after=5", "--archive-after 120h", "--max-parallel=0", "--lock-timeout=0", "--log-retention-days=-1", "unexpected", "--other"} {
 		if _, err = Parse(strings.Fields(s), home, empty); err == nil {
 			t.Error(s)
 		}
 	}
-	for _, data := range []string{"nerd-font: SECRET", "bad: SECRET", "max-parallel: SECRET", "lock-timeout: 77", "max-parallel: 1\nmax-parallel: 2", "log-retention-days: 0", "---\nmax-parallel: 2\n---\nmax-parallel: 3"} {
+	for _, data := range []string{"mouse-copy: SECRET", "nerd-font: SECRET", "bad: SECRET", "max-parallel: SECRET", "lock-timeout: 77", "max-parallel: 1\nmax-parallel: 2", "log-retention-days: 0", "---\nmax-parallel: 2\n---\nmax-parallel: 3"} {
 		write(data)
 		if _, err = Parse(nil, home, empty); err == nil || strings.Contains(err.Error(), "SECRET") {
 			t.Fatalf("invalid config: %v", err)
@@ -66,24 +66,29 @@ func TestOptions(t *testing.T) {
 	}
 }
 
-func TestTerminalIcons(t *testing.T) {
+func TestTerminalOptions(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, ".config/terrafin")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("nerd-font: true\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("nerd-font: true\nmouse-copy: false\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		args, env string
-		want      bool
+		args, env    string
+		icons, mouse bool
+		source       Source
 	}{
-		{"", "", true}, {"--resume", "false", false}, {"--nerd-font", "false", true},
-		{"--nerd-font=false -a", "true", false},
+		{"", "", true, false, SourceFile},
+		{"--resume", "true", true, true, SourceEnv},
+		{"--nerd-font --mouse-copy", "false", true, true, SourceCLI},
+		{"--nerd-font=false --mouse-copy=false -a", "true", false, false, SourceCLI},
 	} {
-		o, err := Parse(strings.Fields(tc.args), home, func(k string) (string, bool) { return tc.env, k == "TERRAFIN_NERD_FONT" && tc.env != "" })
-		if err != nil || o.NerdFont != tc.want || o.Settings != Defaults() {
+		o, err := Parse(strings.Fields(tc.args), home, func(k string) (string, bool) {
+			return tc.env, (k == "TERRAFIN_NERD_FONT" || k == "TERRAFIN_MOUSE_COPY") && tc.env != ""
+		})
+		if err != nil || o.NerdFont != tc.icons || o.MouseCopy != tc.mouse || o.source("mouse-copy") != tc.source || o.Settings != Defaults() {
 			t.Error(tc, o, err)
 		}
 	}
@@ -137,7 +142,7 @@ func TestRuntimeEntries(t *testing.T) {
 		}
 		entries[e.Key] = e
 	}
-	if len(entries) != 5+len(shortcuts) {
+	if len(entries) != 6+len(shortcuts) {
 		t.Fatalf("got %d options", len(entries))
 	}
 	for _, s := range shortcuts {
@@ -149,6 +154,7 @@ func TestRuntimeEntries(t *testing.T) {
 	for _, tc := range []struct{ key, def, value, source, env string }{
 		{"max-parallel", "10", "10", "CLI_OPT", "TERRAFIN_MAX_PARALLEL"},
 		{"nerd-font", "false", "false", "CLI_OPT", "TERRAFIN_NERD_FONT"},
+		{"mouse-copy", "true", "true", "DEFAULT", "TERRAFIN_MOUSE_COPY"},
 		{"archive-after", "12h", "12h", "CONFIG_FILE", "TERRAFIN_ARCHIVE_AFTER"},
 		{"lock-timeout", "30s", "1m30s", "ENV_VAR", "TERRAFIN_LOCK_TIMEOUT"},
 		{"log-retention-days", "30", "30", "DEFAULT", "TERRAFIN_LOG_RETENTION_DAYS"},
