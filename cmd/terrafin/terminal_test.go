@@ -237,6 +237,8 @@ module "worker" {
 	show("Escape", "Space Select")
 	show("Escape", "2 Projects")
 	show("p", "All 3 workspaces")
+	show("", "2 Projects")
+	show("", "STATE / INPUTS")
 	show("Tab Enter", "3 review")
 	show("", "o Output")
 	show("o", "Terraform output")
@@ -263,7 +265,8 @@ module "worker" {
 	show("1 h", "Review plans before applying")
 	// The explorer hint already mentions "Review plans" before lookup finishes.
 	show("a", "[ Review plans ]")
-	show("Tab", "› [ Review plans ]")
+	show("", "1 Explorer")
+	show("Tab", "› [ Enter Review plans ]")
 	show("Enter", "0 included")
 	show("j Enter", "dev.tfvars")
 	show("Space", "1 included")

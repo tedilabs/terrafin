@@ -184,6 +184,7 @@ func (m *model) expandProjects(projects []row, action tf.Action, review bool) {
 	// Look up every target before displaying a fixed scope. Canceling this
 	// dialog or a partial lookup must never start a subset of the batch.
 	wait := m.progress("Loading all workspaces")
+	wait.popup = &projectPopup{}
 	var next func(int)
 	next = func(i int) {
 		if m.dialog != wait {
@@ -201,6 +202,7 @@ func (m *model) expandProjects(projects []row, action tf.Action, review bool) {
 			if err != nil {
 				m.dialog = nil
 				m.message("Workspace lookup failed", req.Root+"\n\n"+err.Error()+"\n\nNo runs started.")
+				m.dialog.popup = wait.popup
 				return
 			}
 			if i < len(projects) {
@@ -211,11 +213,10 @@ func (m *model) expandProjects(projects []row, action tf.Action, review bool) {
 			m.setSnapshot(out.Snapshot)
 			var jobs []tf.Job
 			for _, r := range projects {
-				m.expanded[r.project.Path] = true
-
 				items := m.snap.Workspaces[r.project.Path]
 				if len(items) == 0 {
 					m.message("No workspaces", r.project.Path+"\nNo runs started.")
+					m.dialog.popup = wait.popup
 					return
 				}
 				for _, t := range items {
@@ -273,7 +274,13 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	}
 	items := make([]reviewItem, len(jobs))
 	var create []tf.Job
-	lines := make([]string, 0, len(jobs)+1)
+	var lines []string
+	var popup *projectPopup
+	if all {
+		popup = &projectPopup{rows: make([]projectTarget, 0, len(jobs))}
+	} else {
+		lines = make([]string, 0, len(jobs)+1)
+	}
 	lastRoot := ""
 	skipped := 0
 	verifyInputs := false
@@ -286,13 +293,15 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		if review && r.skip == "" {
 			r.id = m.match(j)
 		}
-		note := "new plan"
+		note, warning := "new plan", ""
 		switch {
 		case r.skip != "":
 			note = "Blocked · " + r.skip
 			skipped++
 		case r.id != 0:
 			note = fmt.Sprintf("saved #%d", r.id)
+			warning = m.inputWarning(m.snap.Run(r.id))
+			verifyInputs = verifyInputs || warning != ""
 		default:
 			if create == nil {
 				create = make([]tf.Job, 0, len(jobs)-i)
@@ -300,15 +309,15 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 			create = append(create, j)
 		}
 		t := j.Target
+		var header string
 		if t.Root != lastRoot {
 			lastRoot = t.Root
 			roots++
-			header := t.Root + "  ·  " + t.Backend
+			header = t.Root + "  ·  " + t.Backend
 			if p, ok := m.snap.Project(lastRoot); ok && p.Candidate {
 				candidate = true
 				header += "  ·  confirm local root"
 			}
-			lines = append(lines, header)
 		}
 		line := t.Workspace
 		if multi {
@@ -317,6 +326,25 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		if t.ServerName != "" && t.ServerName != t.Workspace {
 			line += " → " + t.ServerName
 		}
+		if all {
+			if !multi && header != "" {
+				popup.root, header = header, ""
+			}
+			if r.skip != "" {
+				note, warning = "blocked", r.skip
+			} else if r.id == 0 {
+				note = "new"
+			}
+			state := location(t)
+			if t.VarFile != "" {
+				state += "\n" + t.VarFile
+			}
+			popup.rows = append(popup.rows, projectTarget{header, line, note, state, warning})
+			continue
+		}
+		if header != "" {
+			lines = append(lines, header)
+		}
 		if t.VarFile != "" {
 			line += "  ·  " + t.VarFile
 		}
@@ -324,22 +352,28 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		if len(j.Addresses) > 0 && (source == nil || !j.Targeted()) {
 			line += "\n    " + strings.Join(j.Addresses, "\n    ")
 		}
-		if r.id != 0 {
-			if warning := m.inputWarning(m.snap.Run(r.id)); warning != "" {
-				line += "\n    Warning · " + warning
-				verifyInputs = true
-			}
+		if warning != "" {
+			line += "\n    Warning · " + warning
 		}
 		lines = append(lines, line)
 	}
 	if skipped == len(items) {
 		m.message("No eligible targets", strings.Join(lines, "\n\n"))
+		if all {
+			m.dialog.popup = popup
+			m.dialog.scope = countLabel(skipped, "blocked workspace") + " · No runs started"
+		}
 		return
 	}
 	proceed := func(string) {
 		if source != nil && !m.validTargets(source) {
 			m.dialog.error = "Source changed · reopen Targets"
 			return
+		}
+		if all {
+			for _, j := range jobs {
+				m.expanded[j.Target.Root] = true
+			}
 		}
 		if all && m.focus != explorer {
 			m.root = jobs[0].Target.Root
@@ -385,9 +419,19 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	title := "Plan changes"
 	note := "Review each saved plan before applying."
 	switch action {
+	case tf.Plan:
+		if all {
+			note = "No changes will be applied."
+			if review {
+				title = "Review plans"
+			}
+		}
 	case tf.Destroy:
 		title = "Plan destruction"
 		note = "No objects will be removed during planning."
+		if all {
+			note = "Planning won't delete any resources."
+		}
 	case tf.Refresh:
 		title = "Refresh-only plan"
 		note = "Review state updates before applying."
@@ -419,7 +463,11 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 	if len(create) == 0 {
 		button = "Review plans"
 	}
-	m.confirm(title, note+"\n\n"+strings.Join(lines, "\n"), button, action == tf.Destroy || action == tf.Replace, proceed)
+	if !all {
+		note += "\n\n" + strings.Join(lines, "\n")
+	}
+	m.confirm(title, note, button, action == tf.Destroy || action == tf.Replace, proceed)
+	m.dialog.popup = popup
 	m.dialog.scope = fmt.Sprintf("%s · %d new · %d saved", scope, len(create), len(items)-len(create)-skipped)
 	if verifyInputs {
 		m.dialog.scope += " · Check inputs"
@@ -468,6 +516,9 @@ func (m *model) dispatch(req d.Request, done func([]int)) {
 	previous := m.dialog
 	wait := m.progress("Submitting runs")
 	wait.parent = nil
+	if previous != nil && previous.popup != nil {
+		wait.popup = &projectPopup{}
+	}
 	m.send(req, func(out d.Response, err error) {
 		if m.dialog != wait {
 			return

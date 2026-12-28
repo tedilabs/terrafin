@@ -31,6 +31,7 @@ type dialog struct {
 	submit                   func(string)
 	review                   *comparison
 	targets                  *targetPicker
+	popup                    *projectPopup
 	inspect                  func()
 }
 
@@ -159,6 +160,10 @@ func (p *dialog) scroll(e *tcell.EventKey) {
 
 func (m *model) drawDialog(c canvas) {
 	p := m.dialog
+	if p.popup != nil {
+		m.drawProjectPopup(c, p)
+		return
+	}
 	if need := p.minHeight(max(c.w, 48)); c.w < 48 || c.h < need {
 		c.put(1, 2, c.w-2, fmt.Sprintf("Resize to %d × %d for review", max(48, c.w), need+1), amber)
 		c.keys(1, c.h-1, c.w-2, "Esc", "Back")

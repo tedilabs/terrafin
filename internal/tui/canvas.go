@@ -45,6 +45,7 @@ type canvas struct {
 	tcell.Screen
 	w, h     int
 	plain    bool
+	dim      bool
 	top      int
 	bindings config.Bindings
 	mouse    *mouseCopy
@@ -56,6 +57,9 @@ func surfaceFor(s tcell.Screen) canvas {
 	return canvas{Screen: s, w: w, h: h, plain: os.Getenv("NO_COLOR") != "" || s.Colors() == 0}
 }
 func (c canvas) style(st tcell.Style) tcell.Style {
+	if c.dim {
+		st = muted.Dim(true)
+	}
 	if !c.plain {
 		return st
 	}

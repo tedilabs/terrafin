@@ -71,6 +71,13 @@ Planning or reviewing a project covers **every workspace** in that project,
 including filtered rows. To plan a subset, press `Enter` on the project
 and select workspaces in the list.
 
+Project-wide plans open a confirmation popup over the list. Check the
+workspace names, state paths and variable files. Terrafin starts `new`
+plans, reuses `saved` plans by run ID and skips `blocked` workspaces.
+Scroll with `↑`/`↓` or `PgUp`/`PgDn`. The scope and action
+stay visible. `Esc` returns to your selection. `Tab` focuses the button
+and `Enter` confirms. This step never applies a plan.
+
 - In the **list** (`2`), actions use marked rows or, with no marks, the
   cursor. `Space` toggles one row and `Ctrl+A` selects all visible rows.
   Check marks after filtering. If a reload changes a marked target, clear
@@ -93,10 +100,9 @@ and select workspaces in the list.
 | Initialize or upgrade dependencies in the checkout with the backend disabled | `i` or `u` |
 | Format files in place or validate an isolated copy | `:fmt` or `v` |
 
-A single unmarked workspace can start planning immediately. For a group,
-verify the paths, workspace names, variable files and blocked targets,
-then press `Tab` and `Enter`. A failed project lookup stops the group.
-Check that each [candidate](architecture.md#discovery-and-credentials)
+A single unmarked workspace can start planning immediately. For marked
+workspaces, check the selection, then press `Tab` and `Enter`. A failed
+project lookup stops the group. Check that each [candidate](architecture.md#discovery-and-credentials)
 is a root module. Maintenance runs once per project. Init and upgrade can
 change `.terraform` and `.terraform.lock.hcl`.
 

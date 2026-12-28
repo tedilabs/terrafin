@@ -33,7 +33,7 @@ func TestScopeStaysVisibleAndExplainsSavedPlans(t *testing.T) {
 	jobs = append(jobs, second)
 	m.plan(jobs, true, true)
 	v := render(t, m, 80, 18)
-	for _, want := range []string{"2 projects", "All 5 workspaces", "4 new", "1 saved", "saved #1", "Tab Focus Start 4 plans"} {
+	for _, want := range []string{"2 projects", "All 5 workspaces", "4 new", "1 saved", "saved #1", "Tab Focus", "[ Start 4 plans ]"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("no %q\n%s", want, v)
 		}
@@ -44,7 +44,7 @@ func TestScopeStaysVisibleAndExplainsSavedPlans(t *testing.T) {
 	press(m, tcell.KeyEnd)
 	press(m, tcell.KeyTab)
 	v = render(t, m, 80, 18)
-	for _, want := range []string{"2 projects", "All 5 workspaces", "4 new", "1 saved", "5.  new plan", "서울/dev", "dev.tfvars", "› [ Start 4 plans ]", "Enter Start 4 plans", "Esc Back"} {
+	for _, want := range []string{"2 projects", "All 5 workspaces", "4 new", "1 saved", "서울/dev", "dev.tfvars", "› [ Enter Start 4 plans ]", "Esc Back"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("missing %q after paging\n%s", want, v)
 		}
@@ -119,7 +119,7 @@ func TestProjectScopeAndSelection(t *testing.T) {
 	typeText(m, "/network")
 	press(m, tcell.KeyEnter)
 	typeText(m, "p")
-	if m.dialog == nil || !strings.Contains(m.dialog.scope, "All 4 workspaces") || !strings.Contains(m.dialog.body, "prod") {
+	if m.dialog == nil || !strings.Contains(m.dialog.scope, "All 4 workspaces") || !strings.Contains(render(t, m, 80, 24), "prod") {
 		t.Fatal(m.dialog)
 	}
 	press(m, tcell.KeyEnter)
@@ -522,7 +522,7 @@ func TestCandidateStillRequiresRootConfirmation(t *testing.T) {
 	second.Target = m.snap.Workspaces[m.root][1]
 	m.dialog = nil
 	m.plan([]tf.Job{other, j, second}, true, true)
-	if m.dialog == nil || strings.Count(m.dialog.body, "confirm local root") != 1 || !strings.Contains(m.dialog.body, "Confirm each candidate") {
-		t.Fatal("missing or repeated candidate warning for the second root")
+	if v := render(t, m, 100, 30); strings.Count(v, "confirm local root") != 1 || !strings.Contains(v, "Confirm each candidate") {
+		t.Fatal("missing or repeated candidate warning for the second root", v)
 	}
 }
