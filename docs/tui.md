@@ -184,6 +184,19 @@ A [saved plan](adr/0005-saved-plan-review.md) lasts up to one hour and can
 be used once. Unselected plans stay pending until discarded, invalidated
 or expired.
 
+### Quick apply
+
+In the Runs table or timeline, highlight a **Plan** in `review` and press
+**`Ctrl+Y`** to apply that saved plan immediately. The title shows the run
+ID. Other plans in the group stay unselected. If this terminal hasn't
+loaded the project, confirm **Load & apply** first.
+
+**There is no review or final prompt.** This applies every change in the
+file, including deletions, replacements, forgotten bindings and any extra
+changes in a targeted plan. Use `Enter` to inspect first or `a` to compare.
+Destroy, refresh-only, explicit `-replace` and state operations keep their
+review steps. The same expiry, input, credential and state checks apply.
+
 ### If approval fails
 
 A failed preflight starts **no applies**. Press `Esc` to return to comparison.
@@ -308,6 +321,7 @@ the separate run journal.
 | --- | --- |
 | `3` | Open the log. `/` filters entries, scrolling up pauses follow and `End` resumes it. `2` returns to the list |
 | `Enter` | Inspect a pending plan or state preview. `a` on a plan opens [group review](#compare-and-apply) |
+| `Ctrl+Y` | [Quick apply](#quick-apply) the highlighted Plan in review immediately |
 | `c` | Discard one review, remove one queued job or request cancellation. Verify the ID and status. Wait for the result and check state before retrying |
 | `r` | Retry a failed, canceled or interrupted run after [reconciliation](#reconcile-an-interrupted-run), or open its active retry |
 
@@ -519,7 +533,7 @@ Some terminals and multiplexers intercept shortcuts.
 | State | `state` s · `move` m · `replace` e · `taint` t · `untaint` u |
 | Selection | `mark` Space · `select-visible` Ctrl+A · `clear-targets` 0 |
 | Dependencies | `modules` m · `providers` o · `scope` s · `scan-issues` ! |
-| Runs | `run-output` o · `cancel` c · `retry` r · `resolve` ! · `next-failure` f · `parent-run` < · `next-run` > |
+| Runs | `quick-apply` Ctrl+Y · `run-output` o · `cancel` c · `retry` r · `resolve` ! · `next-failure` f · `parent-run` < · `next-run` > |
 | Timeline | `timeline` t · `all-groups` * · `previous-group` [ · `next-group` ] |
 | Graphs | `graph` Ctrl+G · `graph-view` v · `graph-info` i · `graph-workspace` w · `run-graph` v · `follow` f |
 | Quick filters | `filter-all` 4 · `filter-open` 5 · `filter-archived` 6 · `filter-active` 7 · `filter-review` 8 · `filter-issues` 9 · `filter-time` w · `filter-action` x · `filter-reset` 0 |

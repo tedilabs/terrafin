@@ -369,8 +369,14 @@ func (m *model) reviewHints(r row, w int, pairs []string) []string {
 
 func (m *model) runTitleKeys(c canvas, run *core.Run, room int) {
 	hint := ""
+	if m.canQuickApply(run) {
+		hint = fmt.Sprintf(" %s Apply #%d now ", c.bindings.Label("Ctrl+Y"), run.ID)
+	}
 	if canPickPlan(run) && run.Expires.After(m.now) {
-		hint = " " + c.bindings.Label("b") + " Targets "
+		targets := " " + c.bindings.Label("b") + " Targets "
+		if width(hint+targets) <= room {
+			hint += targets
+		}
 	}
 	if run.HasRunGraph() {
 		graph := " " + c.bindings.Label("v") + " Run graph "
