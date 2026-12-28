@@ -97,7 +97,7 @@ independent of [journal retention](#archive-and-retention).
    Waiting for a lock uses a slot. Queued jobs and pending reviews use none.
 3. The runner saves a plan with [`-detailed-exitcode`](https://developer.hashicorp.com/terraform/cli/commands/plan).
    Exit 0 means clean, 1 means error and 2 means changed. Even an
-   output-only change needs [review](adr/0005-saved-plan-review.md).
+   output-only change needs [approval](adr/0005-saved-plan-review.md).
 4. The core checks all selected plans before queuing any apply. Workers
    recheck their own inputs and execute each saved plan independently.
    The [run graph](adr/0019-run-graphs.md) combines the plan summary with

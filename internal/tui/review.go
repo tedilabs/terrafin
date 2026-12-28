@@ -176,6 +176,55 @@ func (m *model) inputWarning(r *core.Run) string {
 	return ""
 }
 
+func (m *model) canQuickApply(r *core.Run) bool {
+	return m.jumpRun == 0 && canPickPlan(r) && r.Job.Action == tf.Plan && r.Expires.After(m.now)
+}
+
+func (m *model) quickApply() {
+	row, ok := m.current(false)
+	if !ok || row.id != m.cursor[runs] || !m.canQuickApply(row.run) {
+		m.notice("Quick apply requires a Plan in review")
+		return
+	}
+	// Pin the highlighted revision before any asynchronous load or inspection.
+	// Only skip the review UI. The same connection must still inspect the file.
+	r := row.run
+	choice := core.Choice{ID: r.ID, Revision: r.Revision}
+	inspect := func() {
+		wait := m.progress(fmt.Sprintf("Checking plan #%d", choice.ID))
+		m.send(d.Request{Op: d.Inspect, Run: choice.ID}, func(out d.Response, err error) {
+			if m.dialog != wait {
+				return
+			}
+			m.dialog = nil
+			current := m.snap.Run(choice.ID)
+			switch {
+			case err != nil:
+				m.message("Could not open plan", err.Error())
+			case !m.canQuickApply(current) || current.Revision != choice.Revision || out.Details.Revision != choice.Revision:
+				m.notice("Plan changed or expired · select it again")
+			case out.Details.Challenge != "":
+				m.notice("This plan requires confirmation · open review")
+			default:
+				m.approve([]core.Choice{choice})
+			}
+		})
+	}
+	if m.needsLoad(r) {
+		m.openRecorded(r, inspect)
+		m.dialog.title = fmt.Sprintf("Quick apply #%d", choice.ID)
+		m.dialog.scope = planImpact(r.Counts) + " · " + m.dialog.scope
+		m.dialog.button = fmt.Sprintf("Load & apply #%d now", choice.ID)
+		m.dialog.danger = true
+		return
+	}
+	inspect()
+}
+
+func (m *model) approve(choices []core.Choice) {
+	m.dispatch(d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: choices}}, nil)
+}
+
 func (m *model) inspectPlan(p *dialog, item *reviewItem, readOnly bool) {
 	if !m.ready(item) {
 		if item.skip != "" {
@@ -309,7 +358,7 @@ func (m *model) reviewKey(p *dialog, e *tcell.EventKey) {
 			p.focused = false
 			return
 		}
-		m.dispatch(d.Request{Op: d.Approve, Approval: core.Approval{Request: rand.Text(), Confirmed: true, Items: choices}}, nil)
+		m.approve(choices)
 	case p.focused:
 		p.scroll(e)
 	case k == tcell.KeyRune && ch == 'o':

@@ -305,6 +305,9 @@ func (m *model) runGuide(g *shortcuts, r row) {
 				g.add("Enter", "Inspect one plan or open its log")
 			}
 			g.add("a", "Compare plan group")
+			if m.canQuickApply(r.run) {
+				g.add("Ctrl+Y", "Apply this plan now without review")
+			}
 			g.add("c", "Cancel or discard")
 			if r.run.Job.Action.EditsInstance() {
 				g.add("r", "Reload state")

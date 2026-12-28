@@ -36,6 +36,7 @@ func (b Bindings) Label(original string) string {
 var shortcuts = []struct{ name, key, views, description string }{
 	{"plan", "p", "projects workspaces state targets", "Plan changes for the selection"},
 	{"apply", "a", "projects workspaces state targets runs", "Review changes before applying"},
+	{"quick-apply", "Ctrl+Y", "runs", "Apply the highlighted plan immediately without review"},
 	{"destroy", "d", "projects workspaces state targets", "Review a plan to destroy resources"},
 	{"refresh", "r", "projects workspaces", "Review a refresh-only plan"},
 	{"init", "i", "projects workspaces", "Initialize project dependencies"},

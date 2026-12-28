@@ -106,8 +106,14 @@ func (m *model) mainKey(e *tcell.EventKey) {
 		m.openOutput()
 		return
 	}
-	if k == tcell.KeyRune && m.view == runs && m.focus == list && m.runListKey(e) {
-		return
+	if m.view == runs && m.focus == list {
+		if k == tcell.KeyCtrlY && e.Modifiers()&^tcell.ModCtrl == 0 {
+			m.quickApply()
+			return
+		}
+		if k == tcell.KeyRune && m.runListKey(e) {
+			return
+		}
 	}
 	if m.view == configView && m.focus != explorer {
 		switch k {
