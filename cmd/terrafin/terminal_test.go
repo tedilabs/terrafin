@@ -149,7 +149,8 @@ module "worker" {
 		wait(func() bool { _, err := tmux("has-session", "-t", "ui"); return err != nil }, func() string { return "UI did not detach" })
 	}
 
-	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, bin, "-a", "--max-parallel=10")
+	// Some tmux builds advertise screen-256color even with OSC 52 enabled.
+	must("new-session", "-d", "-s", "ui", "-x", "80", "-y", "24", "-c", root, "env", "TERM=screen-256color", bin, "-a", "--max-parallel=10")
 	show("", "gateway")
 	out, err := command(bin, "--version").Output()
 	if err != nil {

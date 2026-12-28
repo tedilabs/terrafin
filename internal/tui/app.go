@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -119,6 +120,18 @@ func newModel(version string, options config.Options) *model {
 	}
 }
 
+// Some tmux builds advertise screen, whose tcell entry omits OSC 52.
+// Use tmux capabilities locally without changing TERM for Terraform.
+func newScreen(mouse bool) (tcell.Screen, error) {
+	term := os.Getenv("TERM")
+	if mouse && os.Getenv("TMUX") != "" && (term == "screen" || term == "screen-256color") {
+		if info, err := tcell.LookupTerminfo("tmux" + strings.TrimPrefix(term, "screen")); err == nil {
+			return tcell.NewTerminfoScreenFromTtyTerminfo(nil, info)
+		}
+	}
+	return tcell.NewScreen()
+}
+
 func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options config.Options) (result error) {
 	client, err := dial()
 	if err != nil {
@@ -129,7 +142,7 @@ func Run(dial func() (*d.Client, error), start d.Request, build d.Build, options
 			result = errors.Join(result, client.Close())
 		}
 	}()
-	screen, err := tcell.NewScreen()
+	screen, err := newScreen(options.MouseCopy)
 	if err != nil {
 		return err
 	}
