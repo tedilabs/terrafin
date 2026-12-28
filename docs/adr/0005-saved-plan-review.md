@@ -8,8 +8,10 @@ to each saved file and target for one use within one hour.
 
 1. Keep changed plans in [private directories](0002-isolated-workspaces.md).
    [Comparison](../tui.md#compare-and-apply) starts empty. The approving
-   connection must inspect the same revision. Require a typed challenge
-   per destroy plan or plan that deletes objects or forgets bindings.
+   connection must inspect the same revision. Require the exact
+   `<project>/<workspace>` for each Destroy plan, including targeted
+   destroys. Other plans keep deletion and state removal warnings and
+   the final review without a separate typing step.
 2. Check the entire selection against source, environment, hosted credentials
    and saved files. Verify each local workspace, state path and content
    digest across planning and approval. Treat absent state and an empty

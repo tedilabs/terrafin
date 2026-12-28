@@ -315,8 +315,8 @@ func (r Runner) renderPlan(ctx context.Context, v *Review) error {
 	if strings.TrimSpace(v.Body) == "" {
 		return errors.New("empty saved plan output. Plan again")
 	}
-	if v.Job.Action == Destroy || v.Counts.RemovesBindings() {
-		v.Challenge = "apply " + t.Label()
+	if v.Job.Action == Destroy {
+		v.Challenge = t.Label()
 	}
 	return nil
 }

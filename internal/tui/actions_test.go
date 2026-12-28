@@ -160,7 +160,7 @@ func TestReviewNeverSubstitutesPlanModes(t *testing.T) {
 		t.Fatal("target mutated")
 	}
 }
-func TestDestructiveReviewRequiresChallengeAndStaysUnselected(t *testing.T) {
+func TestDestroyRequiresTargetAndStaysUnselected(t *testing.T) {
 	m := sample()
 	addPlans(m, tf.Destroy, 2)
 	m.view = runs
@@ -169,7 +169,7 @@ func TestDestructiveReviewRequiresChallengeAndStaysUnselected(t *testing.T) {
 	helper := m.send
 	m.send = func(r d.Request, reply func(d.Response, error)) {
 		if r.Op == d.Inspect {
-			reply(d.Response{Details: core.Details{Challenge: "apply network/default", Body: "- delete"}}, nil)
+			reply(d.Response{Details: core.Details{Challenge: "network/default", Body: "- delete"}}, nil)
 			return
 		}
 		helper(r, reply)
@@ -186,7 +186,7 @@ func TestDestructiveReviewRequiresChallengeAndStaysUnselected(t *testing.T) {
 		t.Fatal("wrong challenge accepted")
 	}
 	press(m, tcell.KeyCtrlU)
-	typeText(m, "apply network/default")
+	typeText(m, "network/default")
 	press(m, tcell.KeyTab)
 	press(m, tcell.KeyEnter)
 	if !m.dialog.review.items[0].included || m.dialog.review.items[1].included || m.dialog.focused {
@@ -457,7 +457,7 @@ func TestReviewDistinguishesForgetFromDestroy(t *testing.T) {
 	send := m.send
 	m.send = func(req d.Request, reply func(d.Response, error)) {
 		if req.Op == d.Inspect {
-			reply(d.Response{Details: core.Details{Challenge: "apply network/default", Body: "removed"}}, nil)
+			reply(d.Response{Details: core.Details{Body: "removed"}}, nil)
 			return
 		}
 		send(req, reply)
@@ -467,12 +467,9 @@ func TestReviewDistinguishesForgetFromDestroy(t *testing.T) {
 		t.Fatal("inspection should explain the state removal")
 	}
 	typeText(m, " ")
-	if view := render(t, m, 80, 24); !strings.Contains(view, "remain") || strings.Contains(view, "permanently destroy") {
-		t.Fatal("incorrect confirmation for removed block")
+	if m.dialog.review == nil || !m.dialog.review.items[0].included {
+		t.Fatal("inspected removal should be included directly")
 	}
-	typeText(m, "apply network/default")
-	press(m, tcell.KeyTab)
-	press(m, tcell.KeyEnter)
 	press(m, tcell.KeyTab)
 	if view := render(t, m, 80, 24); !strings.Contains(view, "1 selected   ·   forget 1") {
 		t.Fatal("final approval lost the state removal")

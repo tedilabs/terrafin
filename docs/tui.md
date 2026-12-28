@@ -156,8 +156,10 @@ Run a full plan after applying.
    to the same comparison with the inspected and included plans intact.
    Reading output never marks a plan as inspected.
 3. Press `Space` to include the plan or `Esc` to return. `Space` toggles
-   any inspected row. For each destroy plan or plan that deletes objects
-   or forgets bindings, type the displayed phrase, then `Tab` and `Enter`.
+   any inspected row. Only **Destroy** plans require typing. Enter the
+   displayed `<project>/<workspace>` (for example, `api/dev`), then press
+   `Tab` and `Enter`. Other plans can still delete or replace objects or
+   forget bindings. Check the warnings and counts before submitting.
 4. Press `Tab` to check the included IDs, state locations, inputs and
    combined changes. Long names are abbreviated beside the per-plan counts.
    Scroll down to check the full paths. `Esc` returns to comparison.

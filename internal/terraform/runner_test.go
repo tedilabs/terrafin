@@ -269,18 +269,20 @@ func TestReviewModes(t *testing.T) {
 	}
 	apply(v)
 	v = run(Replace, "terraform_data.first")
-	if v.Counts.Remove != 1 || v.Challenge == "" {
-		t.Fatal("replacement not guarded")
+	if v.Counts.Remove != 1 || v.Challenge != "" {
+		t.Fatal("unexpected replacement review", v.Counts, v.Challenge)
 	}
 	if err := v.Discard(); err != nil {
 		t.Fatal(err)
 	}
 	v = run(Destroy, "terraform_data.first")
-	if v.Counts.Remove != 1 || v.Challenge == "" {
-		t.Fatal("destroy not guarded")
+	if v.Counts.Remove != 1 || v.Challenge != target.Label() {
+		t.Fatal("unexpected destroy review", v.Counts, v.Challenge)
 	}
-	if _, err := r.Commit(ctx, v, "", log); err == nil {
-		t.Fatal("empty confirmation accepted")
+	for _, wrong := range []string{"", "apply " + target.Label(), target.Workspace} {
+		if _, err := r.Commit(ctx, v, wrong, log); err == nil {
+			t.Fatalf("accepted destroy confirmation %q", wrong)
+		}
 	}
 	apply(v)
 	if out, err := r.Prepare(ctx, Job{Target: target, Action: Plan}, log); err != nil || out.Counts.Add != 1 {
@@ -334,7 +336,7 @@ func TestPrivateCopyCleanupFailure(t *testing.T) {
 		t.Fatalf("already consumed review should not be deleted twice: %v", err)
 	}
 }
-func TestRemovedBlockNeedsApproval(t *testing.T) {
+func TestPlanReportsDeletesAndForgetsWithoutTyping(t *testing.T) {
 	r, root := cli(t)
 	ts, err := r.List(t.Context(), root)
 	if err != nil {
@@ -351,6 +353,14 @@ func TestRemovedBlockNeedsApproval(t *testing.T) {
 	if _, err = r.Commit(t.Context(), plan(), "", func(string) {}); err != nil {
 		t.Fatal(err)
 	}
+	write(t, root, "main.tf", `variable "label" { type = string }`)
+	deletion := plan()
+	if deletion.Counts.Remove != 1 || deletion.Challenge != "" {
+		t.Fatal("unexpected delete review", deletion.Counts, deletion.Challenge)
+	}
+	if err := deletion.Discard(); err != nil {
+		t.Fatal(err)
+	}
 	write(t, root, "main.tf", `variable "label" { type = string }
 removed {
  from = terraform_data.first
@@ -358,13 +368,10 @@ removed {
 }
 `)
 	v := plan()
-	if v.Challenge == "" || !strings.Contains(v.Counts.String(), "forget 1") || v.Counts.Remove != 0 {
+	if v.Challenge != "" || !strings.Contains(v.Counts.String(), "forget 1") || v.Counts.Remove != 0 {
 		t.Fatalf("state removal was hidden or misclassified: %s, challenge %q", v.Counts, v.Challenge)
 	}
-	if _, err = r.Commit(t.Context(), v, "", func(string) {}); err == nil {
-		t.Fatal("silently forgot a managed resource")
-	}
-	out, err := r.Commit(t.Context(), v, v.Challenge, func(string) {})
+	out, err := r.Commit(t.Context(), v, "", func(string) {})
 	if err != nil || out.Counts != v.Counts {
 		t.Fatal(out, err)
 	}
