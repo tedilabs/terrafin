@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -9,6 +10,79 @@ import (
 	d "github.com/tedilabs/terrafin/internal/daemon"
 	tf "github.com/tedilabs/terrafin/internal/terraform"
 )
+
+func TestProjectPopupRemoteSummary(t *testing.T) {
+	m := sample()
+	m.view = projects
+	var jobs []tf.Job
+	for i := range 22 {
+		name := fmt.Sprintf("message-delivery-prod-%02d", i)
+		server := "apps-network-" + name
+		target := tf.Target{Root: m.root, Workspace: name, ServerName: server, Backend: "remote",
+			Location: "app.terraform.io/example/" + server, VarFile: name + ".tfvars"}
+		jobs = append(jobs, tf.Job{Action: tf.Plan, Target: target})
+	}
+	m.plan(jobs, false, true)
+	v := render(t, m, 118, 50)
+	if m.dialog.limit != 0 || strings.Contains(v, "apps-network-") || strings.Contains(v, "→") ||
+		strings.Contains(v, ".tfvars") || strings.Contains(v, "STATE / INPUTS") || !strings.Contains(v, "i Details") {
+		t.Fatal(v)
+	}
+	fields := strings.Join(strings.Fields(v), " ")
+	if !strings.Contains(fields, "PROJECT WORKSPACE PLAN") {
+		t.Fatal(v)
+	}
+	for _, j := range jobs {
+		if !strings.Contains(fields, "network "+j.Target.Workspace+" new") {
+			t.Fatal(j.Target.Workspace, v)
+		}
+	}
+	typeText(m, "i")
+	v = render(t, m, 118, 50)
+	if !strings.Contains(v, "i Summary") || !strings.Contains(v, jobs[0].Target.Location) || !strings.Contains(v, jobs[0].Target.VarFile) || strings.Contains(v, "→") {
+		t.Fatal(v)
+	}
+	typeText(m, "i")
+	if v = render(t, m, 118, 50); strings.Contains(v, "app.terraform.io") || m.dialog.limit != 0 {
+		t.Fatal(v)
+	}
+
+	render(t, m, 80, 24)
+	typeText(m, "jjj")
+	for range 2 {
+		typeText(m, "i")
+		v = render(t, m, 80, 24)
+		if strings.Contains(v, jobs[2].Target.Workspace) || !strings.Contains(v, jobs[3].Target.Workspace) {
+			t.Fatalf("lost the top workspace when toggling details\n%s", v)
+		}
+	}
+	typeText(m, "i")
+	v = render(t, m, 48, 14)
+	if !strings.Contains(strings.Join(strings.Fields(v), " "), "Workspace "+jobs[3].Target.Workspace) {
+		t.Fatal(v)
+	}
+}
+
+func TestProjectPopupNamedRemote(t *testing.T) {
+	m := sample()
+	target := tf.Target{Root: m.root, Workspace: "default", ServerName: "network-prod", Backend: "remote",
+		Location: "app.terraform.io/example/network-prod", Key: "tfe:app.terraform.io/ws-prod"}
+	m.plan([]tf.Job{{Action: tf.Plan, Target: target}}, false, true)
+	if v := render(t, m, 100, 24); !strings.Contains(strings.Join(strings.Fields(v), " "), "network default new") || strings.Contains(v, target.ServerName) {
+		t.Fatal(v)
+	}
+	typeText(m, "i")
+	if v := render(t, m, 100, 24); !strings.Contains(v, target.Location) || strings.Count(v, target.ServerName) != 1 {
+		t.Fatal(v)
+	}
+	var sent d.Request
+	m.send = func(req d.Request, _ func(d.Response, error)) { sent = req }
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyEnter)
+	if sent.Op != d.Submit || len(sent.Batch.Jobs) != 1 || sent.Batch.Jobs[0].Target != target {
+		t.Fatal("confirmation changed the remote target", sent)
+	}
+}
 
 func TestProjectPopupKeepsListAndScope(t *testing.T) {
 	for _, action := range []string{"p", "a", "d", "r", ":destroy-plan"} {
@@ -38,10 +112,17 @@ func TestProjectPopupKeepsListAndScope(t *testing.T) {
 			}
 			loaded(d.Response{}, nil)
 			v := render(t, m, 112, 30)
-			for _, want := range []string{"2 Projects", "All 4 workspaces", "3 new", "1 blocked", "WORKSPACE", "PLAN", "STATE", "env/dev.tfvars", "missing backend", "Start 3 plans"} {
+			for _, want := range []string{"2 Projects", "All 4 workspaces", "3 new", "1 blocked", "PROJECT", "WORKSPACE", "PLAN", "i Details", "missing backend", "Start 3 plans"} {
 				if !strings.Contains(v, want) {
 					t.Fatalf("missing %q\n%s", want, v)
 				}
+			}
+			if strings.Contains(v, "env/dev.tfvars") {
+				t.Fatal(v)
+			}
+			typeText(m, "i")
+			if details := render(t, m, 112, 30); !strings.Contains(details, "env/dev.tfvars") || !strings.Contains(details, "missing backend") {
+				t.Fatal(details)
 			}
 			if len(m.mouse.panes) != 1 || m.mouse.panes[0].Min.X <= 1 || m.mouse.panes[0].Max.X >= 111 {
 				t.Fatal("background captured the popup selection", m.mouse.panes)
@@ -106,6 +187,8 @@ func TestProjectPopupNarrowAndScrollable(t *testing.T) {
 	}
 	press(m, tcell.KeyTab)
 	press(m, tcell.KeyEnter)
+	render(t, m, 48, 14)
+	typeText(m, "i")
 	for _, size := range [][2]int{{48, 14}, {64, 19}, {80, 24}, {132, 36}} {
 		w, h := size[0], size[1]
 		press(m, tcell.KeyHome)

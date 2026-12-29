@@ -71,12 +71,18 @@ Planning or reviewing a project covers **every workspace** in that project,
 including filtered rows. To plan a subset, press `Enter` on the project
 and select workspaces in the list.
 
-Project-wide plans open a confirmation popup over the list. Check the
-workspace names, state paths and variable files. Terrafin starts `new`
-plans, reuses `saved` plans by run ID and skips `blocked` workspaces.
-Scroll with `↑`/`↓` or `PgUp`/`PgDn`. The scope and action
-stay visible. `Esc` returns to your selection. `Tab` focuses the button
-and `Enter` confirms. This step never applies a plan.
+The project confirmation popup lists **Project**, **Workspace** and
+**Plan**. Workspace uses the short Terraform CLI name. Terrafin starts
+`new` plans, reuses `saved` plans by run ID and skips `blocked` workspaces.
+Warnings stay visible in both views.
+
+Press `i` to check the state location and any workspace-specific
+`.tfvars` file. This shows which remote workspace `default` maps to,
+which S3 bucket and key a workspace uses or where local state lives.
+Press `i` again to return to the summary.
+
+Scroll with `↑`/`↓` or `PgUp`/`PgDn`. `Esc` returns to your selection.
+`Tab` focuses the button and `Enter` confirms. This step never applies a plan.
 
 - In the **list** (`2`), actions use marked rows or, with no marks, the
   cursor. `Space` toggles one row and `Ctrl+A` selects all visible rows.
