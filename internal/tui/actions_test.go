@@ -38,13 +38,18 @@ func TestScopeStaysVisibleAndExplainsSavedPlans(t *testing.T) {
 			t.Fatalf("no %q\n%s", want, v)
 		}
 	}
-	if strings.Contains(v, "Enter Confirm") || m.dialog.limit == 0 {
+	fields := strings.Join(strings.Fields(v), " ")
+	if strings.Contains(v, "Enter Confirm") || m.dialog.limit != 0 || !strings.Contains(fields, "network dev new") || !strings.Contains(fields, "서울 dev new") {
 		t.Fatal(v)
+	}
+	typeText(m, "i")
+	if details := render(t, m, 80, 18); m.dialog.limit == 0 || !strings.Contains(details, "/infra/network") {
+		t.Fatal(details)
 	}
 	press(m, tcell.KeyEnd)
 	press(m, tcell.KeyTab)
 	v = render(t, m, 80, 18)
-	for _, want := range []string{"2 projects", "All 5 workspaces", "4 new", "1 saved", "서울/dev", "dev.tfvars", "› [ Enter Start 4 plans ]", "Esc Back"} {
+	for _, want := range []string{"2 projects", "All 5 workspaces", "4 new", "1 saved", "서울", "dev", "dev.tfvars", "› [ Enter Start 4 plans ]", "Esc Back"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("missing %q after paging\n%s", want, v)
 		}

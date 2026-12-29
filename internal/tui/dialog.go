@@ -108,6 +108,11 @@ func (m *model) dialogKey(e *tcell.EventKey) {
 		m.reviewKey(p, e)
 		return
 	}
+	if k == tcell.KeyRune && ch == 'i' && p.popup != nil && len(p.popup.rows) > 0 {
+		p.popup.details = !p.popup.details
+		p.popup.width = 0
+		return
+	}
 	if k == tcell.KeyTab || k == tcell.KeyBacktab {
 		if p.submit != nil {
 			p.focused = !p.focused

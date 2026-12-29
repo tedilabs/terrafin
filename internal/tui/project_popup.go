@@ -7,21 +7,24 @@ import (
 )
 
 type projectTarget struct {
-	header, workspace, plan, state, warning string
+	header, project, workspace, plan string
+	state, varFile, warning          string
+	confirmRoot                      bool
+	start                            int
 }
 
 type projectLine struct {
-	text, plan, state string
-	style             tcell.Style
+	text, workspace, plan string
+	style                 tcell.Style
 }
 
 type projectPopup struct {
 	root string
 	rows []projectTarget
 
-	width, workspace, plan int
-	compact                bool
-	fixed, lines           []projectLine
+	width, project, workspace int
+	compact, details          bool
+	fixed, lines              []projectLine
 }
 
 func projectText(lines []projectLine, text string, w int, st tcell.Style) []projectLine {
@@ -33,7 +36,17 @@ func projectText(lines []projectLine, text string, w int, st tcell.Style) []proj
 	return lines
 }
 
-// The target list is fixed after lookup. Only reflow it on resize.
+func (p *projectPopup) detail(label, value string, w int) {
+	if value == "" {
+		return
+	}
+	for _, part := range wrap(value, w-12) {
+		p.lines = append(p.lines, projectLine{text: fmt.Sprintf("  %-10s%s", label, part), style: muted})
+		label = ""
+	}
+}
+
+// The target list is fixed after lookup. Reflow on resize or a details toggle.
 func (p *projectPopup) layout(d *dialog, w int, compact bool) {
 	if len(p.rows) == 0 {
 		p.lines = projectText(nil, d.body, w, base)
@@ -48,42 +61,56 @@ func (p *projectPopup) layout(d *dialog, w int, compact bool) {
 	if !compact {
 		p.fixed = append(p.fixed, projectLine{})
 	}
-	// On short screens, show workspaces first and put the full root at the end.
+	// Pin one common root when it fits. Other paths are available in details.
 	pinRoot := !compact && width(p.root) <= w
 	if pinRoot {
 		p.fixed = projectText(p.fixed, p.root, w, sky)
 	}
-	p.workspace, p.plan = len("WORKSPACE"), len("PLAN")
-	for _, row := range p.rows {
-		p.workspace = max(p.workspace, min(w/5, width(row.workspace)))
-		p.plan = max(p.plan, width(row.plan))
+	// Keep the same workspace at the top when details add or remove lines.
+	first := 0
+	project, workspace, plan := len("PROJECT"), len("WORKSPACE"), max(len("PLAN"), w/6)
+	for i, row := range p.rows {
+		if row.start > 0 && row.start <= d.offset {
+			first = i
+		}
+		project = max(project, width(row.project))
+		workspace = max(workspace, width(row.workspace))
+		plan = max(plan, width(row.plan))
 	}
+	// Aim for a 1:2 split, giving either name more room to avoid truncation.
+	room := w - plan - 4
+	p.project = min(project, max(room/3, room-workspace))
+	if project+workspace <= room {
+		p.project = max(project, min(room/3, room-workspace))
+	}
+	p.workspace = room - p.project
 
 	p.lines = nil
-	for _, row := range p.rows {
-		p.lines = projectText(p.lines, row.header, w, sky)
-		names := wrap(row.workspace, p.workspace)
-		states := wrap(row.state, w-p.workspace-p.plan-4)
-		for i := range max(len(names), len(states)) {
-			line := projectLine{style: base}
-			if i == 0 {
-				line.plan = row.plan
+	for i, row := range p.rows {
+		p.rows[i].start = len(p.lines)
+		if p.details || row.confirmRoot {
+			p.lines = projectText(p.lines, row.header, w, sky)
+		}
+		name, ws := middle(row.project, p.project), middle(row.workspace, p.workspace)
+		p.lines = append(p.lines, projectLine{name, ws, row.plan, base})
+		if p.details {
+			if name != row.project {
+				p.detail("Project", row.project, w)
 			}
-			if i < len(names) {
-				line.text = names[i]
+			if ws != row.workspace {
+				p.detail("Workspace", row.workspace, w)
 			}
-			if i < len(states) {
-				line.state = states[i]
-			}
-			p.lines = append(p.lines, line)
+			p.detail("State", row.state, w)
+			p.detail("Var file", row.varFile, w)
 		}
 		if row.warning != "" {
 			p.lines = projectText(p.lines, "! "+row.warning, w, red)
 		}
 	}
-	if !pinRoot {
+	if !pinRoot && (p.details || p.rows[0].confirmRoot) {
 		p.lines = projectText(p.lines, p.root, w, sky)
 	}
+	d.offset = p.rows[first].start
 }
 
 func (m *model) drawProjectPopup(c canvas, d *dialog) {
@@ -136,31 +163,29 @@ func (m *model) drawProjectPopup(c canvas, d *dialog) {
 		c.put(x, top, w, line.text, line.style)
 		top++
 	}
-	plan := x + p.workspace + 2
-	state := plan + p.plan + 2
-	stateWidth := x + w - state
+	workspace := x + p.project + 2
+	plan := workspace + p.workspace + 2
 	if len(p.rows) > 0 {
 		head := muted.Bold(true).Background(surface)
 		c.fill(x, top, w, head)
-		c.put(x, top, p.workspace, "WORKSPACE", head)
-		c.put(plan, top, p.plan, "PLAN", head)
-		label := "STATE / INPUTS"
-		if stateWidth < len(label) {
-			label = "STATE"
-		}
-		c.put(state, top, stateWidth, label, head)
+		c.put(x, top, p.project, "PROJECT", head)
+		c.put(workspace, top, p.workspace, "WORKSPACE", head)
+		c.put(plan, top, x+w-plan, "PLAN", head)
 		top++
 	}
 	for i, line := range p.lines[d.offset : d.offset+d.page] {
 		c.put(x, top+i, w, line.text, line.style)
+		if line.plan == "" {
+			continue
+		}
+		c.put(workspace, top+i, p.workspace, line.workspace, bright)
 		st := green
 		if line.plan == "blocked" {
 			st = red
 		} else if line.plan != "new" {
 			st = amber
 		}
-		c.put(plan, top+i, p.plan, line.plan, st)
-		c.put(state, top+i, stateWidth, line.state, muted)
+		c.put(plan, top+i, x+w-plan, line.plan, st)
 	}
 
 	c.rule(x, bottom-1, w, border)
@@ -168,9 +193,24 @@ func (m *model) drawProjectPopup(c canvas, d *dialog) {
 		c.put(x, bottom-1, w, d.error, red)
 	} else if d.limit > 0 {
 		note := fmt.Sprintf(" ↑↓ Scroll  Lines %d–%d of %d ", d.offset+1, d.offset+d.page, len(p.lines))
+		if width(note) > w-11 {
+			note = fmt.Sprintf(" ↑↓ %d–%d of %d ", d.offset+1, d.offset+d.page, len(p.lines))
+		}
 		c.put(x+w-width(note), bottom-1, width(note), note, muted)
 	}
 	c.keys(x, bottom, w, "Esc", "Back")
+	if len(p.rows) > 0 {
+		label := "Details"
+		if p.details {
+			label = "Summary"
+		}
+		if w >= 54 || d.submit == nil {
+			c.keys(x+10, bottom, 9, "i", label)
+		} else if d.error == "" {
+			c.keys(x, bottom-1, 9, "i", label)
+			c.fill(x+9, bottom-1, 1, base)
+		}
+	}
 	if d.submit == nil {
 		return
 	}

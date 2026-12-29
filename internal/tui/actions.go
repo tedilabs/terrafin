@@ -310,21 +310,15 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 		}
 		t := j.Target
 		var header string
+		confirmRoot := false
 		if t.Root != lastRoot {
 			lastRoot = t.Root
 			roots++
 			header = t.Root + "  ·  " + t.Backend
 			if p, ok := m.snap.Project(lastRoot); ok && p.Candidate {
-				candidate = true
+				candidate, confirmRoot = true, true
 				header += "  ·  confirm local root"
 			}
-		}
-		line := t.Workspace
-		if multi {
-			line = m.label(t)
-		}
-		if t.ServerName != "" && t.ServerName != t.Workspace {
-			line += " → " + t.ServerName
 		}
 		if all {
 			if !multi && header != "" {
@@ -335,15 +329,21 @@ func (m *model) plan(jobs []tf.Job, review, all bool) {
 			} else if r.id == 0 {
 				note = "new"
 			}
-			state := location(t)
-			if t.VarFile != "" {
-				state += "\n" + t.VarFile
-			}
-			popup.rows = append(popup.rows, projectTarget{header, line, note, state, warning})
+			popup.rows = append(popup.rows, projectTarget{
+				header: header, confirmRoot: confirmRoot, project: m.projectName(t.Root), workspace: t.Workspace, plan: note,
+				state: location(t), varFile: t.VarFile, warning: warning,
+			})
 			continue
 		}
 		if header != "" {
 			lines = append(lines, header)
+		}
+		line := t.Workspace
+		if multi {
+			line = m.label(t)
+		}
+		if t.ServerName != "" && t.ServerName != t.Workspace {
+			line += " → " + t.ServerName
 		}
 		if t.VarFile != "" {
 			line += "  ·  " + t.VarFile
