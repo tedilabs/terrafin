@@ -6,9 +6,10 @@
 
 ## Navigate
 
-Press `?` for keys in the focused pane. Press `:` to open the command bar
-below the header. Use `↑`/`↓` to cycle through suggestions, `Tab` to complete
-a name and `Enter` to run it. Switch views with `:projects`,
+Press `?` for keys in the focused pane. Press `:` to open the command box
+below the header. Suggestions appear below the input after the first
+character and disappear when you clear it. Use `↑`/`↓` to cycle, `Tab` to
+complete a name and `Enter` to run it. Switch views with `:projects`,
 `:workspaces`, `:runs`, `:modules`, `:providers` or `:config`. Allow 38×9 cells
 for navigation and at least 48×14 for review.
 

@@ -59,7 +59,7 @@ func (m *model) edit(e *tcell.EventKey) {
 		m.input = nil
 		return
 	case tcell.KeyTab, tcell.KeyBacktab, tcell.KeyDown, tcell.KeyUp:
-		if i.prefix == ':' {
+		if i.prefix == ':' && i.value != "" {
 			m.cycleCommand(e.Key() == tcell.KeyBacktab || e.Key() == tcell.KeyUp)
 		}
 		return
@@ -92,10 +92,10 @@ func (m *model) edit(e *tcell.EventKey) {
 	}
 }
 
-func (i *input) draw(c canvas, y int) int {
+func (i *input) draw(c canvas, x, y int) int {
 	c.fill(0, y, c.w, base.Background(surface))
-	x := c.put(1, y, 1, string(i.prefix), teal.Bold(true).Background(surface))
-	return c.drawInput(i.caret, x, y, c.w-3, i.value, true)
+	c.put(x, y, 1, string(i.prefix), teal.Bold(true).Background(surface))
+	return c.drawInput(i.caret, x+1, y, c.w-2*x-1, i.value, true)
 }
 
 // Leave a cell for the cursor at the end and show the text being edited.

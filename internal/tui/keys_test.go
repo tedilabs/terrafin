@@ -169,14 +169,47 @@ func TestScopedCommandCompletion(t *testing.T) {
 	}
 }
 
+func TestCommandBoxWaitsForInput(t *testing.T) {
+	m := sample()
+	typeText(m, ":")
+	empty := render(t, m, 80, 24)
+	lines := strings.Split(empty, "\n")
+	if !strings.HasPrefix(lines[1], "╭─ Command ") || !strings.HasSuffix(lines[1], "╮") ||
+		!strings.HasPrefix(lines[2], "│ :") || !strings.HasSuffix(lines[2], "│") ||
+		!strings.HasPrefix(lines[3], "╰─") || !strings.HasSuffix(lines[3], "╯") ||
+		strings.Contains(empty, ":projects") || strings.Contains(empty, "Tab Complete") {
+		t.Fatal(empty)
+	}
+	for _, k := range []tcell.Key{tcell.KeyTab, tcell.KeyBacktab, tcell.KeyUp, tcell.KeyDown, tcell.KeyEnter} {
+		press(m, k)
+		if m.input == nil || m.input.value != "" {
+			t.Fatalf("key %v changed an empty command", k)
+		}
+	}
+	typeText(m, "r")
+	if v := render(t, m, 80, 24); !strings.Contains(v, ":runs") || strings.Contains(v, ":projects") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyBackspace2)
+	if v := render(t, m, 80, 24); v != empty {
+		t.Fatal(v)
+	}
+	typeText(m, "pr")
+	press(m, tcell.KeyTab)
+	press(m, tcell.KeyCtrlU)
+	if v := render(t, m, 80, 24); v != empty {
+		t.Fatal(v)
+	}
+}
+
 func TestCommandsShowTheWholeActiveMatch(t *testing.T) {
 	m := sample()
-	typeText(m, "j:")
+	typeText(m, "j:d")
 	for _, w := range []int{38, 48, 80} {
 		v := render(t, m, w, 12)
 		lines := strings.Split(v, "\n")
-		if !strings.Contains(lines[0], "terrafin") || !strings.HasPrefix(lines[1], " :") || !strings.Contains(lines[1], "Tab") ||
-			!strings.Contains(lines[2], "Commands") || !strings.Contains(lines[3], ":projects") {
+		if !strings.Contains(lines[0], "terrafin") || !strings.HasPrefix(lines[2], "│ :d") || !strings.Contains(lines[2], "Tab") ||
+			!strings.Contains(lines[4], ":destroy-plan") || !strings.Contains(lines[5], ":delete-workspace") {
 			t.Fatal(v)
 		}
 	}
@@ -185,12 +218,12 @@ func TestCommandsShowTheWholeActiveMatch(t *testing.T) {
 		t.Fatal(m.input.value)
 	}
 	v := render(t, m, 38, 9)
-	if !strings.HasPrefix(strings.Split(v, "\n")[1], " :delete-workspace") ||
+	if !strings.HasPrefix(strings.Split(v, "\n")[2], "│ :delete-workspace") ||
 		!strings.Contains(v, "› :delete-workspace") || !strings.Contains(v, "dev") {
 		t.Fatal(v)
 	}
 	press(m, tcell.KeyDown)
-	if m.input.value != "projects" {
+	if m.input.value != "destroy-plan" {
 		t.Fatal("expected forward cycle")
 	}
 }
@@ -201,8 +234,8 @@ func TestLongCommandKeepsHeaderAndStatus(t *testing.T) {
 	typeText(m, ":"+strings.Repeat("x", 60))
 	v := render(t, m, 38, 9)
 	lines := strings.Split(v, "\n")
-	if !strings.Contains(lines[0], "terrafin") || !strings.HasPrefix(lines[1], " :") ||
-		!strings.Contains(lines[2], "Unknown command") || !strings.Contains(lines[8], "WORKSPACES") {
+	if !strings.Contains(lines[0], "terrafin") || !strings.HasPrefix(lines[2], "│ :") ||
+		!strings.Contains(lines[3], "Unknown command") || !strings.Contains(lines[8], "WORKSPACES") {
 		t.Fatal(v)
 	}
 	press(m, tcell.KeyEsc)

@@ -240,22 +240,28 @@ func (m *model) workspacesFromDependency() bool {
 	return isDependencyView(m.view) && m.focus != explorer && len(m.snap.Catalog.Projects) > 0
 }
 
-func (m *model) commandBar(c canvas) {
-	const y = 1
+func (m *model) commandBar(c canvas) (height int) {
+	const y = 2
+	title := "Command"
+	height = 3
+	defer func() { c.frame(0, 1, c.w, height, title, teal) }()
+
 	in := m.input
-	x := in.draw(c, y) + 3
-	top := y + 1
+	x := in.draw(c, 2, y) + 3
+	if strings.TrimSpace(in.value) == "" {
+		return
+	}
+	room := c.w - x - 2
 	hint := func(label string, st tcell.Style) {
-		if width(label) > c.w-x-1 {
+		if width(label) > room {
 			label, _, _ = strings.Cut(label, " · ")
 		}
-		if width(label) > c.w-x-1 {
-			c.fill(0, top, c.w, base.Background(surface))
-			c.put(1, top, c.w-2, label, st.Background(surface))
-			top++
+		if width(label) > room {
+			c.put(2, height, c.w-4, label, st)
+			height++
 			return
 		}
-		c.put(x, y, c.w-x-1, label, st.Background(surface))
+		c.put(x, y, room, label, st.Background(surface))
 	}
 	if id, ok := runLookup(in.value); ok {
 		if id > 0 {
@@ -280,7 +286,7 @@ func (m *model) commandBar(c canvas) {
 			action, short = "Unchanged · Enter Close", "Enter Close"
 		}
 		label := fmt.Sprintf("Current %d · %s", current, action)
-		if width(label) > c.w-x-1 {
+		if width(label) > room {
 			label = short
 		}
 		hint(label, muted)
@@ -321,17 +327,17 @@ func (m *model) commandBar(c canvas) {
 	default:
 		hint("Tab Complete · ↑↓ Cycle", muted)
 	}
-	height := min(len(options), c.h-top-2)
-	start := window(max(0, choice), len(options), height)
-	title := "Commands"
+	shown := min(len(options), c.h-height-2)
+	start := window(max(0, choice), len(options), shown)
 	if choice >= 0 {
 		title += fmt.Sprintf(" · %d/%d", choice+1, len(options))
-	} else if height < len(options) {
-		title += fmt.Sprintf(" · %d more", len(options)-height)
+	} else if shown < len(options) {
+		title += fmt.Sprintf(" · %d more", len(options)-shown)
 	}
-	c.box(0, top, c.w, height+2, title, teal)
-	for i, cmd := range options[start : start+height] {
-		row := top + 1 + i
+	c.rule(2, height, c.w-4, border)
+	height++
+	for i, cmd := range options[start : start+shown] {
+		row := height + i
 		text, name := muted, bright
 		if start+i == choice || value == cmd {
 			c.fill(1, row, c.w-2, base.Background(selected))
@@ -341,6 +347,7 @@ func (m *model) commandBar(c canvas) {
 		c.put(3, row, 18, ":"+cmd, name)
 		c.put(22, row, c.w-24, m.commandDescription(cmd), text)
 	}
+	return height + shown
 }
 
 func (m *model) commandDescription(cmd string) string {
