@@ -92,6 +92,12 @@ func (m *model) edit(e *tcell.EventKey) {
 	}
 }
 
+func (i *input) draw(c canvas, y int) int {
+	c.fill(0, y, c.w, base.Background(surface))
+	x := c.put(1, y, 1, string(i.prefix), teal.Bold(true).Background(surface))
+	return c.drawInput(i.caret, x, y, c.w-3, i.value, true)
+}
+
 // Leave a cell for the cursor at the end and show the text being edited.
 func (c canvas) drawInput(pos key.Caret, x, y, n int, value string, active bool) int {
 	before, after := pos.Split(value)

@@ -66,6 +66,11 @@ func (m *model) draw(s tcell.Screen) {
 }
 
 func (m *model) drawPanes(c canvas) {
+	if m.input != nil && m.input.prefix == ':' {
+		// Move the shortcut row above the panes and draw completions over them.
+		defer m.commandBar(c)
+		c.top++
+	}
 	if m.view == runs && m.focus == list {
 		n := m.quickBar(c)
 		c.top += n

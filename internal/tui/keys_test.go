@@ -174,7 +174,9 @@ func TestCommandsShowTheWholeActiveMatch(t *testing.T) {
 	typeText(m, "j:")
 	for _, w := range []int{38, 48, 80} {
 		v := render(t, m, w, 12)
-		if !strings.Contains(v, "Tab") || !strings.Contains(v, ":projects") {
+		lines := strings.Split(v, "\n")
+		if !strings.Contains(lines[0], "terrafin") || !strings.HasPrefix(lines[1], " :") || !strings.Contains(lines[1], "Tab") ||
+			!strings.Contains(lines[2], "Commands") || !strings.Contains(lines[3], ":projects") {
 			t.Fatal(v)
 		}
 	}
@@ -183,12 +185,29 @@ func TestCommandsShowTheWholeActiveMatch(t *testing.T) {
 		t.Fatal(m.input.value)
 	}
 	v := render(t, m, 38, 9)
-	if !strings.Contains(v, "› :delete-workspace") || !strings.Contains(v, "dev") {
+	if !strings.HasPrefix(strings.Split(v, "\n")[1], " :delete-workspace") ||
+		!strings.Contains(v, "› :delete-workspace") || !strings.Contains(v, "dev") {
 		t.Fatal(v)
 	}
 	press(m, tcell.KeyDown)
 	if m.input.value != "projects" {
 		t.Fatal("expected forward cycle")
+	}
+}
+
+func TestLongCommandKeepsHeaderAndStatus(t *testing.T) {
+	m := sample()
+	before := render(t, m, 38, 9)
+	typeText(m, ":"+strings.Repeat("x", 60))
+	v := render(t, m, 38, 9)
+	lines := strings.Split(v, "\n")
+	if !strings.Contains(lines[0], "terrafin") || !strings.HasPrefix(lines[1], " :") ||
+		!strings.Contains(lines[2], "Unknown command") || !strings.Contains(lines[8], "WORKSPACES") {
+		t.Fatal(v)
+	}
+	press(m, tcell.KeyEsc)
+	if v := render(t, m, 38, 9); v != before {
+		t.Fatalf("Esc did not restore the workspace list\n%s", v)
 	}
 }
 

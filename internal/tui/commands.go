@@ -240,15 +240,19 @@ func (m *model) workspacesFromDependency() bool {
 	return isDependencyView(m.view) && m.focus != explorer && len(m.snap.Catalog.Projects) > 0
 }
 
-func (m *model) commandBar(c canvas, x, y int) {
+func (m *model) commandBar(c canvas) {
+	const y = 1
 	in := m.input
+	x := in.draw(c, y) + 3
+	top := y + 1
 	hint := func(label string, st tcell.Style) {
 		if width(label) > c.w-x-1 {
 			label, _, _ = strings.Cut(label, " · ")
 		}
 		if width(label) > c.w-x-1 {
-			c.fill(0, y-1, c.w, base.Background(surface))
-			c.put(1, y-1, c.w-2, label, st.Background(surface))
+			c.fill(0, top, c.w, base.Background(surface))
+			c.put(1, top, c.w-2, label, st.Background(surface))
+			top++
 			return
 		}
 		c.put(x, y, c.w-x-1, label, st.Background(surface))
@@ -317,7 +321,7 @@ func (m *model) commandBar(c canvas, x, y int) {
 	default:
 		hint("Tab Complete · ↑↓ Cycle", muted)
 	}
-	height := min(len(options), c.h-4)
+	height := min(len(options), c.h-top-2)
 	start := window(max(0, choice), len(options), height)
 	title := "Commands"
 	if choice >= 0 {
@@ -325,9 +329,9 @@ func (m *model) commandBar(c canvas, x, y int) {
 	} else if height < len(options) {
 		title += fmt.Sprintf(" · %d more", len(options)-height)
 	}
-	c.box(0, y-height-2, c.w, height+2, title, teal)
+	c.box(0, top, c.w, height+2, title, teal)
 	for i, cmd := range options[start : start+height] {
-		row := y - height - 1 + i
+		row := top + 1 + i
 		text, name := muted, bright
 		if start+i == choice || value == cmd {
 			c.fill(1, row, c.w-2, base.Background(selected))
