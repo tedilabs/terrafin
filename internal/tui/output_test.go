@@ -236,6 +236,9 @@ func TestOutputPagesStayPinnedAndPreserveFilter(t *testing.T) {
 	check("first-log")
 	typeText(m, "/middle")
 	press(m, tcell.KeyEnter)
+	if v := render(t, m, 112, 18); !strings.HasSuffix(strings.Split(v, "\n")[1], "─ /middle ─╮") || strings.Count(v, "/middle") != 1 {
+		t.Fatal(v)
+	}
 	check("No matches")
 	press(m, tcell.KeyPgDn)
 	check("middle-log")

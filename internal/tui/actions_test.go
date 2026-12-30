@@ -255,7 +255,7 @@ func TestDistinctRunTargetsAndVisibleLogFilter(t *testing.T) {
 	typeText(m, "3/failed")
 	press(m, tcell.KeyEnter)
 	v := render(t, m, 80, 24)
-	if !strings.Contains(v, "/failed") || !strings.Contains(v, "Esc Clear filter") {
+	if !strings.Contains(v, "─ /failed ─╮") || !strings.Contains(v, "Esc Clear filter") {
 		t.Fatal(v)
 	}
 }

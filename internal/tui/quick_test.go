@@ -143,11 +143,13 @@ func TestQuickFiltersKeepTextAndReviewScopeVisible(t *testing.T) {
 	m.snap.Run(3).Status = core.Used
 	typeText(m, "8/dev")
 	press(m, tcell.KeyEnter)
-	if v := render(t, m, 118, 24); !strings.Contains(v, "2 Runs · 1/4  /dev") || !strings.Contains(v, "Review G1 (2 pending)") {
+	v := render(t, m, 118, 24)
+	title := strings.Split(v, "\n")[2]
+	if !strings.Contains(title, "2 Runs · 1/4") || !strings.Contains(title, "Apply #2 now") || !strings.HasSuffix(title, "─ /dev ─╮") || !strings.Contains(v, "Review G1 (2 pending)") {
 		t.Fatal(v)
 	}
 	typeText(m, "tS0")
-	if v := render(t, m, 38, 14); !strings.Contains(strings.Split(v, "\n")[3], "/dev") {
+	if v := render(t, m, 38, 14); !strings.HasSuffix(strings.Split(v, "\n")[3], "─ /dev ─╮") {
 		t.Fatal(v)
 	}
 }

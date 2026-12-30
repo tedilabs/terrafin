@@ -83,7 +83,7 @@ func (m *model) drawProgress(c canvas) {
 	p.summary(c, r)
 	y, h := 3, c.h-4
 	if len(p.rows) == 0 {
-		c.pane(0, y, c.w, h, "Run graph", true)
+		c.filteredPane(0, y, c.w, h, "Run graph", true, filterFor(c.w, p.filter))
 		message := "No resource events recorded"
 		switch {
 		case p.filter != "":
@@ -180,9 +180,7 @@ func (p *progressView) summary(c canvas, r *core.Run) {
 	if issues > 0 {
 		metric(issues, "issues", "×", red)
 	}
-	if p.filter != "" {
-		c.put(x, 2, c.w-x-1, "/"+p.filter, sky)
-	} else if w := min(30, c.w-x-2); w >= 10 && len(p.rows) > 0 {
+	if w := min(30, c.w-x-2); p.filter == "" && w >= 10 && len(p.rows) > 0 {
 		n := w * (done + planned) / len(p.rows)
 		c.put(c.w-2-w, 2, n, strings.Repeat("━", n), green)
 		c.put(c.w-2-w+n, 2, w-n, strings.Repeat("─", w-n), muted)
@@ -204,7 +202,7 @@ func (p *progressView) table(c canvas, w, y, h, idx int, r *core.Run, now time.T
 			title += " · events"
 		}
 	}
-	c.pane(0, y, w, h, title, true)
+	c.filteredPane(0, y, w, h, title, true, filterFor(w, p.filter))
 	y++
 	h -= 2
 	change, status, clock := w-13, w-26, 0

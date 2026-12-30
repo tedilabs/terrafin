@@ -120,7 +120,8 @@ func (m *model) drawPanes(c canvas) {
 		m.cursor[m.view] = current.id
 	}
 	h := m.listHeight(c.h, rows.len(), timeline)
-	title := m.listTitle(w, rows.len(), len(selected))
+	filter := filterFor(w, m.filter)
+	title := m.listTitle(filter.room, rows.len(), len(selected))
 	var project, action string
 	if timeline && h < 6 && current.run != nil {
 		title += " / " + laneIdentity(current.run)
@@ -128,9 +129,9 @@ func (m *model) drawPanes(c canvas) {
 		project, action = m.sharedLabels(m.runList.summary)
 		title += "  /  " + m.timelineTitle(project, action)
 	}
-	c.pane(left, 1, w, h, title, m.focus == list)
+	c.filteredPane(left, 1, w, h, title, m.focus == list, filter)
 	if m.focus == list && current.run != nil && m.view == runs {
-		m.runTitleKeys(c, current.run, w-width(title)-7)
+		m.runTitleKeys(c, current.run, left+filter.room, filter.room-width(title)-7)
 	}
 	if timeline && len(m.runList.summary) > 0 && h >= 6 {
 		m.drawTimeline(c, h, rows.runs, rows.index, project, action)
@@ -164,7 +165,11 @@ func (m *model) drawExplorer(c canvas, timeline bool) (left int, drawer bool) {
 	default:
 		return 0, false
 	}
-	c.pane(0, 1, w, c.h-2, "1 Explorer", m.focus == explorer)
+	query := ""
+	if m.focus == explorer {
+		query = m.treeFilter
+	}
+	c.filteredPane(0, 1, w, c.h-2, "1 Explorer", m.focus == explorer, filterFor(w, query))
 	m.tree(c, w-1)
 	return w + 1, drawer // Leave one blank cell between pane borders.
 }
@@ -200,11 +205,11 @@ func (m *model) listTitle(w, n, selected int) string {
 		label += fmt.Sprintf(" · %d selected", selected)
 	}
 	count := " · " + strconv.Itoa(n)
-	filter := func(total int) string {
+	totalCount := func(total int) string {
 		if m.filter == "" {
 			return ""
 		}
-		return fmt.Sprintf("/%d  /%s", total, m.filter)
+		return "/" + strconv.Itoa(total)
 	}
 	switch m.view {
 	case modules, providers:
@@ -213,18 +218,18 @@ func (m *model) listTitle(w, n, selected int) string {
 		}
 		return m.dependencyTitle(w, label+count)
 	case configView:
-		count += filter(len(m.settings))
+		count += totalCount(len(m.settings))
 		const path = "  /  ~/.config/terrafin/config.yaml"
 		if m.filter == "" && width(label+count+path) <= w-6 {
 			count += path
 		}
 	case projects:
-		count += filter(len(m.snap.Catalog.Projects))
+		count += totalCount(len(m.snap.Catalog.Projects))
 	case workspaces:
-		return m.workspaceTitle(w, label, count+filter(len(m.snap.Workspaces[m.root])))
+		return m.workspaceTitle(w, label, count+totalCount(len(m.snap.Workspaces[m.root])))
 	case stateView:
 		label += "  /  " + m.label(m.state.target)
-		count += filter(len(m.state.resources))
+		count += totalCount(len(m.state.resources))
 		if !m.state.stale && m.state.cache != "" {
 			count += " · " + m.state.cache
 		}
@@ -233,9 +238,7 @@ func (m *model) listTitle(w, n, selected int) string {
 			count += "+"
 		}
 		if !m.timeline && m.sortColumn == 0 {
-			count += filter(max(m.snap.Total, len(m.snap.Runs)))
-		} else if m.filter != "" {
-			count += "  /" + m.filter
+			count += totalCount(max(m.snap.Total, len(m.snap.Runs)))
 		}
 		if m.sortColumn != 0 {
 			sortName := map[rune]string{'I': "Run", 'G': "Group", 'T': "Target", 'A': "Action", 'S': "Status"}[m.sortColumn]
@@ -251,16 +254,12 @@ func (m *model) dependencyTitle(w int, title string) string {
 	} else if n := len(m.dependencies.issues); n > 0 {
 		title += fmt.Sprintf(" · !%d partial", n)
 	}
-	scope, query := m.dependencyScopeName(), ""
-	if m.filter != "" {
-		query = "  /" + m.filter
-	}
+	scope := m.dependencyScopeName()
 	room := w - 6 - width(title)
-	if width("  /  "+scope+query) <= room {
-		return title + "  /  " + scope + query
+	if width("  /  "+scope) <= room {
+		return title + "  /  " + scope
 	}
-	query = clip(strings.TrimPrefix(query, " "), max(4, room-8))
-	return title + " " + tail(scope, room-width(query)-1) + query
+	return title + " " + tail(scope, room-1)
 }
 
 func (m *model) workspaceTitle(w int, label, count string) string {
@@ -275,19 +274,15 @@ func (m *model) workspaceTitle(w int, label, count string) string {
 		return label + count
 	}
 	project := m.projectName(p.Path)
-	if room := w - 11 - width(label+count); room >= min(12, width(project)) {
+	minProject := min(12, width(project))
+	if w-11-width(label+count) < minProject && (m.filter != "" || width(label)+width(project)+3 > w-6) {
+		label = strings.Replace(label, "Workspaces", "WS", 1)
+	}
+	if room := w - 11 - width(label+count); room >= minProject {
 		return label + "  /  " + middle(project, room) + count
 	}
 	// Keep the project and marks ahead of optional inventory totals.
-	if width(label)+width(project)+3 > w-6 {
-		label = strings.Replace(label, "Workspaces", "WS", 1)
-	}
-	room := w - 9 - width(label)
-	query := ""
-	if m.filter != "" {
-		query = clip("  /"+m.filter, room-min(8, width(project)))
-	}
-	return label + " / " + middle(project, room-width(query)) + query
+	return label + " / " + middle(project, w-9-width(label))
 }
 
 func countLabel(n int, noun string) string {
@@ -402,9 +397,7 @@ func (m *model) tree(c canvas, w int) {
 		}
 		c.put(1+n, y, labelW, middle(label, labelW), st)
 	}
-	if filtering {
-		c.put(15, 1, w-16, " /"+m.treeFilter+" ", sky.Bold(true))
-	} else if showManaged {
+	if !filtering && showManaged {
 		c.put(w-9, 1, 9, " MANAGED ", muted.Bold(true))
 	}
 	if len(rows) == 0 {

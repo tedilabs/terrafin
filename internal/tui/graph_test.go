@@ -377,6 +377,9 @@ func TestGraphCompactAndPagedNeighbors(t *testing.T) {
 	}
 	typeText(m, "i/서울")
 	press(m, tcell.KeyEnter)
+	if v := render(t, m, 80, 24); !strings.Contains(v, "─ /서울 ─╮") {
+		t.Fatal(v)
+	}
 	if v := render(t, m, 38, 9); !strings.Contains(v, "/서울") {
 		t.Fatal(v)
 	}

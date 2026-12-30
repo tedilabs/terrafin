@@ -199,7 +199,8 @@ func TestTargetFilterEscapePreservesHiddenMarks(t *testing.T) {
 	}
 	press(m, tcell.KeyEnter)
 	v := render(t, m, 80, 24)
-	if strings.Contains(v, "Esc Back") || !strings.Contains(v, "Esc Clear filter") || !strings.Contains(v, "1 hidden") {
+	if !strings.HasSuffix(strings.Split(v, "\n")[1], "─ /west ─╮") || strings.Contains(v, "Esc Back") ||
+		!strings.Contains(v, "Esc Clear filter") || !strings.Contains(v, "1 hidden") {
 		t.Fatal(v)
 	}
 	typeText(m, "d")

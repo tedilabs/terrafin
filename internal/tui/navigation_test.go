@@ -234,6 +234,34 @@ func TestPrefixedWorkspaceLabels(t *testing.T) {
 	}
 }
 
+func TestFiltersStayOnTheirOwnTopRightBorder(t *testing.T) {
+	m := sample()
+	typeText(m, "/dev")
+	press(m, tcell.KeyEnter)
+	typeText(m, "1/prod")
+	press(m, tcell.KeyEnter)
+	title := strings.Split(render(t, m, 124, 24), "\n")[1]
+	if !strings.Contains(title, "─ /prod ─╮ ╭") || !strings.HasSuffix(title, "─ /dev ─╮") {
+		t.Fatal(title)
+	}
+	press(m, tcell.KeyEsc)
+	title = strings.Split(render(t, m, 124, 24), "\n")[1]
+	if strings.Contains(title, "/prod") || !strings.HasSuffix(title, "─ /dev ─╮") {
+		t.Fatal(title)
+	}
+}
+
+func TestFilterFitsNarrowPane(t *testing.T) {
+	m := sample()
+	m.view = projects
+	typeText(m, "/"+strings.Repeat("서울", 20))
+	press(m, tcell.KeyEnter)
+	line := strings.Split(render(t, m, 38, 9), "\n")[1]
+	if width(line) != 38 || !strings.Contains(line, "2 Projects · 0/2") || !strings.Contains(line, "─ /서울") || !strings.HasSuffix(line, "… ─╮") {
+		t.Fatal(line)
+	}
+}
+
 func TestFilteredSelectionKeepsProjectAndScope(t *testing.T) {
 	m := sample()
 	typeText(m, "/dev")

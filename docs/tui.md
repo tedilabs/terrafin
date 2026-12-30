@@ -18,7 +18,7 @@ for navigation and at least 48×14 for review.
 | `1`, `2`, `3` | Focus the explorer, list or details. `Tab` and `Shift+Tab` cycle panes |
 | Arrows or `j` / `k` | Move one row. `h` / `l` collapse and expand in the explorer |
 | `g`, `End`, `PgUp`, `PgDn` | Jump to the start or end, or move a page. `Ctrl+U` / `Ctrl+D` move half a page |
-| `/` | Filter by literal text, ignoring case. `Enter` keeps it and `Esc` cancels editing |
+| `/` | Filter by literal text, ignoring case. The filter appears at the top right of its pane. `Enter` keeps it and `Esc` cancels editing |
 | `Ctrl+R` | Rescan this terminal's project scope |
 | `Ctrl+L` | Reload workspaces or state. From Runs, open the recorded project |
 | `Esc` | Back out one step. In a list, clear marks before the filter |

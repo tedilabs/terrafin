@@ -364,7 +364,7 @@ func (m *model) reviewHints(r row, w int, pairs []string) []string {
 	return append(hints, pairs...)
 }
 
-func (m *model) runTitleKeys(c canvas, run *core.Run, room int) {
+func (m *model) runTitleKeys(c canvas, run *core.Run, right, room int) {
 	hint := ""
 	if m.canQuickApply(run) {
 		hint = fmt.Sprintf(" %s Apply #%d now ", c.bindings.Label("Ctrl+Y"), run.ID)
@@ -382,6 +382,6 @@ func (m *model) runTitleKeys(c canvas, run *core.Run, room int) {
 		}
 	}
 	if n := width(hint); n > 0 && n <= room {
-		c.put(c.w-n-2, 1, n, hint, sky.Bold(true))
+		c.put(right-n-2, 1, n, hint, sky.Bold(true))
 	}
 }

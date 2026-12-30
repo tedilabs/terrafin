@@ -105,7 +105,8 @@ func TestProgressRunsArePinnedAndReadOnly(t *testing.T) {
 	}
 	typeText(m, "/서울.")
 	press(m, tcell.KeyEnter)
-	if v := render(t, m, 80, 24); !strings.Contains(v, "1/1") || !strings.Contains(v, "Fields   tags") {
+	if v := render(t, m, 80, 24); !strings.Contains(v, "1/1") || !strings.Contains(v, "Fields   tags") ||
+		!strings.HasSuffix(strings.Split(v, "\n")[3], "─ /서울. ─╮") {
 		t.Fatal(v)
 	}
 	typeText(m, "i")

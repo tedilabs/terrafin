@@ -145,15 +145,17 @@ func (p *graphPage) drawGraphRows(c canvas, y, h int, picker bool) {
 	} else if picker {
 		title = countLabel(len(rows), "choice")
 	}
-	if p.list && p.filter != "" {
-		title += "  /" + p.filter
+	filter := paneFilter{room: c.w}
+	if p.list {
+		filter = filterFor(c.w, p.filter)
 	}
 	if h >= 6 {
-		c.pane(0, y, c.w, h, title, true)
+		c.filteredPane(0, y, c.w, h, title, true, filter)
 		y++
 		h -= 2
-	} else if p.list && p.filter != "" {
-		c.put(2, y, c.w-4, title, teal)
+	} else if filter.text != "" {
+		c.put(2, y, filter.room-4, title, teal)
+		filter.draw(c, 0, y)
 		y++
 		h--
 	}

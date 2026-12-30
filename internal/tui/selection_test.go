@@ -141,7 +141,7 @@ func TestMarkedProjectAndLongTitle(t *testing.T) {
 	m.filter = "prod"
 	for _, w := range []int{80, 120} {
 		line := strings.Split(render(t, m, w, 24), "\n")[1]
-		if !strings.Contains(line, "network · 1/4  /prod") {
+		if !strings.Contains(line, "network · 1/4") || !strings.HasSuffix(line, "─ /prod ─╮") {
 			t.Fatal(line)
 		}
 	}

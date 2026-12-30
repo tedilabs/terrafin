@@ -185,13 +185,14 @@ func (p *outputView) title() string {
 func (m *model) drawOutput(c canvas) {
 	p := m.output
 	r := m.snap.Run(p.id)
+	filter := filterFor(c.w, p.filter)
 	title := p.title() + " #" + strconv.Itoa(p.id)
 	if r != nil {
 		title += " · " + string(r.Action) + " · " + r.DisplayStatus() + " · "
-		title += runTarget(m.runRow(r), c.w-6-width(title))
+		title += runTarget(m.runRow(r), filter.room-6-width(title))
 	}
 	c.padding = 2
-	c.pane(0, 1, c.w, c.h-2, title, true)
+	c.filteredPane(0, 1, c.w, c.h-2, title, true, filter)
 	p.page = c.h - 4
 	w := c.w - 6
 	p.layout.update(p.data.Lines, w, p.raw, strings.ToLower(p.filter))
@@ -228,9 +229,6 @@ func (m *model) drawOutput(c canvas) {
 	if p.data.Next != 0 {
 		note = "↓ Newer · " + note
 	}
-	if p.filter != "" {
-		note = "/" + p.filter + " · " + note
-	}
 	position := fmt.Sprintf(" %d/%d ", p.scroll+1, p.limit+1)
 	if !p.follow {
 		position = " Paused" + position
@@ -244,6 +242,10 @@ func (m *model) drawOutput(c canvas) {
 		if p.raw {
 			next = "Text"
 		}
-		c.keys(1, c.h-1, c.w-10, "o", next, "/", "Find", "End", "Live", "↑↓", "Scroll", "Esc", "Back")
+		if p.filter != "" {
+			c.keys(1, c.h-1, c.w-10, "Esc", "Clear filter", "/", "Edit filter", "o", next, "End", "Live", "↑↓", "Scroll")
+		} else {
+			c.keys(1, c.h-1, c.w-10, "o", next, "/", "Find", "End", "Live", "↑↓", "Scroll", "Esc", "Back")
+		}
 	}
 }

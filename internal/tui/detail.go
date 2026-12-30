@@ -205,8 +205,10 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 	var lines, info []string
 	hidden := 0
 	stacked := m.focus == explorer && w-6 < 55
+	filter := paneFilter{room: w}
 	if r.kind == runs {
-		title, lines = m.logPreview(r, w-6)
+		filter = filterFor(w, m.logFilter)
+		title, lines = m.logPreview(r, w-6, filter.room-6)
 		if m.focus == preview && m.logFilter == "" && h >= 7 {
 			// Keep the identity and archive time visible while following events.
 			t := r.target
@@ -232,11 +234,11 @@ func (m *model) details(c canvas, x, y, w, h int, r row, selected []row) {
 		lines = wrapText(content, w-6, r.kind == workspaces || r.kind == projects || r.kind == configView)
 	}
 	c.padding = 2
-	c.pane(x, y, w, h, "3 "+title, m.focus == preview)
+	c.filteredPane(x, y, w, h, "3 "+title, m.focus == preview, filter)
 	if r.kind == runs && m.focus == list && !(r.run.Status == core.Failed && r.run.HasRunGraph()) {
 		hint := " " + c.bindings.Label("o") + " Output "
-		if n := width(hint); width(title)+n+9 <= w {
-			c.put(x+w-n-2, y, n, hint, sky.Bold(true))
+		if n := width(hint); width(title)+n+9 <= filter.room {
+			c.put(x+filter.room-n-2, y, n, hint, sky.Bold(true))
 		}
 	}
 	for i, line := range info {

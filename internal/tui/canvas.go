@@ -177,6 +177,34 @@ func (c canvas) selectedRow(x, y, w int, focused bool) tcell.Color {
 	return bg
 }
 
+// Reserve the filter's cells and one divider before fitting the title and keys.
+type paneFilter struct {
+	text string
+	room int
+}
+
+func filterFor(w int, query string) paneFilter {
+	if query == "" {
+		return paneFilter{room: w}
+	}
+	text := " /" + clip(query, w/3-3) + " "
+	return paneFilter{text: text, room: w - width(text) - 1}
+}
+
+func (f paneFilter) draw(c canvas, x, y int) {
+	if f.text != "" {
+		c.put(x+f.room-1, y, width(f.text), f.text, sky.Bold(true).Background(selected))
+	}
+}
+
+func (c canvas) filteredPane(x, y, w, h int, title string, focused bool, f paneFilter) {
+	if f.text != "" {
+		title = clip(title, f.room-6)
+	}
+	c.pane(x, y, w, h, title, focused)
+	f.draw(c, x, y)
+}
+
 func (c canvas) pane(x, y, w, h int, title string, focused bool) {
 	st := border
 	if focused {

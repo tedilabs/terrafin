@@ -75,7 +75,7 @@ func (m *model) nextAttempt(id int) string {
 	return m.retryLabel(id)
 }
 
-func (m *model) logPreview(r row, w int) (string, []string) {
+func (m *model) logPreview(r row, w, titleWidth int) (string, []string) {
 	run := r.run
 	prefix := fmt.Sprintf("Log  #%d  /  ", run.ID)
 	if !run.Open() {
@@ -97,11 +97,8 @@ func (m *model) logPreview(r row, w int) (string, []string) {
 	if !m.follow && newEvents > 0 {
 		prefix = fmt.Sprintf("%d new · End follow  /  ", newEvents) + prefix
 	}
-	if m.logFilter != "" {
-		prefix = "/" + m.logFilter + "  ·  " + prefix
-	}
 	// Drop lineage before squeezing the target out of a short log title.
-	room := w - 2 - min(20, width(r.name))
+	room := titleWidth - 2 - min(20, width(r.name))
 	if width(prefix+suffix) > room {
 		suffix = ""
 	}
@@ -113,11 +110,8 @@ func (m *model) logPreview(r row, w int) (string, []string) {
 		if !m.follow && newEvents > 0 {
 			prefix += fmt.Sprintf("+%d ", newEvents)
 		}
-		if m.logFilter != "" {
-			prefix += clip("/"+m.logFilter, max(3, w-15-width(prefix))) + " "
-		}
 	}
-	title := prefix + runTarget(r, w-2-width(prefix+suffix)) + suffix
+	title := prefix + runTarget(r, titleWidth-2-width(prefix+suffix)) + suffix
 	if m.logID != r.id {
 		return title, []string{"Loading events…"}
 	}

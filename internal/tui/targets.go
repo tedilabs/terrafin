@@ -281,16 +281,15 @@ func (m *model) drawTargets(c canvas, panel *dialog) {
 		source = fmt.Sprintf("Plan #%d", p.plan)
 	}
 	title := "Targets  /  " + source + "  ·  "
-	c.pane(0, 1, c.w, c.h-2, title+m.targetLabel(p.target, c.w-6-width(title)), true)
+	filter := filterFor(c.w, p.filter)
+	title += m.targetLabel(p.target, filter.room-6-width(title))
+	c.filteredPane(0, 1, c.w, c.h-2, title, true, filter)
 	counts := fmt.Sprintf("%d selected", len(p.marked))
 	if hidden := p.hidden(); hidden > 0 {
 		counts += fmt.Sprintf(" · %d hidden", hidden)
 	}
 	counts += fmt.Sprintf("  /  %d visible", len(p.visible))
-	x := c.put(3, 2, c.w-6, counts, teal.Bold(true))
-	if p.filter != "" {
-		c.put(x+2, 2, c.w-x-5, "/"+p.filter, sky)
-	}
+	c.put(3, 2, c.w-6, counts, teal.Bold(true))
 	c.put(3, 3, c.w-6, "     RESOURCE ADDRESS", muted.Bold(true))
 	column := c.w - 14
 	label := "STATUS"
