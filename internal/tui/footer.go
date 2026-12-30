@@ -23,19 +23,16 @@ func (m *model) footer(c canvas, r row, selected []row) {
 		c.footerKeys(hints...)
 		return
 	}
-	if m.input != nil {
-		in := m.input
-		c.fill(0, y, c.w, base.Background(surface))
-		x := c.put(1, y, 1, string(in.prefix), teal.Bold(true).Background(surface))
-		x = c.drawInput(in.caret, x, y, c.w-3, in.value, true)
+	if in := m.input; in != nil {
+		if in.prefix == ':' {
+			return
+		}
+		x := in.draw(c, y)
 		if len(in.marked) > 0 && !strings.EqualFold(in.previous, in.value) {
 			hint := "Enter clears " + countLabel(len(in.marked), "mark") + " · Esc restores"
 			c.put(x+3, y, c.w-x-4, hint, amber.Background(surface))
-		} else if in.prefix == '/' && in.previous != "" {
+		} else if in.previous != "" {
 			c.put(x+3, y, c.w-x-4, "Ctrl+U Clear · Enter Keep · Esc Cancel", muted.Background(surface))
-		}
-		if in.prefix == ':' {
-			m.commandBar(c, x+3, y)
 		}
 		return
 	}
