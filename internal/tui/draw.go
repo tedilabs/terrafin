@@ -66,15 +66,23 @@ func (m *model) draw(s tcell.Screen) {
 }
 
 func (m *model) drawPanes(c canvas) {
-	if m.input != nil && m.input.prefix == ':' {
-		// Move the shortcut row above the panes and draw completions over them.
-		defer m.commandBar(c)
-		c.top++
+	const minHeight = 6 // Header, shortcut row and a four-line table.
+	command := m.input != nil && m.input.prefix == ':'
+	if command {
+		n := m.commandBar(c)
+		c.top += n
+		c.h -= n - 1 // Reuse the shortcut row while editing a command.
+		if c.h < minHeight {
+			return
+		}
 	}
-	if m.view == runs && m.focus == list {
+	if m.view == runs && m.focus == list && c.h >= minHeight+2 {
 		n := m.quickBar(c)
 		c.top += n
 		c.h -= n
+	} else if command && c.h > minHeight {
+		c.top++ // Separate the command box from the pane below it.
+		c.h--
 	}
 	if m.focus == preview && c.h < 15 {
 		r, _ := m.current(false)

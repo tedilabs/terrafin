@@ -87,8 +87,8 @@ func TestPowerlineAndQuickFilter(t *testing.T) {
 			if !strings.Contains(v[23], "RUNS") || !strings.Contains(v[23], "1 check") || !strings.Contains(v[23], "8 runs") {
 				t.Fatal(v[23])
 			}
-			if key[0] == ':' && (!strings.HasPrefix(v[1], " "+key) ||
-				!strings.Contains(v[2], "[6 ARCHIVED]") || strings.Contains(v[22], key)) {
+			if key[0] == ':' && (!strings.HasPrefix(v[2], "│ "+key) ||
+				!strings.Contains(v[4], "[6 ARCHIVED]") || strings.Contains(v[22], key)) {
 				t.Fatalf("expected command above Quick Filter\n%s", strings.Join(v, "\n"))
 			}
 			if key[0] == '/' && !strings.HasPrefix(v[22], " "+key) {

@@ -27,7 +27,7 @@ func (m *model) footer(c canvas, r row, selected []row) {
 		if in.prefix == ':' {
 			return
 		}
-		x := in.draw(c, y)
+		x := in.draw(c, 1, y)
 		if len(in.marked) > 0 && !strings.EqualFold(in.previous, in.value) {
 			hint := "Enter clears " + countLabel(len(in.marked), "mark") + " · Esc restores"
 			c.put(x+3, y, c.w-x-4, hint, amber.Background(surface))

@@ -189,7 +189,7 @@ func (c canvas) pane(x, y, w, h int, title string, focused bool) {
 }
 
 // Panes start on a cleared screen. Only overlays need to erase content
-// inside their frame, such as the table behind command suggestions.
+// inside their frame.
 func (c canvas) box(x, y, w, h int, title string, st tcell.Style) {
 	for row := 1; row < h-1; row++ {
 		c.fill(x+1, y+row, w-2, base)
