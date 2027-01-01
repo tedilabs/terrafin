@@ -3,10 +3,10 @@ module github.com/tedilabs/terrafin
 go 1.26.0
 
 require (
-	github.com/aws/aws-sdk-go-v2 v1.51.1
+	github.com/aws/aws-sdk-go-v2 v1.51.3
 	github.com/aws/aws-sdk-go-v2/config v1.34.2
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2
-	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.16
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.18
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.2
 	github.com/gdamore/tcell/v2 v2.13.10
@@ -38,7 +38,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/signin v1.16.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.41.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.2 // indirect
-	github.com/aws/smithy-go v1.31.2 // indirect
+	github.com/aws/smithy-go v1.33.0 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect
